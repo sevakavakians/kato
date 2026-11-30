@@ -3781,3 +3781,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-11-30 - Task Completion: Metrics Middleware Bug Fixed (SPRINT_BACKLOG 34, uncommitted)
 **Classification**: Task Completion + Knowledge Refinement (scope: only unhandled 500s were lost, typed-handler errors were counted). Silent.
 **Done**: SPRINT_BACKLOG item 34 marked DONE (awaiting commit/PR) with root cause, fix, tests; SESSION_STATE.md Current Task open items and next action updated. Branch fix/metrics-middleware-error-kwargs, unreleased, release undecided.
+
+## 2026-11-30 - Milestone: v7.2.0 Released
+**Classification**: Milestone Completion. Silent.
+**Done**: SESSION_STATE.md Current Task rewritten (v7.2.0 released, nothing in flight); SPRINT_BACKLOG items 33 and 34 marked released; README.md state and version updated; DECISIONS.md and the completed/bugs archive note the release. Image `ghcr.io/sevakavakians/kato:7.2.0` digest `sha256:a98d715676b565d505c8a61d0f2d9a929d135b46cd7dfe1713759ec15e22cf3b`.
+**Open**: :8000 still runs 7.1.0 (not redeployed); pip-audit and fixture-based API tests not run for this release.

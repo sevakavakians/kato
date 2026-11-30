@@ -14,3 +14,6 @@ kato/api/endpoints/kato_ops.py, kato/api/endpoints/sessions.py, kato/api/schemas
 
 ## Open
 Commit/PR (awaiting user); release (bump not decided); unrelated metrics middleware bug (SPRINT_BACKLOG 34).
+
+## Release
+Released in v7.2.0 on 2026-11-30 (tag `v7.2.0`, commit `9e8e3a3`), together with the metrics middleware fix (PR #35, `5a7fbb5`).

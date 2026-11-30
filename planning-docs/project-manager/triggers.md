@@ -1130,3 +1130,5 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-11-30: Task Completion + Architectural Decision - retired-pattern API issues fixed on fix/retired-pattern-learn-paths (409 on requested learn, quiet auto-learn refusal, GET /pattern/{id} 404); DECISION-054; uncommitted, unreleased; metrics middleware bug filed as item 34. Silent.
 - 2026-11-30: Task Status Change - retired-pattern API fix merged (dca6c75, PR #34, main 9d49392); no release cut; item 34 still open. Silent.
 - 2026-11-30: Task Completion - metrics middleware record_request kwargs bug fixed on fix/metrics-middleware-error-kwargs (item 34 DONE, uncommitted, unreleased). Silent.
+
+- 2026-11-30: Milestone Completion (v7.2.0 released; items 33, 34 released).

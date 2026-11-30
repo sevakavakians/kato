@@ -3244,3 +3244,5 @@ session_config = {
 
 ---
 
+
+**Release note (2026-11-30)**: DECISION-054 shipped in v7.2.0 (MINOR; tag `v7.2.0`, commit `9e8e3a3`). CHANGELOG upgrade notes cover the 409/404 behavior changes.

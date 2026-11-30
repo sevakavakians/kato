@@ -3,9 +3,10 @@
     POST /sessions/{id}/patterns/retire
     POST /sessions/{id}/patterns/un-retire
 
-Retirement hides a learned pattern from every read path without deleting it. The
-properties worth pinning are the ones that are easy to get subtly wrong: that the
-tombstone reaches *every* path a pattern can surface on, that it is scoped to the
+Retirement hides a learned pattern from every prediction path without deleting it;
+GET /pattern/{id} still returns it, marked as retired. The properties worth pinning
+are the ones that are easy to get subtly wrong: that the tombstone reaches *every*
+prediction path a pattern can surface on, that it is scoped to the
 node rather than the session, that it is reversible, and that re-learning the same
 sequence does not quietly resurrect it.
 
@@ -341,3 +342,172 @@ def test_retiring_an_unknown_but_valid_hash_succeeds():
     assert len(_un_retire(session_id, ["b" * 40]).json()["un_retired"]) == 1
 
     requests.delete(f"{_base_url()}/sessions/{session_id}", timeout=10)
+
+
+# ── every way of learning a retired pattern ───────────────────────────────
+#
+# POST /learn is pinned above. The batch endpoint and auto-learn reach the same
+# refusal; these pin what each tells the caller and what each leaves behind.
+
+def _sequence(session_id, events, **flags):
+    return requests.post(f"{_base_url()}/sessions/{session_id}/observe-sequence",
+                         json={"observations": [{"strings": e} for e in events], **flags},
+                         timeout=30)
+
+
+def _stm(session_id):
+    return requests.get(f"{_base_url()}/sessions/{session_id}/stm", timeout=15).json()["stm"]
+
+
+def _read(name, node_id):
+    return requests.get(f"{_base_url()}/pattern/{name}", params={"node_id": node_id}, timeout=15)
+
+
+def _bare(name):
+    return name[5:] if name and name.startswith("PTRN|") else name
+
+
+def _session_with(node_id, config):
+    resp = requests.post(f"{_base_url()}/sessions", json={
+        "node_id": node_id, "config": config, "metadata": {}, "ttl_seconds": 120,
+    }, timeout=15)
+    resp.raise_for_status()
+    return resp.json()["session_id"]
+
+
+def test_learn_at_end_on_a_retired_pattern_is_a_conflict_and_keeps_the_stm():
+    """Was a 200 "completed" with final_learned_pattern null and the STM left
+    full, so the caller's next sequence was learned joined onto this one.
+
+    Now the refused POST /learn contract: 409 RETIRED_PATTERN, the sequence kept
+    in the STM, and un-retire followed by POST /learn finishes the job.
+    """
+    base = _base_url()
+    session_id, node_id = _create_session()
+    name = _learn(session_id, "lae_a", "lae_b")
+    _retire(session_id, [name])
+
+    resp = _sequence(session_id, [["lae_a"], ["lae_b"]], learn_at_end=True)
+    assert resp.status_code == 409, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == "RETIRED_PATTERN"
+    assert error["context"]["learn_at_end"] is True
+    assert _stm(session_id) == [["lae_a"], ["lae_b"]], "saved as far as it got"
+
+    _un_retire(session_id, [name])
+    learned = requests.post(f"{base}/sessions/{session_id}/learn", json={}, timeout=20)
+    assert learned.status_code == 200, learned.text
+    assert _bare(learned.json()["pattern_name"]) == _bare(name)
+    assert _read(name, node_id).json()["pattern"]["pattern"]["frequency"] == 2
+
+    requests.delete(f"{base}/sessions/{session_id}", timeout=10)
+
+
+def test_learn_after_each_stops_at_the_refused_observation_and_names_it():
+    """The batch stops at the refusal. What came before stays learned, the
+    session is saved as far as it got, and the error says which observation."""
+    base = _base_url()
+    session_id, node_id = _create_session()
+    resp = _sequence(session_id, [["lae_p", "lae_q"]], learn_at_end=True)
+    retired = resp.json()["final_learned_pattern"]
+    _retire(session_id, [retired])
+
+    resp = _sequence(session_id, [["lae_m", "lae_n"], ["lae_p", "lae_q"], ["lae_r", "lae_s"]],
+                     learn_after_each=True)
+    assert resp.status_code == 409, resp.text
+    error = resp.json()["error"]
+    assert error["code"] == "RETIRED_PATTERN"
+    assert error["context"]["observation_index"] == 1
+    assert _stm(session_id) == [["lae_p", "lae_q"]]
+
+    assert len(_predictions_for(session_id, "lae_m")) == 1, "learned before the refusal"
+    assert _predictions_for(session_id, "lae_r") == [], "never processed"
+
+    requests.delete(f"{base}/sessions/{session_id}", timeout=10)
+
+
+def test_auto_learn_on_a_retired_pattern_skips_the_learn_and_moves_on_clear():
+    """Was a 500 that left the observation unapplied, so a CLEAR stream failed
+    on the same observation forever. Auto-learn is not a learn the caller asked
+    for: the observation is applied, the STM is consumed, and the response names
+    the pattern that was not learned."""
+    base = _base_url()
+    session_id, node_id = _create_session()
+    name = _learn(session_id, "al_a", "al_b")
+    _retire(session_id, [name])
+
+    auto = _session_with(node_id, {"max_pattern_length": 2})
+    requests.post(f"{base}/sessions/{auto}/observe", json={"strings": ["al_a"]}, timeout=20)
+    resp = requests.post(f"{base}/sessions/{auto}/observe", json={"strings": ["al_b"]}, timeout=20)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["auto_learned_pattern"] is None
+    assert _bare(body["auto_learn_refused_pattern"]) == _bare(name)
+    assert _stm(auto) == []
+
+    # The same through observe-sequence, with no learn flag.
+    resp = _sequence(auto, [["al_a"], ["al_b"]])
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "completed"
+    assert body["auto_learned_patterns"] == []
+    assert [_bare(n) for n in body["auto_learn_refused_patterns"]] == [_bare(name)]
+    assert _bare(body["results"][1]["auto_learn_refused_pattern"]) == _bare(name)
+    assert body["final_stm_length"] == 0
+
+    for s in (session_id, auto):
+        requests.delete(f"{base}/sessions/{s}", timeout=10)
+
+
+def test_auto_learn_on_a_retired_pattern_keeps_the_rolling_window_true():
+    """Was a 500 on the refused window; a ROLLING stream that skipped it went on
+    to learn a window that never occurred ([a] [b] [d] from a, b, c, d). Now the
+    window slides over the refused one and the next learned window is real."""
+    base = _base_url()
+    session_id, node_id = _create_session()
+    resp = _sequence(session_id, [["rw_a"], ["rw_b"], ["rw_c"]], learn_at_end=True)
+    retired = resp.json()["final_learned_pattern"]
+    _retire(session_id, [retired])
+
+    rolling = _session_with(node_id, {"max_pattern_length": 3, "stm_mode": "ROLLING"})
+    learned = []
+    for symbol in ("rw_a", "rw_b", "rw_c", "rw_d"):
+        resp = requests.post(f"{base}/sessions/{rolling}/observe", json={"strings": [symbol]}, timeout=20)
+        assert resp.status_code == 200, resp.text
+        learned.append((resp.json()["auto_learned_pattern"], resp.json()["auto_learn_refused_pattern"]))
+
+    assert _bare(learned[2][1]) == _bare(retired), "the retired window is refused"
+    assert learned[2][0] is None
+    window = learned[3][0]
+    assert window is not None
+    assert _read(window, node_id).json()["pattern"]["pattern"]["pattern_data"] == [["rw_b"], ["rw_c"], ["rw_d"]]
+
+    for s in (session_id, rolling):
+        requests.delete(f"{base}/sessions/{s}", timeout=10)
+
+
+# ── reading a retired pattern by name ──────────────────────────────────────
+
+def test_a_retired_pattern_is_readable_by_name_and_marked_retired():
+    """Retirement hides a pattern from predictions, not from GET /pattern/{id}:
+    whoever decides between purge and un-retire has to be able to look at it.
+    The answer says it is retired."""
+    session_id, node_id = _create_session()
+    name = _learn(session_id, "read_a", "read_b")
+
+    assert _read(name, node_id).json()["pattern"]["pattern"]["retired"] is False
+    _retire(session_id, [name])
+    resp = _read(name, node_id)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["pattern"]["pattern"]["retired"] is True
+    _un_retire(session_id, [name])
+    assert _read(name, node_id).json()["pattern"]["pattern"]["retired"] is False
+
+    requests.delete(f"{_base_url()}/sessions/{session_id}", timeout=10)
+
+
+def test_reading_an_unknown_pattern_is_404():
+    """Was a 200 carrying {"status": "error"}: the endpoint's 404 branch tested
+    the answer for emptiness, and "not found" is not empty."""
+    _, node_id = _create_session()
+    assert _read("PTRN|" + "0" * 40, node_id).status_code == 404

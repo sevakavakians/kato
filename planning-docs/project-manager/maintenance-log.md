@@ -3769,3 +3769,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-11-18 - Task Completion: Six Merged Remote Branches Deleted (SPRINT_BACKLOG item 32)
 **Classification**: Task Completion (housekeeping). Silent.
 **Done**: With the owner's approval, after re-confirming each was fully merged into main, deleted from GitHub: bench/ranking-guide, bench/ranking-progress, bench/ranking-no-locks, bench/ranking-handover, bench/ranking-compact-results, bench/ranking-guide-results; local bench/ranking-guide-results also deleted. SPRINT_BACKLOG.md item 32 marked DONE; SESSION_STATE.md pending-deletion note updated (open items now 27-31). No code changed.
+
+## 2026-11-30 - Task Completion + Architectural Decision: Retired-Pattern API Issues Fixed (uncommitted)
+**Classification**: Task Completion + Architectural Decision. Silent.
+**Done**: DECISION-054 added; SESSION_STATE.md Current Task updated; SPRINT_BACKLOG items 33-34 added; README current-state line; triggers.md entry. Work is on branch fix/retired-pattern-learn-paths, uncommitted, not released.

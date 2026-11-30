@@ -47,7 +47,8 @@ POST /sessions/{session_id}/observe
   "stm_length": 3,
   "time": 42,
   "unique_id": "obs-def456...",
-  "auto_learned_pattern": "PTRN|abc123..."  // If auto-learning triggered
+  "auto_learned_pattern": "PTRN|abc123...",  // If auto-learning triggered
+  "auto_learn_refused_pattern": null  // Set if auto-learn fired on a retired pattern
 }
 ```
 

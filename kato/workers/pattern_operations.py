@@ -177,6 +177,12 @@ class PatternOperations:
                 if 'name' in pattern and not pattern['name'].startswith('PTRN|'):
                     pattern['name'] = f"PTRN|{pattern['name']}"
 
+                # A retired pattern stays readable by name -- it has to be
+                # inspectable before a purge and for an audit -- but the answer
+                # says so. Predictions leave it out.
+                redis_writer = self.pattern_processor.superkb.redis_writer
+                pattern['retired'] = clean_name in redis_writer.get_retired_pattern_ids([clean_name])
+
                 return {'status': 'okay', 'pattern': pattern}
             else:
                 logger.warning(f"Pattern not found: {pattern_id}")

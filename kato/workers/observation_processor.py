@@ -12,7 +12,7 @@ from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
 )
-from kato.exceptions import ObservationError, ValidationError
+from kato.exceptions import ObservationError, RetiredPatternError, ValidationError
 
 logger = logging.getLogger('kato.workers.observation_processor')
 
@@ -295,7 +295,7 @@ class ObservationProcessor:
         metadata: list[dict[str, Any]],
         max_pattern_length: int,
         stm_mode: str,
-    ) -> tuple[Optional[str], list[list[str]], bool]:
+    ) -> tuple[Optional[str], list[list[str]], bool, Optional[str]]:
         """
         Auto-learn from the given STM if it has reached max_pattern_length.
 
@@ -303,6 +303,12 @@ class ObservationProcessor:
         - CLEAR mode: learn the pattern and return an empty STM (original behavior)
         - ROLLING mode: learn the pattern and return the last N-1 events as the
           new STM, so the window keeps sliding
+
+        If the pattern is retired on this node, nothing is learned, but the STM
+        still moves on as its mode says. The caller did not ask for this learn;
+        failing the observation instead would leave a stream unable to continue
+        (CLEAR) or make it learn a window that never occurred (ROLLING). The
+        refused name is returned so the response can report it.
 
         Stateless: operates on the STM it is given and returns the STM to keep.
 
@@ -315,14 +321,15 @@ class ObservationProcessor:
 
         Returns:
             (pattern name or None, STM after auto-learning, whether auto-learning
-            fired). The flag is True even when nothing was stored (a single-event
-            STM), because the STM was consumed either way and the caller must
-            reset the emotives and metadata accumulated for it.
+            fired, name of the retired pattern that was refused or None). The
+            flag is True even when nothing was stored (a single-event STM, or a
+            retired pattern), because the STM was consumed either way and the
+            caller must reset the emotives and metadata accumulated for it.
         """
         logger.debug(f"check_auto_learning: max_pattern_length={max_pattern_length}")
         if max_pattern_length <= 0:
             logger.debug(f"Auto-learning disabled (max_pattern_length={max_pattern_length})")
-            return None, stm, False
+            return None, stm, False, None
 
         stm_length = len(stm)
 
@@ -332,23 +339,29 @@ class ObservationProcessor:
         logger.info(f"check_auto_learning: STM length={stm_length}, max={max_pattern_length}, mode={stm_mode}")
 
         if stm_length < max_pattern_length:
-            return None, stm, False
+            return None, stm, False, None
 
         logger.info(f"Auto-learning triggered: STM length {stm_length} >= "
                     f"max_pattern_length {max_pattern_length} (mode: {stm_mode})")
 
         # A single-event STM is "learned" for compatibility: nothing is stored
         # (patterns need two events) but the STM is cleared, as it always was.
-        pattern_name = self.pattern_operations.learn_pattern_from(stm, emotives, metadata) or None
+        refused_pattern = None
+        try:
+            pattern_name = self.pattern_operations.learn_pattern_from(stm, emotives, metadata) or None
+        except RetiredPatternError as e:
+            pattern_name = None
+            refused_pattern = f"PTRN|{e.context['pattern_name']}"
+            logger.info(f"Auto-learn skipped: {refused_pattern} is retired on this node")
 
         if stm_mode == 'ROLLING' and stm_length > 1:
             # ROLLING mode: keep the last N-1 events as the new window
             window_size = max_pattern_length - 1
             new_stm = stm[-window_size:] if len(stm) > window_size else stm[1:]
             logger.info(f"ROLLING mode: keeping {len(new_stm)} events as the new window")
-            return pattern_name, list(new_stm), True
+            return pattern_name, list(new_stm), True, refused_pattern
 
-        return pattern_name, [], True
+        return pattern_name, [], True, refused_pattern
 
     async def process_observation(
         self,
@@ -503,7 +516,8 @@ class ObservationProcessor:
                 # Check for auto-learning AFTER adding current event
                 # Pass config values to check_auto_learning
                 logger.debug(f"About to check auto-learning with max_pattern_length={max_pattern_length}")
-                auto_learned_pattern, working_stm, auto_learn_triggered = self.check_auto_learning(
+                (auto_learned_pattern, working_stm, auto_learn_triggered,
+                 auto_learn_refused_pattern) = self.check_auto_learning(
                     working_stm,
                     learn_emotives,
                     learn_metadata,
@@ -515,11 +529,13 @@ class ObservationProcessor:
                 logger.debug("No data to process, skipping auto-learning check")
                 auto_learned_pattern = None
                 auto_learn_triggered = False
+                auto_learn_refused_pattern = None
 
             result = {
                 'unique_id': unique_id,
                 'auto_learned_pattern': auto_learned_pattern,
                 'auto_learn_triggered': auto_learn_triggered,
+                'auto_learn_refused_pattern': auto_learn_refused_pattern,
                 'symbols': combined_symbols,
                 'predictions': predictions,
                 'stm': working_stm,
@@ -528,8 +544,10 @@ class ObservationProcessor:
                 result['vector_search'] = vector_search
             return result
 
-        except (ValidationError, ObservationError):
-            # Re-raise known exceptions
+        except (ValidationError, ObservationError, RetiredPatternError):
+            # Re-raise known exceptions. RetiredPatternError is caught by
+            # check_auto_learning today; should it ever escape, it must reach
+            # the handler as a 409 RETIRED_PATTERN, not be wrapped into a 500.
             raise
         except Exception as e:
             # Wrap unknown exceptions

@@ -52,7 +52,9 @@ async def get_pattern(
 
     try:
         pattern = processor.get_pattern(pattern_id)
-        if not pattern:
+        # get_pattern answers "not found" with a non-empty dict whose status is
+        # 'error', so testing for emptiness alone never reached the 404.
+        if not pattern or pattern.get('status') != 'okay':
             raise HTTPException(status_code=404, detail=f"Pattern {pattern_id} not found")
 
         return {"pattern": pattern, "node_id": processor.id}

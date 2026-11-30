@@ -1327,3 +1327,8 @@ New candidates (not started):
 30. **Lead for `potential`** - among patterns that all contain the whole STM it prefers the shorter and more frequent one. Seen on one data set (loan-application log). Not pursued.
 31. **4TU General Terms of Use not read** - the two event logs are published under them.
 32. **DONE 2026-11-18: Delete six merged remote branches** - with the owner's approval, after re-confirming each was fully merged into main, `bench/ranking-guide`, `bench/ranking-progress`, `bench/ranking-no-locks`, `bench/ranking-handover`, `bench/ranking-compact-results` and `bench/ranking-guide-results` were deleted from GitHub; the local copy of `bench/ranking-guide-results` was deleted too.
+
+### Retired-pattern API fixes (2026-11-30)
+
+33. **DONE 2026-11-30 (uncommitted, unreleased): Retired-pattern API issues fixed** - branch `fix/retired-pattern-learn-paths`; DECISION-054; `docs/maintenance/retired-pattern-api-issues.md`. Awaiting the user's go-ahead to commit and open a PR; release afterwards (version bump not decided).
+34. **OPEN: metrics middleware bug** - `kato_fastapi.py` middleware calls `record_request` with the wrong keyword arguments. Unrelated to item 33; noted in the issue doc; not started.

@@ -62,6 +62,9 @@ Each "observation" in the array represents:
 `auto_learned_patterns` holds anything learned by hitting `max_pattern_length`
 mid-sequence; `final_learned_pattern` is what `learn_at_end` produced, and is
 `null` when `learn_at_end` is false or the STM held fewer than two symbols.
+`auto_learn_refused_patterns` lists, in order, the retired patterns that
+auto-learn fired on and did not learn; each observation's result carries its own
+`auto_learn_refused_pattern`.
 
 ## Behavioral Modes
 
@@ -224,14 +227,29 @@ observations = [
 4. **Metadata Accumulation**: Metadata from all events is accumulated with set-union (unique string lists)
 5. **Pattern Naming**: Learned patterns follow the format PTRN|<sha1_hash>
 6. **Deterministic**: Same inputs always produce same outputs
-7. **Learning Clears STM**: Any learning operation (learn_after_each or learn_at_end) always clears STM
+7. **Learning Clears STM**: Any learning operation (learn_after_each or learn_at_end) that succeeds clears STM. A refused learn does not; see Error Handling
 
 ## Error Handling
 
-The endpoint returns HTTP 500 for:
-- Invalid vector dimensions (must be 768D)
-- Missing required fields
-- Processing errors
+**A retired pattern: `409` with code `RETIRED_PATTERN`.** When `learn_at_end` or
+`learn_after_each` would learn a pattern retired on the node, nothing is learned
+and the session is saved as far as the batch got before the error is returned:
+
+- `learn_at_end`: every observation was applied, and the STM holds them
+  (`context.learn_at_end` is `true`).
+- `learn_after_each`: the batch stops at the refused observation, whose index is
+  `context.observation_index`. Patterns learned before it stay learned, the STM
+  holds its event, and later observations are not processed.
+
+Either way the caller is where a refused `POST /learn` leaves it: un-retire the
+pattern and `POST /learn`, or `clear-stm` to drop the events. A sequence sent
+without doing either is appended to them. Auto-learn on a retired pattern is not an
+error; see `auto_learn_refused_patterns` above, and
+[pattern retirement](../../users/pattern-retirement.md#re-learning-a-retired-pattern).
+
+Invalid vector dimensions are a `400` carrying `observation_index`. A request body
+that fails validation is a `422`. Any other failure, including one of the final
+learn, is an error response; it is never reported as `completed`.
 
 ## Example Implementation
 

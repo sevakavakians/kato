@@ -3773,3 +3773,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-11-30 - Task Completion + Architectural Decision: Retired-Pattern API Issues Fixed (uncommitted)
 **Classification**: Task Completion + Architectural Decision. Silent.
 **Done**: DECISION-054 added; SESSION_STATE.md Current Task updated; SPRINT_BACKLOG items 33-34 added; README current-state line; triggers.md entry. Work is on branch fix/retired-pattern-learn-paths, uncommitted, not released.
+
+## 2026-11-30 - Status Change: Retired-Pattern API Fix Merged
+**Classification**: Task Status Change. Silent.
+**Done**: DECISION-054 work marked merged (commit dca6c75, PR #34, main 9d49392, branch deleted) in SESSION_STATE.md, SPRINT_BACKLOG item 33, DECISIONS.md, README.md, and the completed/bugs archive. Still open: release (no release cut, bump undecided); backlog item 34 (metrics middleware record_request kwargs bug).

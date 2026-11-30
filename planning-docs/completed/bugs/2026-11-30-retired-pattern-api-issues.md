@@ -1,5 +1,5 @@
-# Retired-pattern API issues (fixed, uncommitted, unreleased)
-Completed: 2026-11-30. Branch: `fix/retired-pattern-learn-paths`. Decision: DECISION-054. Source: `docs/maintenance/retired-pattern-api-issues.md` ("Resolution").
+# Retired-pattern API issues (fixed, merged, unreleased)
+Completed: 2026-11-30. Branch: `fix/retired-pattern-learn-paths` (deleted after merge). Commit `dca6c75`, PR #34, merged to main as `9d49392`. Decision: DECISION-054. Source: `docs/maintenance/retired-pattern-api-issues.md` ("Resolution").
 
 ## Root causes and fixes
 - `learn_at_end` on a retired pattern returned 200 "completed" and kept the STM (next sequence joined onto it): an `except Exception` around the final learn swallowed the refusal. Now 409 `RETIRED_PATTERN` for every requested learn (`POST /learn`, `learn_at_end`, `learn_after_each`); the refused observe-sequence saves the session as far as it got first; context carries `observation_index` or `learn_at_end`.

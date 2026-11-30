@@ -1330,5 +1330,5 @@ New candidates (not started):
 
 ### Retired-pattern API fixes (2026-11-30)
 
-33. **DONE 2026-11-30 (uncommitted, unreleased): Retired-pattern API issues fixed** - branch `fix/retired-pattern-learn-paths`; DECISION-054; `docs/maintenance/retired-pattern-api-issues.md`. Awaiting the user's go-ahead to commit and open a PR; release afterwards (version bump not decided).
+33. **DONE and MERGED 2026-11-30 (unreleased): Retired-pattern API issues fixed** - commit `dca6c75`, PR #34, merged to main as `9d49392`, branch `fix/retired-pattern-learn-paths` deleted; DECISION-054; `docs/maintenance/retired-pattern-api-issues.md`. No release cut yet (version bump not decided).
 34. **OPEN: metrics middleware bug** - `kato_fastapi.py` middleware calls `record_request` with the wrong keyword arguments. Unrelated to item 33; noted in the issue doc; not started.

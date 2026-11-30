@@ -1128,3 +1128,4 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-11-17: Milestone Completion + Performance Benchmark - ranking benchmark merged (PRs 25-29); guide suite run on deployed 7.1.0 instance, results on bench/ranking-guide-results (851f802), not merged. Silent.
 - 2026-11-18: Task Completion + Milestone - ranking benchmark guide results merged (PR #30, 337437f); live run equals in-process run (15,336 responses, 1,334,232 values); follow-ups 27-32 filed. Silent.
 - 2026-11-30: Task Completion + Architectural Decision - retired-pattern API issues fixed on fix/retired-pattern-learn-paths (409 on requested learn, quiet auto-learn refusal, GET /pattern/{id} 404); DECISION-054; uncommitted, unreleased; metrics middleware bug filed as item 34. Silent.
+- 2026-11-30: Task Status Change - retired-pattern API fix merged (dca6c75, PR #34, main 9d49392); no release cut; item 34 still open. Silent.

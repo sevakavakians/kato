@@ -3777,3 +3777,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-11-30 - Status Change: Retired-Pattern API Fix Merged
 **Classification**: Task Status Change. Silent.
 **Done**: DECISION-054 work marked merged (commit dca6c75, PR #34, main 9d49392, branch deleted) in SESSION_STATE.md, SPRINT_BACKLOG item 33, DECISIONS.md, README.md, and the completed/bugs archive. Still open: release (no release cut, bump undecided); backlog item 34 (metrics middleware record_request kwargs bug).
+
+## 2026-11-30 - Task Completion: Metrics Middleware Bug Fixed (SPRINT_BACKLOG 34, uncommitted)
+**Classification**: Task Completion + Knowledge Refinement (scope: only unhandled 500s were lost, typed-handler errors were counted). Silent.
+**Done**: SPRINT_BACKLOG item 34 marked DONE (awaiting commit/PR) with root cause, fix, tests; SESSION_STATE.md Current Task open items and next action updated. Branch fix/metrics-middleware-error-kwargs, unreleased, release undecided.

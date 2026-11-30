@@ -161,3 +161,76 @@ def test_opt_in_http_handlers_change_the_shape():
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_an_unhandled_error_is_recorded_in_the_request_metrics(monkeypatch):
+    """A 500 from the catch-all handler must reach the request metrics.
+
+    Such an exception passes through ``metrics_middleware`` on its way out,
+    and its error branch called ``record_request(endpoint=..., error=...)``.
+    The collector takes ``path`` and has no ``error``, so the call raised a
+    TypeError that the middleware swallowed: every 500 was missing from
+    ``kato_requests_total``, ``kato_request_duration_seconds`` and
+    ``kato_requests_failed``. The autospec rejects a call that does not match
+    the collector's real signature, as the collector itself would.
+    """
+    from unittest.mock import create_autospec
+
+    from kato.monitoring.metrics import MetricsCollector
+    from kato.services import kato_fastapi
+
+    collector = create_autospec(MetricsCollector, instance=True)
+    monkeypatch.setattr(kato_fastapi.app_state, 'metrics_collector', collector, raising=False)
+
+    path = "/__test_unhandled_error_metrics"
+
+    async def boom():
+        raise RuntimeError("unexpected")
+
+    kato_fastapi.app.add_api_route(path, boom, methods=["GET"])
+    try:
+        # No `with`: the lifespan (and its real collector) is not started.
+        client = TestClient(kato_fastapi.app, raise_server_exceptions=False)
+        response = client.get(path)
+    finally:
+        kato_fastapi.app.router.routes[:] = [
+            r for r in kato_fastapi.app.router.routes if getattr(r, 'path', None) != path
+        ]
+
+    assert response.status_code == 500
+    collector.record_request.assert_called_once()
+    kwargs = collector.record_request.call_args.kwargs
+    assert kwargs['path'] == path
+    assert kwargs['method'] == 'GET'
+    assert kwargs['status_code'] == 500
+    assert kwargs['duration'] >= 0
+
+
+def test_a_handled_error_is_recorded_once_with_its_own_status(monkeypatch):
+    """A typed error becomes a response inside the app, so it is recorded on
+    the middleware's normal path with its real status, not as a 500."""
+    from unittest.mock import create_autospec
+
+    from kato.monitoring.metrics import MetricsCollector
+    from kato.services import kato_fastapi
+
+    collector = create_autospec(MetricsCollector, instance=True)
+    monkeypatch.setattr(kato_fastapi.app_state, 'metrics_collector', collector, raising=False)
+
+    path = "/__test_handled_error_metrics"
+
+    async def conflict():
+        raise HTTPException(status_code=409, detail="conflict")
+
+    kato_fastapi.app.add_api_route(path, conflict, methods=["GET"])
+    try:
+        client = TestClient(kato_fastapi.app, raise_server_exceptions=False)
+        response = client.get(path)
+    finally:
+        kato_fastapi.app.router.routes[:] = [
+            r for r in kato_fastapi.app.router.routes if getattr(r, 'path', None) != path
+        ]
+
+    assert response.status_code == 409
+    collector.record_request.assert_called_once()
+    assert collector.record_request.call_args.kwargs['status_code'] == 409

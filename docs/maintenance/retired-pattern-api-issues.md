@@ -438,7 +438,7 @@ ERROR kato.exceptions.handlers - Unexpected error in /sessions/session-.../obser
 
 Not part of the two issues. Noted so it is not lost.
 
-1. **Failed requests are not counted in the metrics.** Every error response also logs `WARNING kato.fastapi - Failed to record error metrics: MetricsCollector.record_request() got an unexpected keyword argument 'endpoint'`. The middleware (`kato/services/kato_fastapi.py`, 205-219) calls `record_request(endpoint=..., error=...)`. The collector's signature is `record_request(method, path, status_code, duration, session_id=None)` (`kato/monitoring/metrics.py`, 584).
+1. **Failed requests are not counted in the metrics.** *Fixed after this document, in its own change. Only responses from the catch-all handler (500s) were affected; errors with a typed handler were always counted.* Every error response also logs `WARNING kato.fastapi - Failed to record error metrics: MetricsCollector.record_request() got an unexpected keyword argument 'endpoint'`. The middleware (`kato/services/kato_fastapi.py`, 205-219) calls `record_request(endpoint=..., error=...)`. The collector's signature is `record_request(method, path, status_code, duration, session_id=None)` (`kato/monitoring/metrics.py`, 584).
 2. **`GET /pattern/{id}` never answers 404.** Described under issue 2.
 
 ## Until it is fixed: what a client can do

@@ -63,6 +63,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answered `200` with `{"status": "error"}`. The retirement documents said every
   read path filters a retired pattern; it is every prediction path, and reading
   by name is kept so a pattern can be inspected before a purge.
+- **Requests answered with a 500 are counted in the request metrics.** The
+  metrics middleware recorded an unhandled exception with
+  `record_request(endpoint=..., error=...)`, which the collector does not
+  accept; the `TypeError` was swallowed with a `Failed to record error metrics`
+  warning, so every 500 was missing from `kato_requests_total`,
+  `kato_request_duration_seconds` and `kato_requests_failed`. Errors with a
+  typed handler (404, 409, 422 and the like) were already counted.
 
 ### Deprecated
 - **Affinity-weighted matching: `affinity_emotive` and the metrics

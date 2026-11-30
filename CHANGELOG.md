@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-11-30
+
+### Upgrade notes
+- **`observe-sequence` with `learn_at_end` on a retired pattern answers `409
+  RETIRED_PATTERN`, not `200 completed`.** The session is saved with the
+  sequence in the STM, as after a refused `POST /learn`: un-retire and `POST
+  /learn`, or `clear-stm`. A client that checked `final_learned_pattern` for
+  `null` should handle the 409 instead.
+- **`GET /pattern/{id}` answers `404` for an ID the node has no pattern for**,
+  not `200` with `{"status": "error"}`.
+- **Auto-learn on a retired pattern no longer answers `500`.** The observation
+  succeeds; read `auto_learn_refused_pattern` to see that nothing was learned.
+
 ### Added
 - **A ranking benchmark for running instances, `benchmarks/ranking/`.** It
   learns generated data and seven public data sets through the REST API, asks

@@ -24,6 +24,13 @@ class ObservationResult(BaseModel):
     time: int = Field(..., description="Session time counter")
     unique_id: Optional[str] = Field(None, description="Unique observation ID")
     auto_learned_pattern: Optional[str] = Field(None, description="Auto-learned pattern name if any")
+    auto_learn_refused_pattern: Optional[str] = Field(
+        None,
+        description=(
+            "Set when auto-learn fired on a pattern retired on this node: the name "
+            "of that pattern. Nothing was learned; the STM moved on as stm_mode says."
+        ),
+    )
     vector_search: Optional[dict[str, Any]] = Field(
         None,
         description="Request-local vector search results when explicitly enabled",
@@ -59,5 +66,9 @@ class ObservationSequenceResult(BaseModel):
     final_stm_length: int = Field(..., description="STM length after processing")
     results: list[dict[str, Any]] = Field(..., description="Individual observation results")
     auto_learned_patterns: list[str] = Field(default_factory=list, description="Patterns learned during auto-learning")
+    auto_learn_refused_patterns: list[str] = Field(
+        default_factory=list,
+        description="Retired patterns that auto-learn fired on and did not learn, in order",
+    )
     final_learned_pattern: Optional[str] = Field(None, description="Pattern learned from final STM state")
     isolated: bool = Field(..., description="Whether isolation was used")

@@ -253,6 +253,7 @@ class KatoProcessor:
                 'percept_data': dict,                # New percept
                 'predictions': list,                 # New predictions
                 'auto_learned_pattern': str | None,  # If auto-learn triggered
+                'auto_learn_refused_pattern': str | None,  # Retired, so not learned
                 'unique_id': str,
                 'symbols': list[str],                # Combined symbols
                 'instance_id': str
@@ -317,6 +318,7 @@ class KatoProcessor:
             'percept_data': new_percept,
             'predictions': result.get('predictions', []),
             'auto_learned_pattern': result.get('auto_learned_pattern'),
+            'auto_learn_refused_pattern': result.get('auto_learn_refused_pattern'),
             'unique_id': result.get('unique_id', observation.get('unique_id', '')),
             'symbols': result.get('symbols', []),
             'instance_id': self.id

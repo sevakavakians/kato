@@ -122,6 +122,7 @@ Processes an observation and adds it to the session's short-term memory.
   "status": "okay",
   "session_id": "default",
   "auto_learned_pattern": "abc123def456...",  // If auto-learning triggered
+  "auto_learn_refused_pattern": null,  // Set if auto-learn fired on a retired pattern
   "time": 43,
   "unique_id": "obs-123"
 }
@@ -308,7 +309,10 @@ durable, idempotent and reversible.
 ```
 
 Learning a sequence whose pattern is retired returns `409` with code
-`RETIRED_PATTERN`.
+`RETIRED_PATTERN`, from `/learn` and from `observe-sequence`'s `learn_at_end` and
+`learn_after_each`. Auto-learn is not refused with an error: the observation is
+applied and `auto_learn_refused_pattern` names the pattern that was not learned.
+See [pattern retirement](pattern-retirement.md#re-learning-a-retired-pattern).
 
 ### Un-Retire Patterns
 
@@ -377,7 +381,8 @@ precomputation. See [pattern retirement and purging](pattern-retirement.md).
 GET /pattern/{pattern_id}
 ```
 
-Retrieves a specific pattern by ID.
+Retrieves a specific pattern by ID. A retired pattern is returned too, with
+`"retired": true`. An ID the node has no pattern for is a `404`.
 
 **Parameters:**
 - `pattern_id`: Pattern identifier (with or without `PTRN|` prefix)
@@ -391,7 +396,8 @@ Retrieves a specific pattern by ID.
     "frequency": 3,
     "emotives": {"confidence": [0.8, 0.7, 0.9]},  // Rolling window arrays per emotive
     "metadata": {"book": ["Alice", "Wonderland"], "chapter": ["1", "2"]},  // Unique string lists
-    "length": 3
+    "length": 3,
+    "retired": false
   },
   "session_id": "primary"
 }

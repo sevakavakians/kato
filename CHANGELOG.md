@@ -43,6 +43,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry of `future_potentials` is right more often than any key's top
   prediction. No change to the service.
 
+### Fixed
+- **Learning a retired pattern is reported the same way on every path.**
+  `observe-sequence` with `learn_at_end` answered `200 completed` with
+  `final_learned_pattern: null` and kept the unlearned events in the STM, so the
+  caller's next sequence was learned joined onto them; it now answers
+  `409 RETIRED_PATTERN`, as `/learn` does. The final learn no longer hides any
+  failure. `learn_after_each` names the refused observation in
+  `context.observation_index`. On both, the session is saved as far as the batch
+  got, so un-retire followed by `POST /learn` finishes the job.
+- **Auto-learn on a retired pattern no longer fails the observation.** It answered
+  `500 INTERNAL_ERROR` and left the observation unapplied: a `CLEAR` stream failed
+  on it every time, and a `ROLLING` stream that skipped it learned a window that
+  never occurred. Now the observation is applied, the STM moves on as `stm_mode`
+  says, nothing is learned, and the new field `auto_learn_refused_pattern`
+  (`auto_learn_refused_patterns` on `observe-sequence`) names the pattern.
+- **`GET /pattern/{id}` says whether a pattern is retired** (`"retired": true`
+  or `false`), and answers `404` for an ID the node has no pattern for. It
+  answered `200` with `{"status": "error"}`. The retirement documents said every
+  read path filters a retired pattern; it is every prediction path, and reading
+  by name is kept so a pattern can be inspected before a purge.
+
 ### Deprecated
 - **Affinity-weighted matching: `affinity_emotive` and the metrics
   `weighted_similarity`, `weighted_evidence`, `weighted_confidence` and

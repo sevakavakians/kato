@@ -44,6 +44,7 @@ from kato.api.schemas.session_extra import (
     STMClearedResponse,
     TestResponse,
 )
+from kato.exceptions import RetiredPatternError
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger('kato.api.sessions')
@@ -452,6 +453,7 @@ async def observe_in_session(
         time=session.time,
         unique_id=result.get('unique_id', ''),
         auto_learned_pattern=result.get('auto_learned_pattern'),
+        auto_learn_refused_pattern=result.get('auto_learn_refused_pattern'),
         vector_search=result.get('vector_search'),
     )
 
@@ -558,8 +560,9 @@ async def finalize_training(session_id: str):
 async def retire_session_patterns(session_id: str, data: PatternBatchRequest):
     """Hide patterns from this session's node without deleting them.
 
-    Retirement is a tombstone: the learned rows stay, and every read path filters
-    them out. It is node-scoped, so it affects every session sharing the node_id,
+    Retirement is a tombstone: the learned rows stay, and every prediction path
+    filters them out. GET /pattern/{id} still returns them, marked retired, so a
+    pattern can be inspected before a purge. It is node-scoped, so it affects every session sharing the node_id,
     and it is durable -- it outlives the session that issued it, as learned
     patterns do.
 
@@ -818,6 +821,14 @@ async def observe_sequence_in_session(
         results = []
         initial_stm_length = len(session.stm)
         auto_learned_patterns = []
+        auto_learn_refused_patterns = []
+        # A learn the caller asked for (learn_after_each / learn_at_end) that
+        # hits a retired pattern. The batch stops there, the session is saved as
+        # far as it got, and then the error is raised as a 409 -- the state a
+        # refused POST /learn leaves: the unlearned events are in the STM, so
+        # un-retire followed by POST /learn finishes the job, and nothing
+        # learned earlier in the batch is learned twice by a re-send.
+        refused_learn: RetiredPatternError | None = None
 
         # Track current session state through sequence (stateless approach)
         current_state = session
@@ -886,13 +897,20 @@ async def observe_sequence_in_session(
 
                 # Learn after each if requested
                 if data.learn_after_each and current_state.stm:
-                    pattern_name = await processor.learn(session_state=current_state)
+                    try:
+                        pattern_name = await processor.learn(session_state=current_state)
+                    except RetiredPatternError as e:
+                        e.context['observation_index'] = i
+                        refused_learn = e
+                        break
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(pattern_name)
 
                 # Track auto-learned patterns from auto-learning
                 if result.get('auto_learned_pattern'):
                     auto_learned_patterns.append(result['auto_learned_pattern'])
+                if result.get('auto_learn_refused_pattern'):
+                    auto_learn_refused_patterns.append(result['auto_learn_refused_pattern'])
 
                 observation_result = {
                     "status": "okay",
@@ -900,20 +918,25 @@ async def observe_sequence_in_session(
                     "stm_length": len(current_state.stm),
                     "time": current_state.time,
                     "unique_id": observation['unique_id'],
-                    "auto_learned_pattern": result.get('auto_learned_pattern')
+                    "auto_learned_pattern": result.get('auto_learned_pattern'),
+                    "auto_learn_refused_pattern": result.get('auto_learn_refused_pattern'),
                 }
                 results.append(observation_result)
 
-            # Learn from final STM if requested and STM is not empty
+            # Learn from final STM if requested and STM is not empty. Any failure
+            # propagates: a learn that did not happen must not be reported as
+            # "completed" (the STM would then be joined to the next sequence).
             final_learned_pattern = None
-            if data.learn_at_end and current_state.stm:
+            if refused_learn is None and data.learn_at_end and current_state.stm:
                 try:
                     final_learned_pattern = await processor.learn(session_state=current_state)
+                except RetiredPatternError as e:
+                    e.context['learn_at_end'] = True
+                    refused_learn = e
+                else:
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(final_learned_pattern)
                     logger.info(f"Learned final pattern: {final_learned_pattern}")
-                except Exception as learn_error:
-                    logger.warning(f"Failed to learn final pattern: {learn_error}")
 
             final_stm_length = len(current_state.stm)
 
@@ -938,6 +961,10 @@ async def observe_sequence_in_session(
         # Save updated session
         await app_state.session_manager.update_session(session)
 
+        if refused_learn is not None:
+            # Saved first on purpose: see where refused_learn is declared.
+            raise refused_learn
+
         return ObservationSequenceResult(
             status="completed",
             processor_id=session.node_id,
@@ -946,6 +973,7 @@ async def observe_sequence_in_session(
             final_stm_length=final_stm_length,
             results=results,
             auto_learned_patterns=auto_learned_patterns,
+            auto_learn_refused_patterns=auto_learn_refused_patterns,
             final_learned_pattern=final_learned_pattern,
             isolated=data.clear_stm_between
         )

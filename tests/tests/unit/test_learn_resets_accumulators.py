@@ -148,19 +148,51 @@ def test_auto_learning_reports_whether_it_fired():
     processor, _ = _observation_processor()
     stm = [['a'], ['b']]
 
-    assert processor.check_auto_learning(stm, [], [], 0, 'CLEAR') == (None, stm, False)
-    assert processor.check_auto_learning(stm, [], [], 3, 'CLEAR') == (None, stm, False)
-    assert processor.check_auto_learning(stm, [], [], 2, 'CLEAR') == ('PTRN|x', [], True)
+    assert processor.check_auto_learning(stm, [], [], 0, 'CLEAR') == (None, stm, False, None)
+    assert processor.check_auto_learning(stm, [], [], 3, 'CLEAR') == (None, stm, False, None)
+    assert processor.check_auto_learning(stm, [], [], 2, 'CLEAR') == ('PTRN|x', [], True, None)
 
-    name, kept, fired = processor.check_auto_learning(stm, [], [], 2, 'ROLLING')
-    assert (name, kept, fired) == ('PTRN|x', [['b']], True)
+    name, kept, fired, refused = processor.check_auto_learning(stm, [], [], 2, 'ROLLING')
+    assert (name, kept, fired, refused) == ('PTRN|x', [['b']], True, None)
 
 
 def test_auto_learning_a_single_event_still_counts_as_fired():
     """Nothing is stored for one event, but the STM is consumed, so the
     caller must still reset the accumulators."""
     processor, _ = _observation_processor(learned_name='')
-    assert processor.check_auto_learning([['a']], [], [], 1, 'CLEAR') == (None, [], True)
+    assert processor.check_auto_learning([['a']], [], [], 1, 'CLEAR') == (None, [], True, None)
+
+
+@pytest.mark.parametrize('mode, kept', [('CLEAR', []), ('ROLLING', [['b'], ['c']])])
+def test_auto_learning_a_retired_pattern_moves_the_stm_on_and_reports_it(mode, kept):
+    """A retired pattern is not learned, but auto-learn still consumes the STM
+    as its mode says, so a stream can continue; the refused name comes back."""
+    from kato.exceptions import RetiredPatternError
+
+    processor, pattern_operations = _observation_processor()
+    pattern_operations.learn_pattern_from.side_effect = RetiredPatternError('abc', kb_id='n1')
+    stm = [['a'], ['b'], ['c']]
+
+    assert processor.check_auto_learning(stm, [], [], 3, mode) == (None, kept, True, 'PTRN|abc')
+
+
+@pytest.mark.asyncio
+async def test_auto_learning_a_retired_pattern_does_not_fail_the_observation():
+    from kato.exceptions import RetiredPatternError
+
+    processor, pattern_operations = _observation_processor()
+    pattern_operations.learn_pattern_from.side_effect = RetiredPatternError('abc', kb_id='n1')
+
+    result = await processor.process_observation(
+        {'unique_id': 'u', 'strings': ['b']},
+        config=SessionConfiguration(max_pattern_length=2, process_predictions=False),
+        stm=[['a']],
+    )
+
+    assert result['auto_learn_triggered'] is True
+    assert result['auto_learned_pattern'] is None
+    assert result['auto_learn_refused_pattern'] == 'PTRN|abc'
+    assert result['stm'] == []
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,8 @@ Remove a learned pattern from a node, in two steps: retire it to hide it, purge 
 to erase it.
 
 Retirement writes a tombstone. The learned row stays exactly where it was, and
-every read path filters the pattern out. Nothing is destroyed, so the operation is
+every prediction path filters the pattern out; reading it by name still works and
+says it is retired. Nothing is destroyed, so the operation is
 reversible and safe to get wrong. Purging then deletes the row and unwinds the
 pattern's contribution to the node's statistics; it is irreversible, and only a
 retired pattern can be purged.
@@ -63,12 +64,19 @@ Everywhere a pattern can surface:
 | observe-time predictions | filtered |
 | `GET /sessions/{id}/cognition-data` | filtered, including a snapshot captured before the retirement |
 | single-symbol fast path | filtered before `max_predictions` truncation, so a retired pattern cannot consume a slot and leave you short |
+| `GET /pattern/{id}` | returned, with `"retired": true` |
+
+Reading by name is deliberately not filtered. Whoever decides between purge and
+un-retire has to be able to look at the pattern, and so does an audit of a
+prediction that named it. Every pattern read by name carries `retired`, `true` or
+`false`.
 
 ## Re-learning a retired pattern
 
 A pattern's identity is the SHA1 of its data, so observing the same sequence again
 produces the same hash. Learning it would therefore resurrect it, and retirement
-could be undone by accident. Instead, `/learn` returns **409 Conflict**:
+could be undone by accident. Instead, the learn is refused. A learn you asked for
+returns **409 Conflict**:
 
 ```json
 {
@@ -84,6 +92,19 @@ This is a conflict rather than a failure: you retired it, and you can undo that.
 If the sequence genuinely should exist again, un-retire it first. If you want a
 different pattern, it needs different data — the same symbols in the same order
 will always hash the same way.
+
+What each way of learning does:
+
+| Way to learn | Answer | What is left in the session |
+| --- | --- | --- |
+| `POST /sessions/{id}/learn` | `409 RETIRED_PATTERN` | The STM is kept. Un-retire, then `POST /learn` again. |
+| `observe-sequence` with `learn_at_end` | `409 RETIRED_PATTERN`, `context.learn_at_end: true` | All observations are applied and saved; the STM holds the sequence, as after a refused `/learn`. |
+| `observe-sequence` with `learn_after_each` | `409 RETIRED_PATTERN`, `context.observation_index` names the refused observation | The batch stops there. What was learned before it stays learned; the session is saved as far as it got, so the STM holds the refused observation's event; later observations are not processed. Un-retire and `POST /learn` finishes that one, then send the rest. |
+| Auto-learn (`max_pattern_length` reached) through `observe` or `observe-sequence` | `200`. `auto_learn_refused_pattern` (and `auto_learn_refused_patterns` on `observe-sequence`) names the pattern | The observation is applied and the STM moves on as `stm_mode` says, exactly as if the learn had happened, but nothing is learned. |
+
+Auto-learn is the exception because you did not ask for that learn: failing the
+observation would leave a `CLEAR` stream stuck on it and make a `ROLLING` stream
+that skipped it learn a window that never occurred.
 
 ## Un-retiring
 

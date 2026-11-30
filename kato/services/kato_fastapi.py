@@ -202,17 +202,20 @@ async def metrics_middleware(request: Request, call_next):
 
         return response
 
-    except Exception as e:
-        # Record error metrics if collector is available
+    except Exception:
+        # Only exceptions without a typed handler reach here: KatoV2Exception,
+        # HTTPException and validation errors become responses inside the app
+        # and are recorded above with their real status. What arrives here is
+        # answered by the catch-all handler in ServerErrorMiddleware, outside
+        # this middleware, and that answer is always a 500.
         if hasattr(app_state, 'metrics_collector') and app_state.metrics_collector:
             try:
                 duration_seconds = time.time() - start_time
                 app_state.metrics_collector.record_request(
-                    endpoint=request.url.path,
+                    path=request.url.path,
                     method=request.method,
-                    status_code=500,  # Default error status
-                    duration=duration_seconds,
-                    error=str(e)
+                    status_code=500,
+                    duration=duration_seconds
                 )
             except Exception as metrics_error:
                 # Don't let metrics recording break the request

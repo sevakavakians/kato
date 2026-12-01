@@ -1132,3 +1132,4 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-11-30: Task Completion - metrics middleware record_request kwargs bug fixed on fix/metrics-middleware-error-kwargs (item 34 DONE, uncommitted, unreleased). Silent.
 
 - 2026-11-30: Milestone Completion (v7.2.0 released; items 33, 34 released).
+- 2026-12-01: Task Completion + Knowledge Refinement - purge worker thread used the node's shared ClickHouse client for affinity emotive reads (concurrent-query 500s under parallel load); fixed in pattern_processor.py, SPRINT_BACKLOG 35, uncommitted, unreleased. Silent.

@@ -1062,7 +1062,7 @@ class PatternProcessor:
             )
             snapshot = redis_writer.build_purge_snapshot(
                 name, symbol_counts,
-                self._resolve_affinity_contribution(name),
+                self._resolve_affinity_contribution(name, clickhouse_writer),
             )
 
             # The symbol counts come from the stored pattern, so a missing
@@ -1103,7 +1103,9 @@ class PatternProcessor:
         if outcome == 'not_retired':
             raise ValueError(f"pattern {name} is not retired")
 
-    def _resolve_affinity_contribution(self, name: str) -> dict[str, float]:
+    def _resolve_affinity_contribution(
+        self, name: str, clickhouse_writer
+    ) -> dict[str, float]:
         """What this pattern added to per-symbol affinity, exactly or approximately.
 
         Affinity sums *averaged* emotives, and the average moves with the rolling
@@ -1119,6 +1121,15 @@ class PatternProcessor:
         than none. It is subtracted through the same clamped arithmetic as any
         other, so an over-estimate cannot drive a shared symbol's affinity
         negative -- it clamps at zero and the field is removed.
+
+        Runs in the purge's worker thread, so the emotives are read through
+        clickhouse_writer, the purge's dedicated client -- never the shared one
+        behind superkb.metadata_router. This branch is not only for old
+        patterns: a learn with no emotives writes no ledger, so every such
+        pattern reaches it. On the shared client the read collided with the
+        event loop's own queries, failing unrelated requests with "concurrent
+        queries within the same session" and, on the purge side, coming back
+        empty, so a legacy pattern's affinity was silently left behind.
         """
         redis_writer = self.superkb.redis_writer
 
@@ -1126,7 +1137,7 @@ class PatternProcessor:
         if ledger is not None:
             return ledger
 
-        metadata = self.superkb.metadata_router.get_metadata_for_merge(name)
+        metadata = clickhouse_writer.get_pattern_metadata_batch([name]).get(name, {})
         emotives = metadata.get('emotives') or []
         if not emotives:
             return {}

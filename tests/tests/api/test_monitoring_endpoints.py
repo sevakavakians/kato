@@ -4,6 +4,7 @@ Tests comprehensive metrics and health monitoring
 """
 
 import time
+from datetime import datetime
 
 import pytest
 import requests
@@ -213,40 +214,46 @@ class TestMonitoringEndpoints:
     def test_metrics_collection_after_requests(self):
         """Test that metrics are properly collected after making requests.
 
-        NOTE: Skipped under multi-worker because metrics are per-worker;
-        consecutive /metrics reads can land on different workers with different
-        totals. A global cross-worker metrics counter (Redis INCR) is deferred.
+        Two properties of /metrics make a naive before/after comparison wrong:
+
+        - Counters are per worker process. Each uvicorn worker keeps its own,
+          so reads on separate connections can land on different workers and
+          see unrelated totals. Every request here goes over one keep-alive
+          connection, which a single worker serves for its lifetime; /health
+          reports worker_pid, which confirms it.
+        - The response is a per-process snapshot cached for
+          METRICS_CACHE_TTL_SECONDS. A re-read inside that window returns the
+          same numbers, so the final read polls until the snapshot is newer
+          than the last /health it must include.
         """
-        import os
-        if int(os.environ.get('KATO_WORKERS', '1')) > 1:
-            pytest.skip(
-                "Requires single-worker uvicorn; multi-worker metrics are "
-                "per-worker and would need a Redis-backed global counter (deferred)."
-            )
+        with requests.Session() as client:
+            initial_response = client.get(f"{self.BASE_URL}/metrics")
+            assert initial_response.status_code == 200
+            initial_requests = initial_response.json()["performance"]["total_requests"]
 
-        # Get initial metrics
-        initial_response = requests.get(f"{self.BASE_URL}/metrics")
-        assert initial_response.status_code == 200
-        initial_data = initial_response.json()
-        initial_requests = initial_data["performance"]["total_requests"]
+            test_requests = 5
+            workers = set()
+            for _i in range(test_requests):
+                health = client.get(f"{self.BASE_URL}/health")
+                assert health.status_code == 200
+                workers.add(health.json()["worker_pid"])
+            assert len(workers) == 1, f"requests reached several workers: {workers}"
+            last_health_at = datetime.fromisoformat(health.json()["timestamp"]).timestamp()
 
-        # Make some requests
-        test_requests = 5
-        for _i in range(test_requests):
-            requests.get(f"{self.BASE_URL}/health")
+            # Polling, not one long sleep: an idle connection outlives only the
+            # server's keep-alive timeout, and a new one may reach another worker.
+            deadline = time.monotonic() + 30
+            while True:
+                final_response = client.get(f"{self.BASE_URL}/metrics")
+                assert final_response.status_code == 200
+                final_data = final_response.json()
+                if final_data["timestamp"] > last_health_at:
+                    break
+                assert time.monotonic() < deadline, "no fresh /metrics snapshot within 30s"
+                time.sleep(0.5)
+            final_requests = final_data["performance"]["total_requests"]
 
-        # Wait a moment for metrics to update
-        time.sleep(1)
-
-        # Get updated metrics
-        final_response = requests.get(f"{self.BASE_URL}/metrics")
-        assert final_response.status_code == 200
-        final_data = final_response.json()
-        final_requests = final_data["performance"]["total_requests"]
-
-        # Should have recorded the additional requests
-        # Note: This might not be exactly test_requests due to the metrics collection itself
-        assert final_requests > initial_requests
+        assert final_requests >= initial_requests + test_requests
 
         # Performance metrics should be reasonable
         assert final_data["performance"]["error_rate"] >= 0

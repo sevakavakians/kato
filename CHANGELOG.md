@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A purge no longer fails other requests with a 500.** Purging a pattern
+  that has no affinity ledger (one learned without emotives, or before the
+  ledger existed) read its emotives through the node's shared ClickHouse client
+  from the purge's worker thread. While that read was in flight, any request
+  that used the same client in that worker process failed with "Attempt to
+  execute concurrent queries within the same session": setting up the processor
+  for a new node, observing, predicting or learning. On the purge side the
+  failed read came back empty, so a legacy pattern's affinity contribution was
+  silently not reversed. The read now goes through the purge's own client.
+
+### Tests
+- `test_metrics_collection_after_requests` no longer depends on which worker
+  answers or on the `/metrics` cache. It sends every request over one
+  keep-alive connection and checks that `worker_pid` is the same each time.
+  It then polls until the `/metrics` snapshot is newer than its last request.
+  The old version compared two readings that could come from different workers
+  and re-read the snapshot inside its cache window, so it failed against any
+  multi-worker server.
+
 ## [7.2.0] - 2026-11-30
 
 ### Upgrade notes

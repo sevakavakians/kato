@@ -3786,3 +3786,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion. Silent.
 **Done**: SESSION_STATE.md Current Task rewritten (v7.2.0 released, nothing in flight); SPRINT_BACKLOG items 33 and 34 marked released; README.md state and version updated; DECISIONS.md and the completed/bugs archive note the release. Image `ghcr.io/sevakavakians/kato:7.2.0` digest `sha256:a98d715676b565d505c8a61d0f2d9a929d135b46cd7dfe1713759ec15e22cf3b`.
 **Open**: :8000 still runs 7.1.0 (not redeployed); pip-audit and fixture-based API tests not run for this release.
+
+## 2026-12-01 - Task Completion: Purge Shared-Client Concurrency Bug Fixed (SPRINT_BACKLOG 35, uncommitted)
+**Classification**: Task Completion + Knowledge Refinement. Silent.
+**Done**: SPRINT_BACKLOG item 35 added; SESSION_STATE.md Current Task updated; triggers.md entry. On main, uncommitted, unreleased. Known remaining: `partial` purge status in tests under -n 4 (test timing only).

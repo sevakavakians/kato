@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.2.1] - 2026-12-01
+
 ### Fixed
 - **A purge no longer fails other requests with a 500.** Purging a pattern
   that has no affinity ledger (one learned without emotives, or before the

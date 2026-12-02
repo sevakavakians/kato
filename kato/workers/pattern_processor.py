@@ -352,7 +352,7 @@ class PatternProcessor:
         self.metadata: list[dict[str, Any]] = []
         self.mood: dict[str, float] = {}
         self.last_learned_pattern_name: Optional[str] = None
-        # Patterns are loaded lazily in PatternSearcher.causalBelief() when needed
+        # Patterns are loaded lazily in PatternSearcher.causalBeliefAsync() when needed
         self.trigger_predictions: bool = False
         return
 

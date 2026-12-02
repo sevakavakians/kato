@@ -65,7 +65,7 @@ All ClickHouse queries **automatically inject** `kb_id` filter:
 ```python
 # User code (unchanged)
 searcher = PatternSearcher(kb_id='node0', ...)
-predictions = searcher.causalBelief(state)
+predictions = await searcher.causalBeliefAsync(state)
 
 # Under the hood (automatic)
 query = f"""
@@ -140,8 +140,8 @@ searcher_node0 = PatternSearcher(kb_id='node0', ...)
 searcher_node1 = PatternSearcher(kb_id='node1', ...)
 
 # Query both
-preds_node0 = searcher_node0.causalBelief(['test'])
-preds_node1 = searcher_node1.causalBelief(['test'])
+preds_node0 = await searcher_node0.causalBeliefAsync(['test'])
+preds_node1 = await searcher_node1.causalBeliefAsync(['test'])
 
 # Verify: Results should be completely different
 # node0 only sees patterns from node0

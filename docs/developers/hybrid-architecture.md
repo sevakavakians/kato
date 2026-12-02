@@ -305,9 +305,9 @@ searcher = PatternSearcher(
     redis_client=redis_client
 )
 
-# Use causalBelief as normal - it will automatically use filter pipeline
+# causalBeliefAsync selects candidates through the filter pipeline
 state = ['token1', 'token2', 'token3']
-predictions = searcher.causalBelief(state)
+predictions = await searcher.causalBeliefAsync(state)
 ```
 
 ### 4. Error Handling
@@ -372,7 +372,7 @@ When `enable_filter_metrics=True`, logs show per-stage performance:
 ### Get Metrics Programmatically
 
 ```python
-# After calling causalBelief
+# After calling causalBeliefAsync
 if searcher.filter_executor:
     metrics = searcher.filter_executor.get_metrics()
     print(f"Total stages: {metrics['total_stages']}")

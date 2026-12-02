@@ -99,7 +99,6 @@ Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `USE_FAST_MATCHING` / `KATO_USE_FAST_MATCHING` | boolean | `true` | Use optimized matching algorithms |
-| `USE_INDEXING` / `KATO_USE_INDEXING` | boolean | `true` | Use pattern indexing for faster lookups |
 | `KATO_USE_BLOOM_FILTER` | boolean | `true` | Bloom filter pre-screening in pattern search |
 | `KATO_USE_REDIS_CACHE` | boolean | `true` | Redis-backed pattern cache in pattern search |
 | `CONNECTION_POOL_SIZE` | integer | `200` | Max Redis connections **per worker** |

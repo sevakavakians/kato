@@ -254,7 +254,6 @@ RECALL_THRESHOLD=0.3
 SESSION_TTL=7200
 SESSION_AUTO_EXTEND=true
 KATO_USE_FAST_MATCHING=true
-KATO_USE_INDEXING=true
 ```
 
 See [Configuration Guide](configuration.md#production-configuration).

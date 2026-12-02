@@ -60,7 +60,6 @@ Comprehensive checklist for deploying KATO to production environments.
 - [ ] **SESSION_TTL** configured (3600-7200 seconds)
 - [ ] **SESSION_AUTO_EXTEND** enabled if needed
 - [ ] **KATO_USE_FAST_MATCHING** enabled
-- [ ] **KATO_USE_INDEXING** enabled
 
 #### Database Configuration
 - [ ] **ClickHouse** host and port configured

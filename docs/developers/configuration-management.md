@@ -337,7 +337,6 @@ enables it.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | USE_FAST_MATCHING / KATO_USE_FAST_MATCHING | bool | true | Use optimized matching algorithms |
-| USE_INDEXING / KATO_USE_INDEXING | bool | true | Use pattern indexing |
 | KATO_USE_BLOOM_FILTER | bool | true | Bloom filter pre-screening in pattern search |
 | KATO_USE_REDIS_CACHE | bool | true | Redis-backed pattern cache in pattern search |
 | CONNECTION_POOL_SIZE | int | 200 | Max Redis connections per worker |

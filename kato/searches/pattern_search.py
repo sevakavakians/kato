@@ -21,8 +21,6 @@ from ..storage.pattern_cache import PatternCache, get_cache_manager
 from .bloom_filter import get_pattern_bloom_filter
 
 # Import new optimized components
-from .fast_matcher import FastSequenceMatcher
-from .index_manager import IndexManager
 
 # Import filter pipeline for ClickHouse/Redis hybrid architecture (REQUIRED)
 try:
@@ -196,7 +194,6 @@ class InformationExtractor:
     Attributes:
         use_fast_matcher: Whether to use optimized matching algorithms.
         use_token_matching: Whether to use token-level (vs character-level) matching.
-        fast_matcher: FastSequenceMatcher instance for optimized matching.
     """
 
     def __init__(self, use_fast_matcher: bool = True, use_token_matching: bool = False) -> None:
@@ -211,7 +208,6 @@ class InformationExtractor:
         """
         self.use_fast_matcher = use_fast_matcher
         self.use_token_matching = use_token_matching
-        self.fast_matcher = FastSequenceMatcher() if use_fast_matcher else None
 
     def _fuzzy_match_tokens(self, token1: str, token2: str) -> float:
         """
@@ -476,8 +472,6 @@ class PatternSearcher:
         kb_id: Knowledge base identifier.
         patterns_cache: In-memory cache of patterns.
         patterns_count: Number of cached patterns.
-        fast_matcher: FastSequenceMatcher for optimized matching.
-        index_manager: IndexManager for efficient pattern lookup.
         max_predictions: Maximum number of predictions to return.
         recall_threshold: Minimum similarity threshold for matches.
     """
@@ -545,15 +539,6 @@ class PatternSearcher:
         # Get use_token_matching from kwargs (fallback to environment variable for backward compatibility)
         self.use_token_matching = kwargs.get("use_token_matching",
                                             environ.get('KATO_USE_TOKEN_MATCHING', 'true').lower() == 'true')
-        self.use_indexing = environ.get('KATO_USE_INDEXING', 'true').lower() == 'true'
-
-        # Initialize optimized components
-        self.fast_matcher = FastSequenceMatcher(
-            use_rolling_hash=True,
-            use_ngram_index=True
-        ) if self.use_fast_matching else None
-
-        self.index_manager = IndexManager() if self.use_indexing else None
 
         # Initialize Bloom filter for pattern pre-screening
         self.use_bloom_filter = environ.get('KATO_USE_BLOOM_FILTER', 'true').lower() == 'true'
@@ -591,7 +576,6 @@ class PatternSearcher:
         logger.info(f"PatternSearcher initialized: "
                    f"fast_matching={self.use_fast_matching}, "
                    f"token_matching={self.use_token_matching}, "
-                   f"indexing={self.use_indexing}, "
                    f"redis_cache={self._cache_enabled} "
                    f"(lazy pattern loading enabled)")
 
@@ -734,7 +718,7 @@ class PatternSearcher:
     def assignNewlyLearnedToWorkers(self, index: int, pattern_name: str,
                                    new_pattern: list[str]) -> None:
         """
-        Add newly learned pattern to indices.
+        Record a newly learned pattern in the request cache.
 
         Args:
             index: Worker index (kept for backward compatibility, not used).
@@ -743,12 +727,6 @@ class PatternSearcher:
         """
         self.patterns_count += 1
         self.patterns_cache[pattern_name] = new_pattern
-
-        if self.fast_matcher:
-            self.fast_matcher.add_pattern(pattern_name, new_pattern)
-
-        if self.index_manager:
-            self.index_manager.add_pattern(pattern_name, new_pattern)
 
         # Invalidate Redis cache when new patterns are learned
         if self.redis_cache:
@@ -764,11 +742,11 @@ class PatternSearcher:
             except Exception as e:
                 logger.warning(f"Failed to invalidate pattern cache: {e}")
 
-        logger.debug(f"Added new pattern {pattern_name} to indices")
+        logger.debug(f"Added new pattern {pattern_name} to the pattern cache")
 
     def delete_pattern(self, name: str) -> bool:
         """
-        Delete pattern from all indices.
+        Delete pattern from the pattern cache.
 
         Args:
             name: Pattern name to delete
@@ -785,11 +763,6 @@ class PatternSearcher:
         # Clear from string cache if present (RapidFuzz optimization)
         if name in self._pattern_strings_cache:
             del self._pattern_strings_cache[name]
-
-        if self.index_manager:
-            self.index_manager.remove_pattern(name)
-
-        # Note: fast_matcher doesn't have efficient delete, would need rebuild
 
         logger.debug(f"Deleted pattern {name}")
         return True
@@ -815,19 +788,12 @@ class PatternSearcher:
         """
         Clear all patterns from memory.
 
-        Removes all cached patterns and resets indices. Used when
+        Removes all cached patterns. Used when
         clearing all memory or switching knowledge bases.
         """
         self.patterns_count = 0
         self._pattern_strings_cache.clear()  # Clear RapidFuzz string cache
         self.patterns_cache.clear()
-
-        if self.fast_matcher:
-            self.fast_matcher.clear()
-
-        if self.index_manager:
-            # Recreate clean index manager
-            self.index_manager = IndexManager()
 
     def _filter_retired_predictions(self, predictions: list[dict[str, Any]]):
         """Drop predictions for patterns this node has retired.

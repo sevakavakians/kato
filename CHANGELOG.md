@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+- **Remove `use_indexing` from the `performance` section of any config file.**
+  The setting is gone, and config files are validated strictly, so a file that
+  still names it fails at startup with `performance.use_indexing: Extra inputs
+  are not permitted`. A `KATO_USE_INDEXING` / `USE_INDEXING` environment
+  variable is ignored; delete it from `.env` files and manifests too.
+
 ### Fixed
 - **The process-pool matcher returns what the thread pool returns.** With
   `PROCESS_POOL_CANDIDATE_THRESHOLD` set and exceeded (it is `0`, off, by
@@ -16,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KATO_USE_FAST_MATCHING=false`. Both pools now run the same matcher.
 
 ### Removed
+- **The searcher's learn-time indexes.** Every learn added the pattern to an
+  `IndexManager` and a `FastSequenceMatcher` (n-gram index, rolling hashes)
+  that nothing read: candidates come from the ClickHouse filter pipeline.
+  Neither was emptied between requests, so both grew with every pattern a
+  node learned, for as long as its processor lived. Each `InformationExtractor`
+  also built an unused `FastSequenceMatcher`. `kato/searches/index_manager.py`
+  and `kato/searches/fast_matcher.py` are deleted.
+- **`KATO_USE_INDEXING` / `USE_INDEXING`.** It only switched on that
+  `IndexManager`. See Upgrade notes.
 - **`PatternSearcher.causalBelief`, the synchronous matcher.** Nothing in KATO
   called it; every prediction goes through `causalBeliefAsync`. Callers of the
   searcher should `await searcher.causalBeliefAsync(state)`.

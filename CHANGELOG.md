@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `target_class_candidates` raised `RuntimeError` before (from
   `getPatternsAsync()`) and still does, with a message that names the
   parameter.
+- **`benchmarks/baseline.py`, `benchmarks/compare_matchers.py` and
+  `scripts/benchmark_hybrid_architecture.py`.** They could not run: each
+  imported `pymongo` and loaded patterns into MongoDB, which KATO no longer
+  uses, and built a `PatternSearcher` without the ClickHouse client it requires.
+  `benchmarks/test_service_scaling.py` and `benchmarks/bottleneck_runner.py`
+  measure the prediction path.
 
 ### Tests
 - A golden-output test pins the searcher's predictions for every matcher

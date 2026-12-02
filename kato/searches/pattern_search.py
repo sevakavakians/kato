@@ -869,50 +869,44 @@ class PatternSearcher:
         """
         Find the patterns that match ``state`` and build their predictions.
 
-        Provides 3-10x performance improvement by:
-        - Parallel processing of pattern matching using ThreadPoolExecutor
-        - Batched candidate processing to optimize memory usage
-        - Async database queries for pattern data retrieval
-        - Concurrent similarity calculations using asyncio.gather
+        Candidates come from the ClickHouse filter pipeline. They are matched
+        in batches on a thread pool (RapidFuzz releases the GIL), or on a
+        process pool when PROCESS_POOL_CANDIDATE_THRESHOLD is set and exceeded.
 
         Args:
             state: Current state sequence (flattened STM).
-            target_class_candidates: Optional list of specific pattern names
-            max_workers: Max thread pool workers (defaults to CPU count)
+            target_class_candidates: Must be empty. Restricting matching to
+                named patterns is not supported: candidates are selected by
+                the filter pipeline.
+            stm_events: Event-structured STM, for event-aligned missing/extras.
+            max_workers: Max pool workers (defaults to CPU count, capped at 8)
             batch_size: Number of patterns per batch for parallel processing
 
         Returns:
             List of prediction dictionaries sorted by potential/relevance.
+
+        Raises:
+            RuntimeError: If target_class_candidates is non-empty.
         """
         logger.info(f"*** causalBeliefAsync called with state={state}, target_class_candidates={target_class_candidates}")
 
-        # Use ClickHouse/Redis hybrid architecture if available and no target candidates specified
-        if self.use_hybrid_architecture and not target_class_candidates:
-            logger.info("Using ClickHouse/Redis filter pipeline for candidate selection (async)")
-            # No fallback - fail fast if filter pipeline fails
-            candidate_set = self.getCandidatesViaFilterPipeline(state)
-            candidates = list(candidate_set)
-            logger.info(f"Filter pipeline returned {len(candidates)} candidates (async)")
-        else:
-            # MongoDB mode - load all patterns if not already loaded
-            if self.patterns_count == 0:
-                await self.getPatternsAsync()
-            candidates = None
+        if target_class_candidates:
+            # The only path that honoured this went through the MongoDB pattern
+            # loader, which was removed; since then it raised from
+            # getPatternsAsync(). Kept as an explicit error rather than given
+            # new semantics.
+            raise RuntimeError(
+                "target_class_candidates is not supported: candidates are "
+                "selected by the filter pipeline."
+            )
+
+        # No fallback - fail fast if filter pipeline fails
+        candidates = list(self.getCandidatesViaFilterPipeline(state))
+        logger.info(f"Filter pipeline returned {len(candidates)} candidates (async)")
 
         # Default max_workers to CPU count
         if max_workers is None:
             max_workers = min(multiprocessing.cpu_count(), 8)  # Cap at 8 to avoid overload
-
-        # Get candidate patterns using indices (MongoDB mode only)
-        if candidates is None and self.use_indexing and self.index_manager and not target_class_candidates:
-            candidates = self.index_manager.search_candidates(state, length_tolerance=0.5)
-            if target_class_candidates:
-                candidates &= set(target_class_candidates)
-            logger.debug(f"Index filtering: {self.patterns_count} -> {len(candidates)} candidates")
-            # Convert set to list for slicing
-            candidates = list(candidates)
-        elif candidates is None:
-            candidates = target_class_candidates if target_class_candidates else list(self.patterns_cache.keys())
 
         # Split candidates into batches for parallel processing
         candidate_batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]

@@ -253,3 +253,14 @@ async def test_process_pool_worker_runs_in_a_real_process_pool(monkeypatch):
                          real_process_pool=True)
     assert thread
     assert process == thread
+
+
+async def test_target_class_candidates_is_rejected(monkeypatch):
+    """Restricting matching to named patterns is unsupported, and says so.
+
+    It raised before too (from the removed MongoDB loader); the error must not
+    turn into a silent full match.
+    """
+    searcher = _make_searcher('token', 0.1, 'thread', monkeypatch)
+    with pytest.raises(RuntimeError, match='target_class_candidates'):
+        await searcher.causalBeliefAsync(['a1', 'b2'], ['exact_two'], [['a1'], ['b2']])

@@ -125,12 +125,14 @@ class _InProcessPool(concurrent.futures.ThreadPoolExecutor):
 
 
 def _make_searcher(mode, threshold, matcher, monkeypatch, real_process_pool=False):
-    monkeypatch.setenv('KATO_USE_FAST_MATCHING', 'false' if matcher == 'difflib' else 'true')
+    difflib = matcher in ('difflib', 'process_difflib')
+    pooled = matcher in ('process', 'process_difflib')
+    monkeypatch.setenv('KATO_USE_FAST_MATCHING', 'false' if difflib else 'true')
     monkeypatch.setenv('KATO_USE_BLOOM_FILTER', 'false')
     monkeypatch.setenv('KATO_USE_REDIS_CACHE', 'false')
     monkeypatch.setattr(
-        pattern_search, 'PROCESS_POOL_CANDIDATE_THRESHOLD', 1 if matcher == 'process' else 0)
-    if matcher == 'process' and not real_process_pool:
+        pattern_search, 'PROCESS_POOL_CANDIDATE_THRESHOLD', 1 if pooled else 0)
+    if pooled and not real_process_pool:
         monkeypatch.setattr(concurrent.futures, 'ProcessPoolExecutor', _InProcessPool)
     config = SimpleNamespace(
         filter_pipeline=[],
@@ -233,13 +235,9 @@ def test_golden_cases_produce_predictions():
 @pytest.mark.parametrize('stm_name', list(STMS))
 @pytest.mark.parametrize('weights_name', list(WEIGHTS))
 async def test_thread_and_process_matchers_agree(
-        mode, threshold, stm_name, weights_name, monkeypatch, request, golden):
-    if weights_name != 'none' and golden.get(_case_id('thread', mode, threshold, stm_name, weights_name)):
-        # Known drift: _process_batch_worker does not pass the affinity weights
-        # to extract_prediction_info, so weighted_similarity is None under the
-        # process pool. Strict, so the marker has to go when this is fixed.
-        request.applymarker(pytest.mark.xfail(
-            strict=True, reason='process-pool worker drops affinity weights'))
+        mode, threshold, stm_name, weights_name, monkeypatch):
+    # The process-pool worker once dropped the affinity weights, so
+    # weighted_similarity was None there and set under the thread pool.
     thread = await _run(mode, threshold, 'thread', STMS[stm_name], WEIGHTS[weights_name], monkeypatch)
     process = await _run(mode, threshold, 'process', STMS[stm_name], WEIGHTS[weights_name], monkeypatch)
     assert thread == process, _describe_mismatch(process, thread)
@@ -264,3 +262,18 @@ async def test_target_class_candidates_is_rejected(monkeypatch):
     searcher = _make_searcher('token', 0.1, 'thread', monkeypatch)
     with pytest.raises(RuntimeError, match='target_class_candidates'):
         await searcher.causalBeliefAsync(['a1', 'b2'], ['exact_two'], [['a1'], ['b2']])
+
+
+@pytest.mark.parametrize('mode', MODES)
+@pytest.mark.parametrize('stm_name', ['multi_symbol_events', 'repeated_symbols'])
+async def test_process_pool_honours_difflib_setting(mode, stm_name, monkeypatch):
+    """With KATO_USE_FAST_MATCHING false the process pool scores with difflib too.
+
+    Its worker used to score with RapidFuzz whenever it was installed.
+    """
+    _InProcessPool.submitted.clear()
+    process = await _run(mode, 0.1, 'process_difflib', STMS[stm_name], WEIGHTS['affinity'], monkeypatch)
+    assert set(_InProcessPool.submitted) == {pattern_search._process_batch_worker}
+    thread = await _run(mode, 0.1, 'difflib', STMS[stm_name], WEIGHTS['affinity'], monkeypatch)
+    assert thread
+    assert process == thread, _describe_mismatch(process, thread)

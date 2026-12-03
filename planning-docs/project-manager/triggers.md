@@ -1133,3 +1133,9 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 
 - 2026-11-30: Milestone Completion (v7.2.0 released; items 33, 34 released).
 - 2026-12-01: Task Completion + Knowledge Refinement - purge worker thread used the node's shared ClickHouse client for affinity emotive reads (concurrent-query 500s under parallel load); fixed in pattern_processor.py, SPRINT_BACKLOG 35, uncommitted, unreleased. Silent.
+- 2026-12-02: New Task + Planning - refactor plan to remove dead and duplicated prediction-matching paths in pattern_search.py recorded as SPRINT_BACKLOG 36 (planned, awaiting approval; no code). Silent.
+- 2026-12-02: Task Completion + Knowledge Refinement + Status Change - SPRINT_BACKLOG 36 Phases 0-3 and 5 done on refactor/prune-prediction-matching-paths (5 commits, local, awaiting review); Phase 4 deferred to a follow-up PR (open); two off-by-default process-pool drifts fixed; benchmark scripts broken pre-existing. Silent.
+- 2026-12-02: Task Completion + Architectural Decision - SPRINT_BACKLOG 36 complete pending review: Phase 4 (72d3afa, refactor/drop-write-only-search-indexes) and benchmark deletion (441cda1) done locally; DECISION-055 (KATO_USE_INDEXING deprecated, field kept); nothing pushed. Silent.
+- 2026-12-02: Architectural Decision (reversal) - DECISION-056 removes KATO_USE_INDEXING, supersedes DECISION-055; commit 72d3afa replaced by 7f70be4; breaking, MAJOR bump needed. Silent.
+- 2026-12-02: Status Change - item 36 branches pushed, PRs #37 and #38 open, awaiting owner review. Silent.
+- 2026-12-02: Architectural Decision + New Task - DECISION-057 keeps affinity-weighted matching (supersedes DECISION-053), cancels item 26, adds item 37. Silent.

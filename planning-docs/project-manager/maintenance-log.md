@@ -3790,3 +3790,31 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-01 - Task Completion: Purge Shared-Client Concurrency Bug Fixed (SPRINT_BACKLOG 35, uncommitted)
 **Classification**: Task Completion + Knowledge Refinement. Silent.
 **Done**: SPRINT_BACKLOG item 35 added; SESSION_STATE.md Current Task updated; triggers.md entry. On main, uncommitted, unreleased. Known remaining: `partial` purge status in tests under -n 4 (test timing only).
+
+## 2026-12-01 - Milestone Completion: v7.2.1 Released and Deployed (SPRINT_BACKLOG 35)
+**Classification**: Task Completion + Milestone. Silent.
+**Done**: README.md current state and Version, SESSION_STATE.md Current Task, SPRINT_BACKLOG item 35 updated to merged/released/deployed; new `completed/bugs/2026-12-01-purge-thread-shared-clickhouse-client.md`. No DECISION entry (bug fix, no architectural choice). Released = deployed = 7.2.1; nothing in flight.
+
+## 2026-12-02 - New Task (planning stage): Prune Dead and Duplicated Prediction-Matching Paths (SPRINT_BACKLOG 36)
+**Classification**: New Task Creation + Technical Debt Identification. Silent.
+**Done**: SPRINT_BACKLOG.md item 36 added (verified background, phases 0-5, verification, risks, next action; status "planned, awaiting approval"); SESSION_STATE.md Current Task gained a one-line pointer; triggers.md entry. No DECISION entry (plan only, nothing decided). Pre-existing uncommitted planning-docs changes left untouched. Noted overlap with the open "Phase 5 Follow-up: MongoDB Removal" sub-phase for pattern_search.py. No human alert needed.
+
+## 2026-12-02 - Task Completion: Prediction-Matching Prune, Phases 0-3 and 5 (SPRINT_BACKLOG 36)
+**Classification**: Task Completion + Knowledge Refinement (process-pool drifts found: affinity weights dropped, KATO_USE_FAST_MATCHING ignored) + Task Status Change (Phase 4 deferred). Silent.
+**Done**: SPRINT_BACKLOG item 36 rewritten from planned to delivered (commits 9c94198, d73df8f, 101e578, 8633f63, 7a06779; verification; open follow-ups); Phase 4 kept OPEN as a separate PR; MongoDB-removal sub-task for pattern_search.py ticked; SESSION_STATE.md Current Task pointer and README.md in-flight note updated. Branch local, not pushed, no PR.
+**Open**: Phase 4; broken benchmarks/scripts (delete vs rewrite, user decision); user review then push and PR. No DECISION entry (refactor, no architectural choice beyond the plan). No human alert triggered.
+
+## 2026-12-02 - Task Completion: SPRINT_BACKLOG 36 Complete Pending Review (Phase 4 and benchmark clean-up done)
+**Classification**: Task Completion + Architectural Decision (KATO_USE_INDEXING deprecated, not removed) + Task Status Change (Phase 4 no longer deferred). Silent.
+**Done**: SPRINT_BACKLOG item 36 marked complete pending review (follow-ups a-c recorded, Phase 4 verification, next action); SESSION_STATE.md Current Task and header rewritten; README.md in-flight note updated; DECISION-055 added; completed/refactors archive updated (not yet merged). Two stacked local branches, nothing pushed, no PRs.
+**Open**: user review, push both branches, open two PRs. No human alert triggered.
+
+## 2026-12-02 - Architectural Decision Reversal: KATO_USE_INDEXING Removed (DECISION-056)
+**Classification**: Architectural Decision (reverses DECISION-055) + Knowledge Refinement (commit hash changed: 72d3afa replaced by 7f70be4). Silent.
+**Done**: DECISIONS.md: DECISION-055 marked SUPERSEDED, DECISION-056 added (field removed from PerformanceConfig; config files setting performance.use_indexing now rejected at startup; env vars silently ignored; verified unset in deployment; 706 unit tests pass). 72d3afa replaced by 7f70be4 in SPRINT_BACKLOG 36, SESSION_STATE, README in-flight note and completed/refactors archive. Release now MAJOR unless the user decides otherwise.
+**Open**: user review, push both branches, open two PRs. Alert: breaking change needs a MAJOR bump (added to pending-updates.md).
+
+## 2026-12-02 - Decision (DECISION-057) + Status Change (item 36 PRs open)
+**Classification**: Architectural Decision (supersedes DECISION-053) + Task Status Change + New Task. Silent.
+**Done**: SPRINT_BACKLOG: item 36 now pushed with PRs #37 and #38 (stacked), item 26 CANCELLED, item 37 added (make affinity-weighted metrics correct, five defects, two open owner questions, code refs). DECISIONS.md: DECISION-057 added, DECISION-053 marked SUPERSEDED, DECISION-056 release note corrected. SESSION_STATE, README in-flight note and completed/refactors/2026-12-02-prune-prediction-matching-paths.md updated. pending-updates.md: item 26 blocker note corrected; action added to withdraw the 7.2.0 CHANGELOG deprecation and PR #24 doc notes.
+**Open**: owner review and merge of #37 then #38; repo-side withdrawal of affinity deprecation notes; item 37 (owner, separate session).

@@ -106,3 +106,9 @@ Implemented and verified (898 passed, 0 failed), not committed. On approval: com
 ## 2026-11-16 - Release 7.0.0 (MAJOR) prerequisites
 - `scripts/recount_pattern_frequencies.py` is not in the image (Dockerfile copies only `kato/`) and has not been run anywhere; the upgrade notes must say how existing nodes run it.
 - The 11.5% prediction-path cost was measured on a generated 20,000-pattern node only, not on the live instance.
+
+## 2026-12-02 - Breaking change needs MAJOR bump (SPRINT_BACKLOG 36, DECISION-056)
+Removing `KATO_USE_INDEXING`/`performance.use_indexing` makes config files that set the key fail at startup. Per container-manager rules (remove configuration parameters = MAJOR), the release carrying commit `7f70be4` needs a MAJOR bump unless the user decides otherwise. (Correction 2026-12-02: SPRINT_BACKLOG 26, affinity removal, was earlier noted here as another major-release blocker; it is CANCELLED, DECISION-057, so this removal is the only reason for the MAJOR bump.)
+
+## 2026-12-02 - Withdraw affinity deprecation notes (DECISION-057)
+Affinity-weighted matching is kept. The 7.2.0 CHANGELOG deprecation entry and the PR #24 "do not use" notes in 12 documentation files must be withdrawn (repo work, outside planning-docs). Backlog item 37 (make the weighted metrics correct) is for the owner's separate session.

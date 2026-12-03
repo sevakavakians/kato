@@ -150,21 +150,42 @@ def _make_searcher(mode, threshold, matcher, monkeypatch, real_process_pool=Fals
     )
 
 
+def _round_floats(value):
+    """Round every float to 12 significant digits, recursively.
+
+    Python 3.12 made sum() of floats compensated, so a weighted sum can differ
+    in its last bit between interpreters. The digests must pin what the
+    searcher computes, not which Python summed it.
+    """
+    if isinstance(value, float):
+        return float(f'{value:.12g}')
+    if isinstance(value, dict):
+        return {k: _round_floats(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_round_floats(v) for v in value]
+    return value
+
+
 def _digest(predictions):
     """{pattern name: digest of the whole prediction} for a prediction list.
 
     Keyed by name because the searcher's own order is by potential with
     arrival order breaking ties, and arrival order across pool workers is not
-    stable.
+    stable. Floats are rounded first (see _round_floats).
     """
     out = {}
     for prediction in predictions:
-        canonical = json.dumps(dict(prediction), sort_keys=True, default=repr)
+        canonical = json.dumps(_round_floats(dict(prediction)), sort_keys=True, default=repr)
         out[prediction['name']] = hashlib.sha256(canonical.encode()).hexdigest()[:16]
     return out
 
 
 async def _run(mode, threshold, matcher, stm, weights, monkeypatch, real_process_pool=False):
+    if matcher in ('thread', 'process') and not pattern_search.RAPIDFUZZ_AVAILABLE:
+        # Without RapidFuzz these matchers fall back to difflib, so their
+        # golden digests (made with RapidFuzz) would fail for a reason the
+        # mismatch report cannot name.
+        pytest.skip('rapidfuzz is not installed; the fast-matcher cases need it')
     searcher = _make_searcher(mode, threshold, matcher, monkeypatch, real_process_pool)
     searcher.affinity_weights = weights
     state = [symbol for event in stm for symbol in event]
@@ -256,10 +277,13 @@ async def test_process_pool_worker_runs_in_a_real_process_pool(monkeypatch):
 async def test_target_class_candidates_is_rejected(monkeypatch):
     """Restricting matching to named patterns is unsupported, and says so.
 
-    It raised before too (from the removed MongoDB loader); the error must not
-    turn into a silent full match.
+    Before, it raised only while the pattern cache was empty and otherwise
+    matched just the named patterns. It must now raise either way, never turn
+    into a silent full match.
     """
     searcher = _make_searcher('token', 0.1, 'thread', monkeypatch)
+    searcher.assignNewlyLearnedToWorkers(0, 'exact_two', ['a1', 'b2'])
+    assert searcher.patterns_count > 0
     with pytest.raises(RuntimeError, match='target_class_candidates'):
         await searcher.causalBeliefAsync(['a1', 'b2'], ['exact_two'], [['a1'], ['b2']])
 

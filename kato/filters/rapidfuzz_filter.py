@@ -31,7 +31,8 @@ class RapidFuzzFilter(PatternFilter):
     Uses RapidFuzz to calculate similarity and filter by recall threshold.
 
     Two modes:
-    - Token-level (use_token_matching=True): EXACT difflib compatibility using LCSseq
+    - Token-level (use_token_matching=True): EXACT difflib compatibility (LCSseq
+      prefilter, then difflib's ratio over its matching blocks)
     - Character-level (use_token_matching=False): 75x faster using character-level fuzzy matching
 
     Configuration:

@@ -6,10 +6,11 @@ threshold: the share of a pattern that must be observed before the pattern is
 returned, the STM length that takes for a 100-symbol pattern, and the longest
 pattern a 10-symbol STM can return. All three follow from
 
-    similarity = 2 * LCS / (len(pattern) + len(STM))  >=  recall_threshold
+    similarity = 2 * M / (len(pattern) + len(STM))  >=  recall_threshold
 
-The tests recompute them with the scorer the search uses and with the candidate
-bound that runs before it. If the similarity formula or the comparison changes,
+where M is the number of matched symbols (difflib's matching blocks). The tests
+recompute them with the matcher the search uses and with the candidate bound
+that runs before it. If the similarity formula or the comparison changes,
 they fail, and the table has to change with them.
 
 These tests need no database and no services.
@@ -18,7 +19,7 @@ These tests need no database and no services.
 import pytest
 
 from kato.filters.recall_bounds import compute_recall_bound
-from kato.searches.pattern_search import _lcs_ratio_scorer
+from kato.searches.pattern_search import InformationExtractor, _match_batch
 
 # The table, row for row:
 # recall_threshold, share of the pattern that must be observed (percent),
@@ -52,7 +53,7 @@ def returned(pattern: list, stm: list, recall_threshold: float) -> bool:
     """Whether the search returns ``pattern`` for ``stm``.
 
     The candidate bound first, with its predicates applied as the SQL applies
-    them, then the scorer with the caller's float round trip.
+    them, then the searcher's matcher (LCS prefilter, then difflib's ratio).
     """
     bound = compute_recall_bound(stm, recall_threshold, use_token_matching=True)
     if bound.applied:
@@ -63,8 +64,9 @@ def returned(pattern: list, stm: list, recall_threshold: float) -> bool:
             common = sum(1 for token in pattern if token in observed)
             if 2 * common * bound.den < bound.num * (len(pattern) + bound.stm_len):
                 return False
-    similarity = _lcs_ratio_scorer(stm, pattern) / 100.0
-    return similarity >= recall_threshold
+    extractor = InformationExtractor(use_fast_matcher=True, use_token_matching=True)
+    return bool(_match_batch(stm, [("p", pattern)], recall_threshold, True, True,
+                             0.0, None, extractor))
 
 
 @pytest.mark.parametrize("recall_threshold, share, stm_needed, longest", DOCUMENTED_TABLE)

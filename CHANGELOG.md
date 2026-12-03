@@ -8,6 +8,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Token-matching `similarity` agrees with `matches`, and fast and exact
+  matching return the same predictions.** With fast matching on (the
+  default), `similarity` and the `recall_threshold` check used RapidFuzz's
+  longest-common-subsequence score, while `matches`, `present`, `missing`,
+  `extras`, `fragmentation` and everything built on them (`evidence`, `snr`,
+  `potential`, …) came from difflib's matching blocks, which can match fewer
+  symbols. A prediction could report `similarity` 0.2 with one match out of
+  sixteen and an `snr` of -0.2, and a pattern could pass the threshold on
+  symbols its own `matches` did not hold. `similarity` is now the ratio of
+  those blocks (`2 * len(matches) / (len(pattern) + len(STM))`), the threshold
+  is applied to it, and the LCS score is only a prefilter, which never drops a
+  pattern difflib would keep. **Fewer patterns can be returned:** those whose
+  LCS score reached `recall_threshold` but whose matched symbols do not. Their
+  absence also changes the ensemble figures (`bayesian_posterior`,
+  `future_potentials`, `predictive_information`, `itfdf_similarity`) of the
+  rest. Output now equals that of `KATO_USE_FAST_MATCHING=false`. Pattern
+  names are unchanged; predictions already stored by observation `unique_id`
+  keep their old values. Character matching is unchanged.
+- **A pattern exactly on a `recall_threshold` such as 1/3 or 2/3 is no longer
+  dropped by fast matching.** The fast path re-checked `score / 100`, which
+  can sit one unit in the last place below the threshold that the exact ratio
+  meets.
 - **The process-pool matcher returns what the thread pool returns.** With
   `PROCESS_POOL_CANDIDATE_THRESHOLD` set and exceeded (it is `0`, off, by
   default), the worker dropped the affinity weights, so `weighted_similarity`

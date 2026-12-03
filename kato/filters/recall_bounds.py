@@ -1,12 +1,18 @@
 """
 Recall-safe candidate bounding for the prediction path.
 
-KATO scores a candidate pattern against the STM with ``_lcs_ratio_scorer``
-(:mod:`kato.searches.pattern_search`)::
+KATO keeps a candidate pattern when its similarity to the STM reaches
+``recall_threshold``. With token matching that similarity is difflib's ratio
+over its matching blocks, ``2 * M / (len(pattern) + len(state))``, and ``M``
+(the blocks' total) is never more than ``LCS(pattern, state)``: the blocks are
+a common subsequence. So everything below bounds the LCS score that the
+searcher prefilters with (``_lcs_ratio_scorer`` in
+:mod:`kato.searches.pattern_search`)::
 
-    similarity = 2 * LCS(pattern, state) / (len(pattern) + len(state))
+    lcs_score = 2 * LCS(pattern, state) / (len(pattern) + len(state))
 
-and keeps the candidate when ``similarity >= recall_threshold``.
+and a pattern whose LCS score cannot reach the threshold cannot have a
+similarity that does.
 
 ClickHouse cannot evaluate that expression: it has no longest-common-subsequence
 function. ``arrayLevenshteinDistance`` is a *different* metric (it permits

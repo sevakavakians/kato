@@ -296,7 +296,7 @@ def test_threshold_multimodal(kato_fixture):
     # Pattern flat = [VCTR|xxx, modal1, multi1, VCTR|yyy, modal2, multi2] (6 symbols)
     # State flat = [VCTR|xxx, VCTR|yyy, multi1, VCTR|xxx, VCTR|yyy, multi2] (6 symbols)
     #   (each event gets both VCTR hashes from vector similarity search)
-    # LCS matches = 4 (VCTR|xxx, multi1, VCTR|yyy, multi2)
+    # matched symbols = 4 (VCTR|xxx, multi1, VCTR|yyy, multi2): difflib's blocks find the whole LCS here
     # difflib ratio = 2*4/(6+6) = 0.6667
     test_cases = [
         (0.2, True),

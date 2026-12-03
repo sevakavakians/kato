@@ -33,22 +33,33 @@ A valid similarity metric must satisfy:
 
 ## Token-Level Similarity
 
-### Algorithm: Longest Common Subsequence (LCS)
+### Algorithm: difflib matching blocks, with an LCS prefilter
 
-Token-level matching uses **LCSseq** - the length of the longest common subsequence:
+Token-level similarity is difflib's ratio over its matching blocks:
 
 ```
-sim_token(A, B) = 2 × LCS(A, B) / (|A| + |B|)
+sim_token(A, B) = 2 × M / (|A| + |B|)
 ```
+
+`M` is the total size of the matching blocks: difflib finds the longest run
+the two sequences share, then repeats on each side of it. The same blocks give
+`matches`, `present`, `missing`, `extras` and `fragmentation`, so the
+similarity always agrees with them.
+
+`M` is never more than the longest common subsequence (LCS), because the
+blocks are themselves a common subsequence, and is usually equal to it. It can
+be smaller: difflib takes the longest run first and does not search for the
+longest subsequence. RapidFuzz's LCSseq (C++) computes `2 × LCS / (|A| + |B|)`
+for every candidate first, and only candidates whose LCS score reaches
+`recall_threshold` go on to difflib. Because `M <= LCS`, that prefilter never
+discards a pattern difflib would keep.
 
 ### Implementation
 
 ```python
 def token_similarity(seq1, seq2):
     """
-    Calculate token-level similarity using LCS.
-
-    Exactly matches difflib.SequenceMatcher behavior.
+    Token-level similarity: difflib's ratio over its matching blocks.
     """
     from difflib import SequenceMatcher
 
@@ -64,8 +75,8 @@ def token_similarity(seq1, seq2):
 A = ["the", "quick", "brown", "fox"]
 B = ["the", "slow", "brown", "dog"]
 
-# Find LCS
-LCS = ["the", "brown"]  # Length = 2
+# Matching blocks: "the", then "brown"
+M = 2   # here equal to the LCS, ["the", "brown"]
 
 # Calculate similarity
 sim = 2 × 2 / (4 + 4) = 0.50

@@ -3818,3 +3818,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Architectural Decision (supersedes DECISION-053) + Task Status Change + New Task. Silent.
 **Done**: SPRINT_BACKLOG: item 36 now pushed with PRs #37 and #38 (stacked), item 26 CANCELLED, item 37 added (make affinity-weighted metrics correct, five defects, two open owner questions, code refs). DECISIONS.md: DECISION-057 added, DECISION-053 marked SUPERSEDED, DECISION-056 release note corrected. SESSION_STATE, README in-flight note and completed/refactors/2026-12-02-prune-prediction-matching-paths.md updated. pending-updates.md: item 26 blocker note corrected; action added to withdraw the 7.2.0 CHANGELOG deprecation and PR #24 doc notes.
 **Open**: owner review and merge of #37 then #38; repo-side withdrawal of affinity deprecation notes; item 37 (owner, separate session).
+
+## 2026-12-03 - PR #37 review follow-ups recorded; backlog items 38-39 added
+**Classification**: Task Completion + Knowledge Refinement + New Tasks. Silent.
+**Done**: SESSION_STATE.md Current Task updated (PR #37 head b871873: golden float rounding for Python 3.10 vs 3.12+ summation, RapidFuzz skip, target_class_candidates now rejected incl. warm cache; PR #38 needs rebase onto b871873, CHANGELOG.md and pattern_search.py conflict risk). SPRINT_BACKLOG items 38 (causalBeliefAsync blocks event loop, P2) and 39 (failed matching batch silently dropped, P1) added; numbered after main's items 36 (prune matching paths) and 37 (affinity-weighted metrics). No git commands run.

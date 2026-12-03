@@ -3822,3 +3822,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-03 - PR #37 review follow-ups recorded; backlog items 38-39 added
 **Classification**: Task Completion + Knowledge Refinement + New Tasks. Silent.
 **Done**: SESSION_STATE.md Current Task updated (PR #37 head b871873: golden float rounding for Python 3.10 vs 3.12+ summation, RapidFuzz skip, target_class_candidates now rejected incl. warm cache; PR #38 needs rebase onto b871873, CHANGELOG.md and pattern_search.py conflict risk). SPRINT_BACKLOG items 38 (causalBeliefAsync blocks event loop, P2) and 39 (failed matching batch silently dropped, P1) added; numbered after main's items 36 (prune matching paths) and 37 (affinity-weighted metrics). No git commands run.
+
+## 2026-12-03 - Architectural Decision + New Tasks: DECISION-058 re-recorded on main (token similarity from the alignment)
+**Classification**: Architectural Decision + Knowledge Refinement + New Tasks. Silent.
+**Done**: content of dropped branch commit 9a34eee redone on main. DECISIONS.md: DECISION-058 added (055 was taken by KATO_USE_INDEXING; 056/057 also taken); includes investigation, option choice, the explained transient golden failures (cause: Python 3.10 vs 3.12+ float summation, fixed by 3023f66, NOT concurrent regeneration), and PR/merge-order status. SPRINT_BACKLOG items 40 and 41 added; main's items 36-39 untouched. SESSION_STATE.md new top entry; Last Updated lines updated.
+**Status recorded**: commit 5f35dd4, branch fix/token-similarity-from-alignment, PR #39, stacked on #37, not merged; PR #38 rebased onto b871873 (head d3fd749). Behavior change (fewer predictions) to be flagged in release notes.

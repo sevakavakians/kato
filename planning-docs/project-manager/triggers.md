@@ -1139,3 +1139,4 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-02: Architectural Decision (reversal) - DECISION-056 removes KATO_USE_INDEXING, supersedes DECISION-055; commit 72d3afa replaced by 7f70be4; breaking, MAJOR bump needed. Silent.
 - 2026-12-02: Status Change - item 36 branches pushed, PRs #37 and #38 open, awaiting owner review. Silent.
 - 2026-12-02: Architectural Decision + New Task - DECISION-057 keeps affinity-weighted matching (supersedes DECISION-053), cancels item 26, adds item 37. Silent.
+- 2026-12-03: Architectural Decision + New Tasks - DECISION-058 (token similarity from difflib blocks, LCS prefilter only; PR #39 not merged); backlog 40-41 added. Silent.

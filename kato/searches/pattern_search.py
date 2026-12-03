@@ -901,10 +901,10 @@ class PatternSearcher:
         logger.info(f"*** causalBeliefAsync called with state={state}, target_class_candidates={target_class_candidates}")
 
         if target_class_candidates:
-            # The only path that honoured this went through the MongoDB pattern
-            # loader, which was removed; since then it raised from
-            # getPatternsAsync(). Kept as an explicit error rather than given
-            # new semantics.
+            # This used to go through the removed MongoDB branch, which raised
+            # from getPatternsAsync() on an empty pattern cache and otherwise
+            # matched only the named patterns. KATO never passes it; it is now
+            # rejected outright rather than kept as a second candidate path.
             raise RuntimeError(
                 "target_class_candidates is not supported: candidates are "
                 "selected by the filter pipeline."

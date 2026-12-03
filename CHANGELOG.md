@@ -19,11 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`PatternSearcher.causalBelief`, the synchronous matcher.** Nothing in KATO
   called it; every prediction goes through `causalBeliefAsync`. Callers of the
   searcher should `await searcher.causalBeliefAsync(state)`.
-- **The "MongoDB mode" branch of `causalBeliefAsync`.** It could not run:
-  candidates always come from the filter pipeline. A non-empty
-  `target_class_candidates` raised `RuntimeError` before (from
-  `getPatternsAsync()`) and still does, with a message that names the
-  parameter.
+- **The "MongoDB mode" branch of `causalBeliefAsync`, and with it
+  `target_class_candidates`.** Without that argument the branch never ran:
+  candidates always come from the filter pipeline. With it, the branch raised
+  `RuntimeError` from `getPatternsAsync()` when the searcher's pattern cache
+  was empty, and otherwise matched only the named patterns. A non-empty
+  `target_class_candidates` is now always rejected with a `RuntimeError` that
+  names the parameter. KATO itself always passes an empty list, so predictions
+  through the API are unaffected; only code that calls the searcher directly
+  with that argument changes.
 - **`benchmarks/baseline.py`, `benchmarks/compare_matchers.py` and
   `scripts/benchmark_hybrid_architecture.py`.** They could not run: each
   imported `pymongo` and loaded patterns into MongoDB, which KATO no longer

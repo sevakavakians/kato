@@ -3827,3 +3827,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Architectural Decision + Knowledge Refinement + New Tasks. Silent.
 **Done**: content of dropped branch commit 9a34eee redone on main. DECISIONS.md: DECISION-058 added (055 was taken by KATO_USE_INDEXING; 056/057 also taken); includes investigation, option choice, the explained transient golden failures (cause: Python 3.10 vs 3.12+ float summation, fixed by 3023f66, NOT concurrent regeneration), and PR/merge-order status. SPRINT_BACKLOG items 40 and 41 added; main's items 36-39 untouched. SESSION_STATE.md new top entry; Last Updated lines updated.
 **Status recorded**: commit 5f35dd4, branch fix/token-similarity-from-alignment, PR #39, stacked on #37, not merged; PR #38 rebased onto b871873 (head d3fd749). Behavior change (fewer predictions) to be flagged in release notes.
+
+## 2026-12-03 - Task Completion + Architectural Decision + Knowledge Refinement: eviction data-wipe fix (SPRINT_BACKLOG 42, DECISION-059)
+**Classification**: Task Completion + Architectural Decision + Blocker Resolved (server bug). Silent.
+**Done**: appended item 42 to SPRINT_BACKLOG.md and DECISION-059 to DECISIONS.md (IMPLEMENTED, uncommitted, unreleased, user-approved; branch fix/eviction-keeps-test-data). Numbers 42 and 059 used because 39 and 056 are taken on main. SESSION_STATE.md and header "Last Updated" lines left untouched (other sessions edit them). Known separate issue recorded: redis_test_cleanup deletes concurrent runs' sessions. Nothing committed.

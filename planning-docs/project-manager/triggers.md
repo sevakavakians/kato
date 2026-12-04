@@ -1140,3 +1140,4 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-02: Status Change - item 36 branches pushed, PRs #37 and #38 open, awaiting owner review. Silent.
 - 2026-12-02: Architectural Decision + New Task - DECISION-057 keeps affinity-weighted matching (supersedes DECISION-053), cancels item 26, adds item 37. Silent.
 - 2026-12-03: Architectural Decision + New Tasks - DECISION-058 (token similarity from difflib blocks, LCS prefilter only; PR #39 not merged); backlog 40-41 added. Silent.
+- 2026-12-03: Task Completion + Architectural Decision - eviction no longer wipes `test_` node data (DECISION-059, SPRINT_BACKLOG 42); implemented, uncommitted, unreleased. Silent.

@@ -3911,3 +3911,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated); SPRINT_BACKLOG.md item 45 and DECISIONS.md DECISION-062 status lines marked MERGED (PR #45, abc4bc4) and RELEASED in 8.0.3, not deployed. Recorded: CHANGELOG promoted in 3ffa457, version bump 401965e, tag v8.0.3, image ghcr.io/sevakavakians/kato:8.0.3 (also :latest) pushed and verified, GitHub release https://github.com/sevakavakians/kato/releases/tag/v8.0.3.
 **Human Alert**: Low: :8000 still runs 8.0.2; deploying 8.0.3 is optional (no behaviour change) and the owner's call.
+
+---
+## 2026-12-04 - Milestone Completion: v8.0.3 DEPLOYED to :8000 (owner-approved)
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated, next action items 37, 38, 40, 41); SPRINT_BACKLOG.md item 45 and DECISIONS.md DECISION-062 status lines changed from NOT DEPLOYED to DEPLOYED (released = deployed = 8.0.3). Recorded: pin in gitignored deployment/docker-compose.override.yml 8.0.2 -> 8.0.3; `./kato-manager.sh update` recreated only kato (Redis, ClickHouse, Qdrant untouched); container runs ghcr.io/sevakavakians/kato:8.0.3 with override loaded, `/` reports 8.0.3, /health healthy; vector smoke test on the 4-worker deployment: 20/20 observed vectors indexed in Qdrant, clear-all left 0 points.

@@ -191,48 +191,34 @@ class ProcessorManager:
         return processor
 
     def _evict_oldest(self):
-        """Evict the least recently used processor with resource cleanup."""
+        """Evict the least recently used processor from the in-memory cache.
+
+        Eviction frees memory and nothing else. A node's patterns, metadata and
+        vectors are persistent and shared by every worker, while this LRU is per
+        worker process: a node one worker evicted may be in use through the
+        others at that very moment. So eviction never deletes stored data, for
+        any node, whatever its name.
+
+        It once did, for node ids starting with 'test_': it deleted the Qdrant
+        collection and dropped the ClickHouse partitions and Redis keys. Under
+        parallel test runs that wiped live nodes mid-test, thousands of times in
+        a few minutes -- a retired pattern's tombstone vanished between two purge
+        requests, and ClickHouse cancelled mutations on the dropped parts. A real
+        node named test_* lost its data the same way. Stale test data is removed
+        by the test suite's own cleanup (tests/tests/fixtures/store_test_cleanup.py),
+        which only touches nodes that have been idle for a while.
+        """
         if not self.processors:
             return
 
         # OrderedDict pops first item (oldest)
         evicted_id, evicted_info = self.processors.popitem(last=False)
 
-        # Clean up processor resources
         try:
-            processor = evicted_info['processor']
-
-            # Clean up Qdrant collection (ONLY for test processors).
-            # vectors_{processor_id} is persistent tenant storage, not a cache:
-            # evicting a processor from the in-memory LRU must not destroy the
-            # node's vectors. This delete used to be unconditional, so any node
-            # pushed out of the LRU permanently lost its embeddings. The TTL
-            # path (cleanup_expired_processors) never deleted Qdrant either,
-            # which is the behaviour this now matches.
-            if evicted_id.startswith('test_') and \
-               hasattr(processor, 'vector_processor') and \
-               hasattr(processor.vector_processor, 'vector_indexer'):
-                try:
-                    processor.vector_processor.vector_indexer.delete_collection()
-                    logger.info(f"Cleaned up Qdrant collection for {evicted_id}")
-                except Exception as e:
-                    logger.error(f"Error cleaning Qdrant for {evicted_id}: {e}")
-
-            # Clean up pattern database (ONLY for test processors)
-            if evicted_id.startswith('test_') and \
-               hasattr(processor, 'pattern_processor') and \
-               hasattr(processor.pattern_processor, 'superkb'):
-                try:
-                    processor.pattern_processor.superkb.drop_database()
-                    logger.info(f"Cleaned up pattern database for {evicted_id}")
-                except Exception as e:
-                    logger.error(f"Error cleaning pattern database for {evicted_id}: {e}")
-
             # Standard close (no-op but kept for compatibility)
-            processor.pattern_processor.superkb.close()
-
+            evicted_info['processor'].pattern_processor.superkb.close()
         except Exception as e:
-            logger.error(f"Error cleaning up processor {evicted_id}: {e}")
+            logger.error(f"Error closing processor {evicted_id}: {e}")
 
         logger.info(
             f"Evicted processor {evicted_id} for node {evicted_info['node_id']} "

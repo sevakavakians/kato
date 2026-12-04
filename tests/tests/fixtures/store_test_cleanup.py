@@ -28,11 +28,19 @@ Only partitions untouched for QUIET_MINUTES are dropped. redis_test_cleanup was
 deliberately made safe to run beside another suite or a live notebook, and
 purging patterns by name alone would have given that property back up: two
 concurrent runs both create test-prefixed nodes, so each would delete the
-other's corpus mid-test. A partition still being written to is left alone.
+other's corpus mid-test. A partition still being written to is left alone. A node is judged as a whole:
+it is dropped only when every one of its partitions is quiet.
+
+Qdrant collections (vectors_<kb_id>) and test nodes that hold Redis keys or
+vectors but no partition are covered too; see plan_idle_cleanup. This is the
+only cleanup of test data: the server once deleted a test node's data when a
+worker evicted its processor, while the node was often in use elsewhere.
 """
 
+import json
 import os
 import re
+import time
 from typing import Optional
 
 import requests
@@ -142,42 +150,54 @@ def _is_safe_test_kb_id(kb_id: str, prefixes: tuple[str, ...]) -> bool:
     return True
 
 
-def existing_partitions(prefixes: Optional[tuple[str, ...]] = None) -> dict[str, list[str]]:
-    """Map table -> kb_ids that have an active partition and are in scope.
+def _partition_activity(prefixes: tuple[str, ...]) -> dict[str, dict[str, bool]]:
+    """Map in-scope kb_id -> {table: quiet} for every active partition.
 
     Read from system.parts rather than by SELECT DISTINCT per table, so the whole
     picture costs one query, and so DROP PARTITION is only issued for partitions
-    that exist. The first run on a long-lived stack faces thousands of candidate
-    partitions; asking for the ones that are really there is what keeps this from
-    dominating suite startup.
+    that exist. A partition is quiet when none of its active parts was modified
+    within the quiet window. Raises if ClickHouse cannot be read.
+    """
+    quiet = _quiet_minutes()
+    rows = _query(
+        "SELECT table, partition, "
+        f"max(modification_time) < now() - INTERVAL {quiet} MINUTE AS quiet "
+        "FROM system.parts WHERE database = 'kato' AND active "
+        "GROUP BY table, partition FORMAT TabSeparated"
+    )
+    activity: dict[str, dict[str, bool]] = {}
+    for line in rows.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3:
+            continue
+        table, partition, is_quiet = (p.strip() for p in parts)
+        qualified = f"kato.{table}"
+        if qualified not in PARTITIONED_TABLES:
+            continue
+        if _is_safe_test_kb_id(partition, prefixes):
+            activity.setdefault(partition, {})[qualified] = is_quiet == "1"
+    return activity
+
+
+def existing_partitions(prefixes: Optional[tuple[str, ...]] = None) -> dict[str, list[str]]:
+    """Map table -> kb_ids whose data may be dropped: quiet in every table.
+
+    A kb_id is judged as a whole. Judging each table on its own would drop a
+    node's quiet patterns_data partition, and its Redis keys, while another of
+    its tables was still being written -- which is a node in use.
     """
     prefixes = prefixes or test_node_prefixes()
-    quiet = _quiet_minutes()
     try:
-        # max(modification_time) per partition, so a partition with any recent
-        # part is excluded -- that is the one a concurrent run may be writing.
-        rows = _query(
-            "SELECT table, partition FROM system.parts "
-            "WHERE database = 'kato' AND active "
-            "GROUP BY table, partition "
-            f"HAVING max(modification_time) < now() - INTERVAL {quiet} MINUTE "
-            "FORMAT TabSeparated"
-        )
+        activity = _partition_activity(prefixes)
     except Exception:
         # Unreachable or restricted server: cleanup is optional, carry on.
         return {}
 
     by_table: dict[str, list[str]] = {}
-    for line in rows.splitlines():
-        if "\t" not in line:
-            continue
-        table, partition = line.split("\t", 1)
-        qualified = f"kato.{table.strip()}"
-        if qualified not in PARTITIONED_TABLES:
-            continue
-        kb_id = partition.strip()
-        if _is_safe_test_kb_id(kb_id, prefixes):
-            by_table.setdefault(qualified, []).append(kb_id)
+    for kb_id, tables in sorted(activity.items()):
+        if all(tables.values()):
+            for table in tables:
+                by_table.setdefault(table, []).append(kb_id)
     return by_table
 
 
@@ -187,24 +207,127 @@ def find_test_kb_ids(prefixes: Optional[tuple[str, ...]] = None) -> list[str]:
     return sorted({kb_id for kb_ids in by_table.values() for kb_id in kb_ids})
 
 
-def _purge_redis(redis_client, doomed: set[str]) -> int:
-    """Delete every Redis key belonging to a doomed kb_id, in one keyspace pass.
+# ------------------------------------------------------------------ Redis
 
-    Scanning per kb_id would mean one full pass each, and there can be hundreds;
-    keys are "<kb_id>:<rest>", so a single pass can bucket them instead.
+
+def _test_keys_by_kb_id(redis_client, prefixes: tuple[str, ...]) -> dict[str, list[str]]:
+    """One keyspace pass: every key of every in-scope kb_id, bucketed.
+
+    Keys are "<kb_id>:<rest>". Scanning per kb_id would mean one full pass each,
+    and there can be hundreds.
     """
-    deleted = 0
-    batch: list[str] = []
+    buckets: dict[str, list[str]] = {}
     for key in redis_client.scan_iter(match="*", count=1000):
-        head_, sep, _ = key.partition(":")
-        if sep and head_ in doomed:
-            batch.append(key)
-            if len(batch) >= 1000:
-                deleted += redis_client.delete(*batch)
-                batch = []
-    if batch:
-        deleted += redis_client.delete(*batch)
+        head, sep, _ = key.partition(":")
+        if sep and _is_safe_test_kb_id(head, prefixes):
+            buckets.setdefault(head, []).append(key)
+    return buckets
+
+
+def _delete_keys(redis_client, keys: list[str]) -> int:
+    deleted = 0
+    for i in range(0, len(keys), 1000):
+        deleted += redis_client.delete(*keys[i:i + 1000])
     return deleted
+
+
+# ------------------------------------------------------------------ Qdrant
+
+QDRANT_COLLECTION_PREFIX = "vectors_"
+
+
+def _qdrant():
+    url = os.environ.get("QDRANT_URL", "http://localhost:6333").rstrip("/")
+    headers = {}
+    if os.environ.get("QDRANT_API_KEY"):
+        headers["api-key"] = os.environ["QDRANT_API_KEY"]
+    return url, headers
+
+
+def _test_collections(prefixes: tuple[str, ...]) -> dict[str, int]:
+    """Map in-scope kb_id -> point count, for every vectors_<kb_id> collection.
+
+    Raises if Qdrant cannot be read.
+    """
+    url, headers = _qdrant()
+    resp = requests.get(f"{url}/collections", headers=headers, timeout=10)
+    resp.raise_for_status()
+    counts: dict[str, int] = {}
+    for collection in resp.json()["result"]["collections"]:
+        name = collection["name"]
+        if not name.startswith(QDRANT_COLLECTION_PREFIX):
+            continue
+        kb_id = name[len(QDRANT_COLLECTION_PREFIX):]
+        if not _is_safe_test_kb_id(kb_id, prefixes):
+            continue
+        info = requests.get(f"{url}/collections/{name}", headers=headers, timeout=10)
+        info.raise_for_status()
+        counts[kb_id] = int(info.json()["result"].get("points_count") or 0)
+    return counts
+
+
+def _delete_collection(kb_id: str) -> bool:
+    url, headers = _qdrant()
+    resp = requests.delete(f"{url}/collections/{QDRANT_COLLECTION_PREFIX}{kb_id}",
+                           headers=headers, timeout=30)
+    return resp.status_code == 200
+
+
+# ------------------------------------------------------------------ idle tracking
+
+# Test nodes that hold Redis keys or vectors but no ClickHouse partition: nodes
+# that never learned, or whose patterns were all purged. There is no partition
+# to read a modification time from, so whether one is idle is decided across
+# runs: each run records a fingerprint of what the node holds, and the node is
+# deleted only once a later run finds the same fingerprint at least the quiet
+# window after it was first seen. A node in use changes its fingerprint and
+# restarts the clock. The hash lives under "kato:", which no kb_id can be, so
+# no node cleanup can match it.
+IDLE_TRACKER_KEY = "kato:test_cleanup:idle"
+
+
+def plan_idle_cleanup(
+    holdings: dict[str, str],
+    tracked: dict[str, str],
+    now: float,
+    quiet_seconds: float,
+) -> tuple[list[str], dict[str, str], list[str]]:
+    """Decide which partition-less test nodes are idle long enough to delete.
+
+    Args:
+        holdings: kb_id -> fingerprint of what the node holds now.
+        tracked: kb_id -> JSON {"fp", "since"} from earlier runs.
+        now: current epoch seconds.
+        quiet_seconds: how long a fingerprint must stay unchanged.
+
+    Returns:
+        (doomed kb_ids, tracker entries to write, tracker fields to drop).
+    """
+    doomed: list[str] = []
+    to_write: dict[str, str] = {}
+    to_drop: list[str] = []
+
+    for kb_id, fingerprint in sorted(holdings.items()):
+        try:
+            previous = json.loads(tracked[kb_id]) if kb_id in tracked else None
+        except (TypeError, ValueError):
+            previous = None
+        if (
+            previous is None
+            or previous.get("fp") != fingerprint
+            or not isinstance(previous.get("since"), (int, float))
+        ):
+            to_write[kb_id] = json.dumps({"fp": fingerprint, "since": now})
+        elif now - previous["since"] >= quiet_seconds:
+            doomed.append(kb_id)
+            to_drop.append(kb_id)
+
+    # Nodes that are gone, or that have partitions again, are not tracked here.
+    to_drop.extend(sorted(set(tracked) - set(holdings)))
+    return doomed, to_write, to_drop
+
+
+# ------------------------------------------------------------------ entry point
 
 
 def purge_test_patterns(
@@ -212,24 +335,89 @@ def purge_test_patterns(
     prefixes: Optional[tuple[str, ...]] = None,
     dry_run: bool = False,
 ) -> dict:
-    """Drop ClickHouse partitions and Redis keys for test-created kb_ids.
+    """Remove data the suite created and has since stopped using.
+
+    Two kinds of test node:
+
+    - With ClickHouse partitions: deleted when every partition is quiet, from
+      ClickHouse, Redis and Qdrant.
+    - Without any: deleted from Redis and Qdrant once idle across runs (see
+      plan_idle_cleanup).
+
+    This is the only cleanup of test data. The server used to delete a test
+    node's data when a worker evicted its processor from the in-memory LRU, but
+    the node was often still in use through another worker, so that was removed.
 
     Never raises: cleanup is a convenience and must not fail a suite that would
     otherwise run. Failures are counted and reported.
 
-    Returns counts: kb_ids, partitions_dropped, redis_keys_deleted, failures.
+    Returns counts: kb_ids, partitions_dropped, redis_keys_deleted,
+    collections_deleted, idle_kb_ids, idle_tracked, failures.
     """
     prefixes = prefixes or test_node_prefixes()
-    by_table = existing_partitions(prefixes)
-    doomed = {kb_id for kb_ids in by_table.values() for kb_id in kb_ids}
-
     result = {
-        "kb_ids": len(doomed),
+        "kb_ids": 0,
         "partitions_dropped": 0,
         "redis_keys_deleted": 0,
+        "collections_deleted": 0,
+        "idle_kb_ids": 0,
+        "idle_tracked": 0,
         "failures": 0,
     }
-    if not doomed or dry_run:
+
+    try:
+        activity = _partition_activity(prefixes)
+    except Exception:
+        # Without the partition picture nothing can be judged safely.
+        result["failures"] += 1
+        return result
+
+    by_table: dict[str, list[str]] = {}
+    for kb_id, tables in sorted(activity.items()):
+        if all(tables.values()):
+            for table in tables:
+                by_table.setdefault(table, []).append(kb_id)
+    doomed = {kb_id for kb_ids in by_table.values() for kb_id in kb_ids}
+    result["kb_ids"] = len(doomed)
+
+    try:
+        collections = _test_collections(prefixes)
+    except Exception:
+        collections = None
+        result["failures"] += 1
+
+    redis_keys: dict[str, list[str]] = {}
+    if redis_client is not None:
+        try:
+            redis_keys = _test_keys_by_kb_id(redis_client, prefixes)
+        except Exception:
+            redis_client = None
+            result["failures"] += 1
+
+    # Partition-less nodes need both stores read to fingerprint them; with
+    # either unreadable, leave them for a run that can see everything.
+    idle_doomed: list[str] = []
+    if redis_client is not None and collections is not None:
+        holdings = {
+            kb_id: f"{len(redis_keys.get(kb_id, []))}:{collections.get(kb_id, 0)}"
+            for kb_id in (set(redis_keys) | set(collections)) - set(activity)
+        }
+        try:
+            tracked = redis_client.hgetall(IDLE_TRACKER_KEY) or {}
+            idle_doomed, to_write, to_drop = plan_idle_cleanup(
+                holdings, tracked, time.time(), _quiet_minutes() * 60)
+            if not dry_run:
+                if to_write:
+                    redis_client.hset(IDLE_TRACKER_KEY, mapping=to_write)
+                if to_drop:
+                    redis_client.hdel(IDLE_TRACKER_KEY, *to_drop)
+            result["idle_tracked"] = len(holdings) - len(idle_doomed)
+        except Exception:
+            idle_doomed = []
+            result["failures"] += 1
+    result["idle_kb_ids"] = len(idle_doomed)
+
+    if dry_run:
         return result
 
     # Several DROP PARTITION actions are legal in one ALTER, which turns
@@ -249,10 +437,19 @@ def purge_test_patterns(
             except Exception:
                 result["failures"] += len(chunk)
 
-    if redis_client is not None:
-        try:
-            result["redis_keys_deleted"] = _purge_redis(redis_client, doomed)
-        except Exception:
-            result["failures"] += 1
+    for kb_id in sorted(doomed | set(idle_doomed)):
+        if redis_client is not None and redis_keys.get(kb_id):
+            try:
+                result["redis_keys_deleted"] += _delete_keys(redis_client, redis_keys[kb_id])
+            except Exception:
+                result["failures"] += 1
+        if collections is not None and kb_id in collections:
+            try:
+                if _delete_collection(kb_id):
+                    result["collections_deleted"] += 1
+                else:
+                    result["failures"] += 1
+            except Exception:
+                result["failures"] += 1
 
     return result

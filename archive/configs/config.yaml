@@ -58,7 +58,6 @@ processing:
 # Performance Configuration
 performance:
   use_fast_matching: true
-  use_indexing: true
   use_optimized: true
   batch_size: 1000
   vector_batch_size: 1000

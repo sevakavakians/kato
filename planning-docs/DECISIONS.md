@@ -6,7 +6,7 @@
 
 ## 2026-12-03 - DECISION-061: Observed Vectors Are Staged in Redis, Not in Shared Processor Memory
 
-**Status**: ACCEPTED and IMPLEMENTED 2026-12-03 (SPRINT_BACKLOG 44); COMMITTED 2026-12-04 as `2aa0624` on branch `fix/vectors-clear-purge-staging` (made from main `69902b4`), together with DECISION-060; NOT pushed, no PR, NOT released, NOT deployed. Renumbered 2026-12-04 from DECISION-056 (collided with main).
+**Status**: ACCEPTED and IMPLEMENTED 2026-12-03 (SPRINT_BACKLOG 44); COMMITTED 2026-12-04 as `2aa0624` on branch `fix/vectors-clear-purge-staging` (made from main `69902b4`), together with DECISION-060; PUSHED, PR #44 (https://github.com/sevakavakians/kato/pull/44) OPEN against main, NOT merged, NOT released, NOT deployed. Renumbered 2026-12-04 from DECISION-056 (collided with main).
 
 **Problem (evidenced)**: `VectorProcessor.deferred_vectors_for_learning` was an in-memory list on a processor shared by every session of a node, and each uvicorn worker has its own copy. Observe on one worker and learn on another stranded vectors (release 7.2.1 on :8000: 14/20 and 18/20 observed vectors reached Qdrant after learn); concurrent sessions could flush each other's vectors; predict-only clients grew the list without bound. A stateless-pipeline violation.
 
@@ -24,7 +24,7 @@
 
 ## 2026-12-03 - DECISION-060: clear-all Empties the Qdrant Collection Without Dropping It; Purge Deletes Only Orphaned Vectors
 
-**Status**: ACCEPTED (plan approved 2026-12-03); IMPLEMENTED and verified; COMMITTED 2026-12-04 as `2aa0624` on branch `fix/vectors-clear-purge-staging` (made from main `69902b4`); NOT pushed, no PR, NOT released, NOT deployed. Renumbered 2026-12-04 from DECISION-055 (collided with main). Plan: `/Users/sevakavakians/.claude/plans/clear-all-and-purge-both-piped-teacup-of-25ad03b9-cdc9-40da-bc8d-481ff5969eb0.md`. Tracked as SPRINT_BACKLOG item 43.
+**Status**: ACCEPTED (plan approved 2026-12-03); IMPLEMENTED and verified; COMMITTED 2026-12-04 as `2aa0624` on branch `fix/vectors-clear-purge-staging` (made from main `69902b4`); PUSHED, PR #44 (https://github.com/sevakavakians/kato/pull/44) OPEN against main, NOT merged, NOT released, NOT deployed. Renumbered 2026-12-04 from DECISION-055 (collided with main). Plan: `/Users/sevakavakians/.claude/plans/clear-all-and-purge-both-piped-teacup-of-25ad03b9-cdc9-40da-bc8d-481ff5969eb0.md`. Tracked as SPRINT_BACKLOG item 43.
 
 **Problem (verified in code)**: both destructive operations leave vectors in the node's Qdrant collection `vectors_{kb_id}`. clear-all (`MemoryManager.clear_all_memory`, `kato/workers/memory_manager.py:104`) drops ClickHouse and Redis, but `VectorProcessor.clear_all_memory` (`kato/workers/vector_processor.py:40`) only clears the in-process cache and builds a new `VectorIndexer`; nearest-neighbour search after a clear still returns pre-clear `VCTR|` ids, which flow into STM and newly learned patterns. Purge (`PatternProcessor.purge_retired_patterns`, `pattern_processor.py:822`) has no Qdrant step, so a vector only the purged pattern used stays searchable, which defeats permanent erasure.
 

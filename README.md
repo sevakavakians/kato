@@ -4,7 +4,7 @@
 
 ## Full deterministic control of AI
 
-KATO is a deterministic, explainable **cognitive architecture** for safety-critical and regulated systems. It learns patterns from observations and predicts what comes next, and every part of that decision is something you can see, verify, and change:
+KATO is a deterministic, explainable, completely controllable **cognitive architecture** for safety-critical and regulated systems. It learns patterns from observations and predicts what comes next, and every part of that decision is something you can see, verify, and change:
 
 - **Deterministic**: no sampling, no temperature, no randomness. The same knowledge base and the same input give the same ranked predictions, and every prediction traces back to a pattern KATO actually observed.
 - **Emotives as the control surface**: signed values you name (`utility`, `danger`, `satisfaction`), attached to learned patterns and carried by every prediction. You decide what matters, and you can read and change it.
@@ -26,7 +26,7 @@ That is the bar for software safety certification. GAIuS, the technology KATO ev
 
 *Because in AI, memory without traceability or understanding is just confusion.*
 
-KATO is intended to be the *Linux of AI*: not just open source code and configuration, but an analytical **cognitive computing** model that doesn't require huge, power-hungry data centers. As an analytical model, KATO doesn't need tremendous amounts of data to generate quality outcomes, so KATO models and agents can run locally, preserving privacy. Its deterministic machine learning algorithm is editable in real time — each corrected pattern eliminates that error permanently.
+KATO is intended to be the *Linux of AI*: not just open source code and configuration, but an analytical **cognitive computing** model that doesn't require huge, power-hungry data centers. It needs no costly training or retraining runs: KATO learns in real time, the first time it sees a pattern, on commodity CPUs. Updates are instant. As an analytical model, KATO doesn't need tremendous amounts of data to generate quality outcomes, so KATO models and agents can run locally, preserving privacy. Its deterministic machine learning algorithm is editable in real time — each corrected pattern eliminates that error permanently.
 
 KATO is built for highly regulated and mission-critical problem domains from which stochastic, GPT-based solutions are restricted. KATO's algorithms *and* its knowledge bases (i.e., trained data) are completely transparent and auditable — table stakes for AI regulation.
 

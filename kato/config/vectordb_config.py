@@ -72,7 +72,11 @@ class IndexConfig:
 
 @dataclass
 class CacheConfig:
-    """Configuration for vector caching"""
+    """A config file's `cache` section.
+
+    Nothing reads it: vector searches are not cached (see VectorSearchEngine).
+    It is still accepted so that existing config files keep loading.
+    """
     enabled: bool = True
     backend: Literal["redis", "memory"] = "redis"
     size: int = 10000  # Number of vectors to cache
@@ -214,14 +218,6 @@ class VectorDBConfig:
             config.quantization.enabled = quant_enabled.lower() in ('true', '1', 'yes')
         if quant_type := os.getenv('KATO_QUANTIZATION_TYPE'):
             config.quantization.type = quant_type
-
-        # Cache configuration
-        if cache_enabled := os.getenv('KATO_CACHE_ENABLED'):
-            config.cache.enabled = cache_enabled.lower() in ('true', '1', 'yes')
-        if redis_host := os.getenv('REDIS_HOST'):
-            config.cache.host = redis_host
-        if redis_port := os.getenv('REDIS_PORT'):
-            config.cache.port = int(redis_port)
 
         return config
 

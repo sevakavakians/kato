@@ -416,7 +416,7 @@ The two knobs that do exist are expanded by the Dockerfile `CMD`:
 
 Read by `kato/config/vectordb_config.py`: `KATO_VECTOR_DB_BACKEND`,
 `KATO_VECTOR_DIM`, `KATO_SIMILARITY_METRIC`, `KATO_QUANTIZATION_ENABLED`,
-`KATO_QUANTIZATION_TYPE`, `KATO_CACHE_ENABLED`, and `KATO_VECTOR_CONFIG_FILE`
+`KATO_QUANTIZATION_TYPE`, and `KATO_VECTOR_CONFIG_FILE`
 (a JSON/YAML file that overrides the env-derived vector config).
 
 ## Docker Compose Configuration Examples

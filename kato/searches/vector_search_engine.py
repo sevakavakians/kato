@@ -26,7 +26,6 @@ except (ImportError, AttributeError):
             return sum(i**2 for i in x) ** 0.5
 import hashlib
 import time
-from collections import OrderedDict
 from dataclasses import dataclass
 
 from ..config.session_config import DEFAULT_VECTOR_SEARCH_LIMIT
@@ -63,14 +62,13 @@ class SearchMetrics:
     """Metrics for search performance monitoring"""
     search_time_ms: float
     vectors_scanned: int
-    cache_hit: bool
     backend: str
 
     def log_metrics(self):
         """Log search metrics"""
         logger.debug(
             f"Search metrics: time={self.search_time_ms:.2f}ms, "
-            f"scanned={self.vectors_scanned}, cache_hit={self.cache_hit}, "
+            f"scanned={self.vectors_scanned}, "
             f"backend={self.backend}"
         )
 
@@ -91,8 +89,6 @@ class VectorSearchEngine:
         self,
         config: Optional[VectorDBConfig] = None,
         collection_name: str = "kato_vectors",
-        enable_cache: bool = True,
-        cache_size: int = 1000
     ):
         """
         Initialize vector search engine.
@@ -100,23 +96,20 @@ class VectorSearchEngine:
         Args:
             config: Vector database configuration
             collection_name: Name of the vector collection
-            enable_cache: Whether to enable result caching
-            cache_size: Maximum number of cached results
+
+        Every search goes to the store. There is deliberately no result cache:
+        each uvicorn worker would hold its own, and a vector learned, purged or
+        cleared through one worker would leave the others answering from the
+        old neighbours.
         """
         self.config = config or get_vector_db_config()
         self.collection_name = collection_name
-        self.enable_cache = enable_cache and self.config.cache.enabled
 
         # Initialize vector store
         self.store = get_vector_store(config=self.config)
 
-        # Initialize cache if enabled (OrderedDict for LRU eviction)
-        self._cache: OrderedDict | None = OrderedDict() if self.enable_cache else None
-        self.cache_size = cache_size
-
         # Performance tracking
         self.total_searches = 0
-        self.cache_hits = 0
         self.total_search_time = 0.0
 
         # Vector dimension tracking (locked on first vector)
@@ -132,7 +125,7 @@ class VectorSearchEngine:
 
         logger.info(
             f"Initialized vector search engine: backend={self.config.backend}, "
-            f"collection={collection_name}, cache={self.enable_cache}"
+            f"collection={collection_name}"
         )
 
     async def initialize(self) -> bool:
@@ -327,10 +320,6 @@ class VectorSearchEngine:
                 metadata
             )
 
-            # Invalidate cache for this vector
-            if self._cache:
-                self._cache.pop(vector_id, None)
-
             return success
 
         except Exception as e:
@@ -423,11 +412,6 @@ class VectorSearchEngine:
                 batch
             )
 
-            # Invalidate cache for added vectors
-            if self._cache:
-                for vid in vector_ids:
-                    self._cache.pop(vid, None)
-
             logger.info(f"Added {success_count}/{len(vectors)} vectors to index")
             return success_count, failed_ids
 
@@ -452,7 +436,6 @@ class VectorSearchEngine:
         k: int = 3,
         filter: Optional[dict[str, Any]] = None,
         include_vectors: bool = False,
-        use_cache: bool = True
     ) -> list[VectorSearchResult]:
         """
         Search for similar vectors.
@@ -462,55 +445,22 @@ class VectorSearchEngine:
             k: Number of results to return
             filter: Optional metadata filter
             include_vectors: Whether to include vector data in results
-            use_cache: Whether to use cache for this search
 
         Returns:
             List of search results
         """
         start_time = time.time()
-        cache_hit = False
 
         try:
-            # Convert VectorObject if needed
-            if isinstance(query_vector, VectorObject):
-                query_array = query_vector.vector
-                query_id = query_vector.name
-            else:
-                query_array = query_vector
-                query_hash = hashlib.sha1(str(query_array).encode(), usedforsecurity=False).hexdigest()
-                query_id = f"VCTR|{query_hash}"
-
-            # Check cache
-            cache_key = None
-            if use_cache and self._cache:
-                cache_key = self._make_cache_key(query_id, k, filter)
-                if cache_key in self._cache:
-                    self._cache.move_to_end(cache_key)
-                    cache_hit = True
-                    self.cache_hits += 1
-                    results = self._cache[cache_key]
-                    logger.debug(f"Cache hit for query: {query_id[:20]}...")
-                else:
-                    # Perform search
-                    results = await self.store.search(
-                        self.collection_name,
-                        query_array,
-                        limit=k,
-                        filter=filter,
-                        include_vectors=include_vectors
-                    )
-
-                    # Update cache
-                    self._update_cache(cache_key, results)
-            else:
-                # Perform search without cache
-                results = await self.store.search(
-                    self.collection_name,
-                    query_array,
-                    limit=k,
-                    filter=filter,
-                    include_vectors=include_vectors
-                )
+            query_array = (query_vector.vector if isinstance(query_vector, VectorObject)
+                           else query_vector)
+            results = await self.store.search(
+                self.collection_name,
+                query_array,
+                limit=k,
+                filter=filter,
+                include_vectors=include_vectors
+            )
 
             # Restore original VCTR|hash names from payload
             _restore_vctr_names(results)
@@ -524,7 +474,6 @@ class VectorSearchEngine:
             metrics = SearchMetrics(
                 search_time_ms=search_time,
                 vectors_scanned=len(results),
-                cache_hit=cache_hit,
                 backend=self.config.backend
             )
             metrics.log_metrics()
@@ -541,7 +490,6 @@ class VectorSearchEngine:
         k: int = 3,
         filter: Optional[dict[str, Any]] = None,
         include_vectors: bool = False,
-        use_cache: bool = True
     ) -> list[VectorSearchResult]:
         """Synchronous wrapper for search"""
         import asyncio
@@ -555,18 +503,18 @@ class VectorSearchEngine:
                 with concurrent.futures.ThreadPoolExecutor() as executor:
                     future = executor.submit(
                         asyncio.run,
-                        self.search(query_vector, k, filter, include_vectors, use_cache)
+                        self.search(query_vector, k, filter, include_vectors)
                     )
                     return future.result()
             else:
                 # Different loop, can use run_until_complete
                 return self._loop.run_until_complete(
-                    self.search(query_vector, k, filter, include_vectors, use_cache)
+                    self.search(query_vector, k, filter, include_vectors)
                 )
         except RuntimeError:
             # No loop running, safe to use run_until_complete
             return self._loop.run_until_complete(
-                self.search(query_vector, k, filter, include_vectors, use_cache)
+                self.search(query_vector, k, filter, include_vectors)
         )
 
     async def batch_search(
@@ -690,10 +638,6 @@ class VectorSearchEngine:
             metadata
         )
 
-        # Invalidate cache
-        if self._cache:
-            self._cache.pop(vector_id, None)
-
         return success
 
     async def delete_vector(self, vector_id: str) -> bool:
@@ -703,10 +647,6 @@ class VectorSearchEngine:
             self.collection_name,
             qdrant_id
         )
-
-        # Invalidate cache
-        if self._cache:
-            self._cache.pop(vector_id, None)
 
         return success
 
@@ -724,9 +664,6 @@ class VectorSearchEngine:
             success = await self.store.delete_collection(self.collection_name)
             if success:
                 logger.info(f"Deleted Qdrant collection: {self.collection_name}")
-                # Clear cache
-                if self._cache:
-                    self._cache.clear()
             return success
         except Exception as e:
             logger.error(f"Error deleting collection {self.collection_name}: {e}")
@@ -746,8 +683,6 @@ class VectorSearchEngine:
         """
         from ..exceptions import StorageError
 
-        if self._cache:
-            self._cache.clear()
         if not await self.store.delete_all_vectors(self.collection_name):
             raise StorageError(
                 storage_type="qdrant",
@@ -770,8 +705,6 @@ class VectorSearchEngine:
         """
         if not vector_names:
             return []
-        if self._cache:
-            self._cache.clear()
         if not await self.store.collection_exists(self.collection_name):
             return []
         ids = [_vctr_name_to_qdrant_id(name) for name in vector_names]
@@ -809,10 +742,7 @@ class VectorSearchEngine:
             'total_vectors': collection_info.get('vectors_count', 0),
             'vector_dim': collection_info.get('vector_dim'),
             'total_searches': self.total_searches,
-            'cache_hits': self.cache_hits,
-            'cache_hit_rate': self.cache_hits / self.total_searches if self.total_searches > 0 else 0,
             'avg_search_time_ms': self.total_search_time / self.total_searches if self.total_searches > 0 else 0,
-            'cache_size': len(self._cache) if self._cache else 0,
             'collection_info': collection_info
         }
 
@@ -826,24 +756,9 @@ class VectorSearchEngine:
         """Optimize the vector index for better performance"""
         return await self.store.optimize_collection(self.collection_name)
 
-    def clear_cache(self):
-        """Clear the search cache.
-
-        Synchronous on purpose: the body does no I/O, and as a coroutine it was
-        a footgun — its only caller, the sync ``clearPatternsFromRAM`` below,
-        called it without awaiting, so the cache was never actually cleared and
-        Python emitted "coroutine 'clear_cache' was never awaited" on every
-        clear-all. Stale vectors then survived the clear.
-        """
-        if self._cache:
-            self._cache.clear()
-            logger.info("Cleared search cache")
-
     async def close(self):
         """Close the search engine and clean up resources"""
         await self.store.disconnect()
-        if self._cache:
-            self._cache.clear()
         logger.info("Vector search engine closed")
 
     def close_sync(self):
@@ -851,26 +766,6 @@ class VectorSearchEngine:
         return self._run_async_in_sync(self.close())
 
     # Helper methods
-    def _make_cache_key(
-        self,
-        query_id: str,
-        k: int,
-        filter: Optional[dict[str, Any]]
-    ) -> str:
-        """Create a cache key for a search query"""
-        filter_str = str(sorted(filter.items())) if filter else ""
-        return f"{query_id}:{k}:{filter_str}"
-
-    def _update_cache(self, key: str, results: list[VectorSearchResult]):
-        """Update the cache with new results, enforcing LRU eviction at cache_size."""
-        if self._cache is None:
-            return
-
-        self._cache[key] = results
-        self._cache.move_to_end(key)
-        # Evict oldest entries until within limit
-        while len(self._cache) > self.cache_size:
-            self._cache.popitem(last=False)
 
 
 class VectorIndexer:
@@ -931,8 +826,7 @@ class VectorIndexer:
         self.datasubset = list(vectors_dict.values())
 
     def clearPatternsFromRAM(self):
-        """Clear the search index"""
-        self.engine.clear_cache()
+        """Forget the vectors loaded into this indexer's memory."""
         self.datasubset = []
 
     def clear_all_vectors(self) -> None:

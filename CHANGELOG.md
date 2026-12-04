@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **The vector search result cache, and `KATO_CACHE_ENABLED`.** The cache
+  never stored a result: it checked whether it already held entries before
+  adding any, so every search has always gone to Qdrant, and searches behave
+  exactly as before. Had it worked, it would have returned stale neighbours:
+  each uvicorn worker held its own, so a `clear-all`, purge or learn through
+  one worker would not reach the others, and adding a vector did not even
+  invalidate the handling worker's entries. `KATO_CACHE_ENABLED` was never
+  effective and is no longer read. A vector config file's `cache` section is
+  still accepted and ignored.
+
 ## [8.0.2] - 2026-12-04
 
 ### Fixed

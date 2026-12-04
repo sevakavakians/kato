@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.2.2] - 2026-12-04
+
 ### Fixed
 - **Evicting a processor no longer deletes a node's data.** When a worker's
   processor cache (100 entries) evicted a node whose name starts with `test_`,

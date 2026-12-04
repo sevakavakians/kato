@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.2] - 2026-12-04
+
 ### Fixed
 - **`clear-all` and purge now remove vectors from Qdrant.** `clear-all`
   dropped a node's patterns from ClickHouse and Redis but left every vector

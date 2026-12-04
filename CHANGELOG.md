@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.1] - 2026-12-04
+
 ### Fixed
 - **A matching batch that raises now fails the prediction request.** The
   thread and process pools that match candidates in batches logged a batch's

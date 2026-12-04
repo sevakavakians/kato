@@ -3845,3 +3845,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Task Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 36 marked DONE (merged, unreleased) and Last Updated; DECISIONS.md Last Updated. Recorded: PR #38 merged into main as 777ae7c after CI passed, not released, branch kept; removes KATO_USE_INDEXING so next release is MAJOR (CHANGELOG [Unreleased] has upgrade note). PR #39 (106f930, DECISION-058) merges cleanly with main (git auto-merges CHANGELOG.md, pattern_search.py, two docs): no rebase needed, awaiting owner.
 **Human Alert**: Low: release notes must flag the MAJOR bump and that #39 can return fewer predictions.
+
+## 2026-12-04 - Milestone Completion + Status Change: PR #39 merged; DECISION-058 implementation merged
+**Classification**: Task Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md items 40/41 and Last Updated; DECISIONS.md DECISION-058 status and Last Updated. Recorded: PR #39 merged into main as `eafcbf5`; CI first failed on ruff C420 (test_fast_vs_exact_matcher.py), fixed in `6cc36f6` (dict.fromkeys), then passed; unit suite on main+#39 after #38: 1255 passed; not released, branch not deleted. Items 40/41 open, 41 unblocked. Next release MAJOR (#38 removed KATO_USE_INDEXING); #37, #38, #39 all under [Unreleased].
+**Human Alert**: Low: release notes must flag the MAJOR bump and that #39 can return fewer predictions.

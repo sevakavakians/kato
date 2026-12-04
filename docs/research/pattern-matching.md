@@ -41,7 +41,9 @@ similarity scoring and match extraction in the KATO process.
 ┌─────────────────▼───────────────────────────┐
 │       Scoring (batched, thread pool)        │
 │  (KATO_USE_FAST_MATCHING=true: RapidFuzz)   │
-│   • LCS ratio (token) or fuzz.ratio (char)  │
+│   • token: LCS prefilter, then difflib      │
+│     blocks give similarity                  │
+│   • char: fuzz.ratio is the similarity      │
 │   • Keep similarity >= recall_threshold     │
 └─────────────────┬───────────────────────────┘
                   │
@@ -84,8 +86,11 @@ The foundation of KATO's pattern matching is the SequenceMatcher algorithm, base
 **Location**: `kato/searches/pattern_search.py` (`_match_batch`)
 
 With `KATO_USE_FAST_MATCHING=true` (the default) and RapidFuzz installed,
-similarity is scored in batches with RapidFuzz. Otherwise difflib's
-SequenceMatcher scores each candidate.
+candidates are screened in batches with RapidFuzz. In token mode (the default)
+RapidFuzz's LCS score is only a prefilter: `similarity` always comes from
+difflib's matching blocks, the same alignment that produces `matches`. In
+character mode `fuzz.ratio` on the joined strings is the similarity. Without
+fast matching, difflib's SequenceMatcher scores each candidate.
 
 #### 2.1 RapidFuzz Integration (Optional)
 - **Purpose**: ~10x faster similarity calculations
@@ -358,15 +363,20 @@ async def causalBeliefAsync(state):
     #    (a process pool when PROCESS_POOL_CANDIDATE_THRESHOLD is exceeded)
     for batch in batches(candidates):
         if KATO_USE_FAST_MATCHING and rapidfuzz_available:
-            scored = rapidfuzz.process.extract(state, batch,
-                                               score_cutoff=RECALL_THRESHOLD)
+            # Token mode: LCS score >= difflib's, so this drops nothing
+            # difflib would keep. It is NOT the similarity.
+            survivors = rapidfuzz.process.extract(state, batch,
+                                                  score_cutoff=RECALL_THRESHOLD)
         else:
-            scored = [(p, SequenceMatcher(p, state).ratio()) for p in batch]
+            survivors = batch
 
-        # 3. MATCH EXTRACTION, for similarity >= RECALL_THRESHOLD
-        for pattern, similarity in scored:
+        # 3. MATCH EXTRACTION: one difflib alignment gives similarity,
+        #    matches, past/present/future, missing and extras
+        for pattern in survivors:
+            blocks = SequenceMatcher(pattern, state).get_matching_blocks()
+            similarity = 2 * sum(b.size for b in blocks) / (len(pattern) + len(state))
             if similarity >= RECALL_THRESHOLD:
-                past, present, future, missing, extras = extract(pattern, state)
+                past, present, future, missing, extras = extract(pattern, blocks)
                 results.append(Prediction(...))
 
     return sorted(results, key=potential, reverse=True)
@@ -385,7 +395,8 @@ observation = [['B'], ['C']]
 
 # Matching process:
 # 1. ClickHouse returns the pattern as a candidate
-# 2. Scoring: 2 * LCS / (4 + 2) = 2 * 2 / 6 = 0.67 >= recall_threshold
+# 2. Scoring: 2 * M / (4 + 2) = 2 * 2 / 6 = 0.67 >= recall_threshold,
+#    where M = 2 tokens in difflib's matching blocks (B, C)
 # 3. Match extraction:
 #    - past: [['A']]
 #    - present: [['B'], ['C']]

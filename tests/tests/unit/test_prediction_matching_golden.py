@@ -301,3 +301,50 @@ async def test_process_pool_honours_difflib_setting(mode, stm_name, monkeypatch)
     thread = await _run(mode, 0.1, 'difflib', STMS[stm_name], WEIGHTS['affinity'], monkeypatch)
     assert thread
     assert process == thread, _describe_mismatch(process, thread)
+
+
+class _BatchFailure(Exception):
+    pass
+
+
+@pytest.mark.parametrize('matcher', ['thread', 'process', 'difflib'])
+async def test_a_failing_batch_fails_the_request(matcher, monkeypatch):
+    """One batch raising must fail the request, not drop that batch's patterns.
+
+    The pools used to log the error and return the other batches' matches, so
+    the request succeeded with predictions silently missing.
+    """
+    real_match_batch = pattern_search._match_batch
+
+    def failing_match_batch(state, items, *args):
+        if any(pattern_id == 'exact_two' for pattern_id, _ in items):
+            raise _BatchFailure('batch holding exact_two failed')
+        return real_match_batch(state, items, *args)
+
+    _InProcessPool.submitted.clear()
+    searcher = _make_searcher('token', 0.1, matcher, monkeypatch)
+    monkeypatch.setattr(pattern_search, '_match_batch', failing_match_batch)
+    stm = STMS['two_events']
+    with pytest.raises(_BatchFailure, match='exact_two'):
+        await searcher.causalBeliefAsync(['a1', 'b2'], [], stm, MAX_WORKERS, BATCH_SIZE)
+    if matcher == 'process':
+        assert set(_InProcessPool.submitted) == {pattern_search._process_batch_worker}
+
+
+def test_collect_batch_results_cancels_unstarted_batches():
+    """After the first failure, batches that have not started are not run."""
+    failed = concurrent.futures.Future()
+    failed.set_exception(_BatchFailure('boom'))
+    pending = concurrent.futures.Future()
+    with pytest.raises(_BatchFailure):
+        pattern_search._collect_batch_results([failed, pending])
+    assert pending.cancelled()
+
+
+def test_collect_batch_results_merges_every_batch():
+    futures = []
+    for batch in (['a'], ['b', 'c'], []):
+        future = concurrent.futures.Future()
+        future.set_result(batch)
+        futures.append(future)
+    assert sorted(pattern_search._collect_batch_results(futures)) == ['a', 'b', 'c']

@@ -200,6 +200,26 @@ def _process_batch_worker(state, items, recall_threshold, use_token_matching, us
                         fuzzy_token_threshold, weights, extractor)
 
 
+def _collect_batch_results(futures):
+    """Gather every batch's matches, or raise the first batch's error.
+
+    A batch that raises fails the whole request. Logging it and carrying on
+    would return a successful response that silently lacks that batch's
+    patterns, and since every pool runs the one _match_batch, a bug there
+    would do so on every request. The batches not yet started are cancelled
+    so the executor does not run them for a request that has already failed.
+    """
+    results = []
+    try:
+        for future in concurrent.futures.as_completed(futures):
+            results.extend(future.result())
+    except BaseException:
+        for future in futures:
+            future.cancel()
+        raise
+    return results
+
+
 class InformationExtractor:
     """
     Optimized information extraction using fast matching algorithms.
@@ -934,7 +954,6 @@ class PatternSearcher:
         )
         fuzzy_token_threshold = self._fuzzy_token_threshold()
 
-        all_results = []
         if use_process_pool:
             # ProcessPoolExecutor: true CPU parallelism for GIL-bound extract_prediction_info
             # Use fewer workers than ThreadPool due to higher per-process overhead
@@ -952,13 +971,7 @@ class PatternSearcher:
                             self.use_token_matching, self.use_fast_matching,
                             fuzzy_token_threshold, self.affinity_weights))
 
-                for future in concurrent.futures.as_completed(futures):
-                    try:
-                        all_results.extend(future.result())
-                    except Exception as e:
-                        import traceback
-                        logger.error(f"Error in ProcessPool batch: {e}")
-                        logger.error(f"Traceback: {traceback.format_exc()}")
+                all_results = _collect_batch_results(futures)
         else:
             # ThreadPoolExecutor: lower overhead, effective when RapidFuzz releases GIL
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -970,14 +983,7 @@ class PatternSearcher:
                     for batch in candidate_batches
                 ]
 
-                for future in concurrent.futures.as_completed(futures):
-                    try:
-                        batch_results = future.result()
-                        all_results.extend(batch_results)
-                    except Exception as e:
-                        import traceback
-                        logger.error(f"Error processing batch: {e}")
-                        logger.error(f"Traceback: {traceback.format_exc()}")
+                all_results = _collect_batch_results(futures)
 
         logger.debug(f"Found {len(all_results)} matches above threshold (async parallel)")
 

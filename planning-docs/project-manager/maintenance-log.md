@@ -3860,3 +3860,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 36 and Last Updated; DECISIONS.md DECISION-058 status and Last Updated. Recorded: owner-approved deploy of 8.0.0; no use_indexing/KATO_USE_INDEXING in any config the deployment loads (stray line in archive/configs/config.yaml removed in 348916b); override pin 7.2.2 -> 8.0.0 and `./kato-manager.sh update` recreated only the kato container; verified version 8.0.0, image 8.0.0, healthy, RestartCount 0, clean startup logs, 363 sessions preserved. Items 37-41, stranded vector work and stash@{0} unchanged.
 **Human Alert**: None new; stranded vector work on the stale checkout remains open.
+
+## 2026-12-04 - Task Completion: item 39 fixed, PR #42 open
+**Classification**: Task Completion + Task Status Change. Silent.
+**Done**: SPRINT_BACKLOG.md item 39 marked FIXED, PR OPEN, NOT MERGED; SESSION_STATE.md new top entry and Last Updated. Recorded: commit ea11833 on fix/matching-batch-errors-fail-request, PR #42; `_collect_batch_results` re-raises the first batch error and cancels unstarted batches; 3 new test groups; unit suite 1258 passed; two :8000-dependent tests flaked once under -n 8 and passed on rerun (unrelated). Next: merge, then PATCH release.
+**Human Alert**: None.

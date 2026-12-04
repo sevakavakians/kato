@@ -3835,3 +3835,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-04 - Milestone Completion: v7.2.2 released and deployed (SPRINT_BACKLOG 42, DECISION-059)
 **Classification**: Task Completion + Milestone. Silent.
 **Done**: README.md current state and version line (released = deployed = 7.2.2; previous 7.2.1); SPRINT_BACKLOG item 42 marked DONE/merged/released/deployed; DECISION-059 status updated; added completed/bugs/2026-12-04-eviction-wiped-test-node-data.md. PR #41 merged (`aef309e`), tag v7.2.2, image digest sha256:185b72e9...5ee19, deployed to :8000; verified 3x api suite 116 passed/1 skipped, 391 evictions with 0 wipes and 0 500s in 20 minutes. PRs #38-#40 not included. SESSION_STATE.md deliberately not touched (other sessions' current-task text).
+
+## 2026-12-04 - Milestone Completion + Status Change: PR #37 merged; #38 and #39 rebased
+**Classification**: Task Completion (partial) + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 36 and Last Updated; DECISIONS.md Last Updated. Recorded: PRs #37/#38/#39 rebased onto main after v7.2.2 (only conflict CHANGELOG.md, entries moved to a new [Unreleased] section), force-pushed with owner approval; heads #37 67b82db, #38 577cb5f, #39 106f930; tests #37 golden 295, #38 unit 1211, #39 unit 1252 passed. PR #37 merged as 8f1bd77 after CI, unreleased. #38 (MAJOR bump) and #39 (fewer predictions possible) mergeable, awaiting owner; the second to merge needs a rebase (pattern_search.py, CHANGELOG.md).
+**Human Alert**: Low: owner merge decisions pending for #38/#39; release notes must flag the MAJOR bump and the prediction-count change.

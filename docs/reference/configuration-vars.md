@@ -155,7 +155,6 @@ Read by `kato/config/vectordb_config.py`.
 | `KATO_SIMILARITY_METRIC` | string | `euclidean` | Similarity metric for vector search |
 | `KATO_QUANTIZATION_ENABLED` | boolean | `false` | Enable Qdrant quantization |
 | `KATO_QUANTIZATION_TYPE` | string | `scalar` | Quantization type (scalar, product, binary) |
-| `KATO_CACHE_ENABLED` | boolean | `true` | Enable the vector search cache |
 | `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file (overrides the env-derived config) |
 
 ## Session-Level Configuration (not environment variables)

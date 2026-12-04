@@ -22,35 +22,33 @@ KATO uses a sophisticated multi-layered pattern matching system to identify and 
 
 ## Architecture
 
-KATO's pattern matching uses a **layered architecture** where each layer can be independently enabled or disabled:
+Pattern matching runs in two stages: candidate selection in ClickHouse, then
+similarity scoring and match extraction in the KATO process.
 
 ```
 ┌─────────────────────────────────────────────┐
 │           Application Layer                 │
-│         (PatternSearcher API)               │
+│   (PatternSearcher.causalBeliefAsync)       │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
-│          Indexing Layer                     │
-│   (Optional - KATO_USE_INDEXING=true)       │
-│   • Inverted Index                          │
-│   • Bloom Filter                            │
-│   • Length Partitioning                     │
+│        Candidate Selection (ClickHouse)     │
+│   • Filter pipeline (default: empty)        │
+│   • Recall-safe bound: drops only patterns  │
+│     that cannot reach recall_threshold      │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
-│       Fast Matching Layer                   │
-│  (Optional - KATO_USE_FAST_MATCHING=true)   │
-│   • Rabin-Karp Rolling Hash                 │
-│   • N-gram Indexing                         │
-│   • RapidFuzz (if installed)                │
+│       Scoring (batched, thread pool)        │
+│  (KATO_USE_FAST_MATCHING=true: RapidFuzz)   │
+│   • LCS ratio (token) or fuzz.ratio (char)  │
+│   • Keep similarity >= recall_threshold     │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
-│         Core Algorithm Layer                │
-│     (Always Active - SequenceMatcher)       │
-│   • Longest Common Subsequence              │
-│   • Detailed Match Extraction               │
+│           Match Extraction                  │
+│   • past / present / future                 │
+│   • missing / extras                        │
 └─────────────────────────────────────────────┘
 ```
 
@@ -83,34 +81,13 @@ The foundation of KATO's pattern matching is the SequenceMatcher algorithm, base
 
 ### 2. Fast Matching Layer
 
-**Location**: `kato/searches/fast_matcher.py`
+**Location**: `kato/searches/pattern_search.py` (`_match_batch`)
 
-This optional layer provides rapid filtering and similarity calculations.
+With `KATO_USE_FAST_MATCHING=true` (the default) and RapidFuzz installed,
+similarity is scored in batches with RapidFuzz. Otherwise difflib's
+SequenceMatcher scores each candidate.
 
-#### 2.1 Rabin-Karp Rolling Hash
-- **Purpose**: Quick equality checking and sliding window search
-- **Complexity**: O(1) for window updates
-- **Use Case**: Fast filtering of exact matches or fixed-length patterns
-
-**Algorithm**:
-```
-hash(sequence) = (s[0]*p^(n-1) + s[1]*p^(n-2) + ... + s[n-1]) mod m
-where p = prime number (101), m = large prime (2^31 - 1)
-```
-
-#### 2.2 N-gram Indexing
-- **Purpose**: Similarity search based on subsequence overlap
-- **Default**: 3-grams (trigrams)
-- **Metric**: Jaccard similarity between n-gram sets
-
-**Example**:
-```python
-# Sequence: ['A', 'B', 'C', 'D']
-# 3-grams: {('A','B','C'), ('B','C','D')}
-# Similarity calculated as: |intersection| / |union|
-```
-
-#### 2.3 RapidFuzz Integration (Optional)
+#### 2.1 RapidFuzz Integration (Optional)
 - **Purpose**: ~10x faster similarity calculations
 - **Installation**: `pip install rapidfuzz`
 - **Fallback**: Automatically uses SequenceMatcher if not available
@@ -155,7 +132,7 @@ export KATO_USE_TOKEN_MATCHING=true
 
 **Recommendation**: Use character-level for production (default) unless you specifically need exact difflib compatibility.
 
-#### 2.4 Fuzzy Token Matching
+#### 2.2 Fuzzy Token Matching
 
 **Purpose**: Handle misspellings, typos, and minor token variations during pattern matching.
 
@@ -256,7 +233,7 @@ observed token is also listed in `anomalies` alongside any missing/extras symbol
 - Integrates with RapidFuzzFilter for efficient candidate filtering
 - Full backward compatibility (default threshold=0.0 maintains exact matching)
 
-### 2.4 Affinity-Weighted Matching
+### 2.3 Affinity-Weighted Matching
 
 **Deprecated. Do not use.** Affinity-weighted matching (`affinity_emotive` and the metrics `weighted_similarity`, `weighted_evidence`, `weighted_confidence` and `weighted_snr`) is scheduled for removal. For an STM of two or more symbols only the observed symbols are weighted and the rest of the pattern counts as zero, so the values overstate the match: a pattern one third observed can score a `weighted_evidence` of 1.0. The metrics have not been measured on any data set. Leave `affinity_emotive` unset and do not use a weighted metric as `rank_sort_algo`. This section describes the design; the code departs from it as stated.
 
@@ -313,45 +290,16 @@ With emotive `"cost"` and affinities `A=10/12, B=8/10, NOISE_x=0/50`:
 
 Noise tokens (weight 0.01) are effectively discounted while signal tokens (weight ~0.8) dominate.
 
-### 3. Indexing Layer
+### 3. Candidate Selection
 
-**Location**: `kato/searches/index_manager.py`
+**Location**: `kato/filters/executor.py`, `kato/filters/recall_bounds.py`
 
-This layer dramatically reduces the search space before detailed matching.
-
-#### 3.1 Inverted Index
-- **Structure**: Maps each symbol to patterns containing it
-- **Purpose**: Fast candidate filtering
-- **Modes**: AND (all symbols must be present) or OR (any symbol)
-
-**Example**:
-```python
-# Index structure:
-{
-    'A': {'pattern1', 'pattern3'},
-    'B': {'pattern1', 'pattern2'},
-    'C': {'pattern2', 'pattern3'}
-}
-# Query ['A', 'B'] with AND mode returns: {'pattern1'}
-```
-
-#### 3.2 Bloom Filter
-- **Purpose**: Probabilistic data structure for fast negative lookups
-- **Guarantee**: If bloom filter says "not present", it's definitely not there
-- **Trade-off**: May have false positives but never false negatives
-- **Size**: 10,000 bits with 3 hash functions by default
-
-#### 3.3 Length-Partitioned Index
-- **Purpose**: Groups patterns by length for faster search
-- **Partition Size**: 10 symbols by default
-- **Tolerance**: Configurable search range around target length
-
-**Example**:
-```python
-# Patterns of length 0-9 in partition 0
-# Patterns of length 10-19 in partition 1
-# Searching for length 15 primarily checks partition 1
-```
+Candidates are read from ClickHouse, partitioned by `kb_id`. With the default
+empty `filter_pipeline`, the query carries a recall-safe bound: a length window
+and a shared-symbol count derived from `recall_threshold`, which remove only
+patterns whose similarity could not reach the threshold. Optional pipeline
+stages (MinHash/LSH, Jaccard, RapidFuzz) trade recall for speed. See the
+[Filter Pipeline Guide](../reference/filter-pipeline-guide.md).
 
 ## Configuration
 
@@ -360,110 +308,68 @@ This layer dramatically reduces the search space before detailed matching.
 | Variable | Default | Description | Impact |
 |----------|---------|-------------|--------|
 | `KATO_USE_FAST_MATCHING` | `true` | Enable fast matching algorithms | ~10x performance improvement |
-| `KATO_USE_INDEXING` | `true` | Enable pattern indexing | Reduces candidates from O(n) to O(log n) |
 | `RECALL_THRESHOLD` | `0.1` | Minimum similarity for matches (>0.0-1.0) | Lower = more results, Higher = stricter |
 | `MAX_PREDICTIONS` | `100` | Maximum predictions to return | Limits result set size |
 
 ### Configuration Examples
 
-#### Maximum Performance (Default)
+#### Default
 ```bash
 export KATO_USE_FAST_MATCHING=true
-export KATO_USE_INDEXING=true
 export RECALL_THRESHOLD=0.1
 ```
 
-#### Maximum Accuracy (Slower)
+#### difflib Scoring (Slower)
 ```bash
 export KATO_USE_FAST_MATCHING=false  # Use only SequenceMatcher
-export KATO_USE_INDEXING=false       # Check all patterns
-export RECALL_THRESHOLD=0.01         # Very permissive matching
+export RECALL_THRESHOLD=0.1
 ```
 
-#### Balanced Configuration
+#### Stricter Matching
 ```bash
 export KATO_USE_FAST_MATCHING=true
-export KATO_USE_INDEXING=true
-export RECALL_THRESHOLD=0.5          # Moderate filtering
+export RECALL_THRESHOLD=0.5          # Fewer, closer matches
 ```
 
 ## Performance
 
 ### Benchmarks
 
-| Configuration | Patterns | Query Time | Relative Speed |
-|--------------|----------|------------|----------------|
-| Naive (no optimizations) | 10,000 | ~3000ms | 1x |
-| With Indexing | 10,000 | ~300ms | 10x |
-| With Fast Matching | 10,000 | ~100ms | 30x |
-| Full Optimizations | 10,000 | ~10ms | 300x |
-| + RapidFuzz | 10,000 | ~3ms | 1000x |
+Measure end-to-end prediction latency with
+`benchmarks/test_service_scaling.py`, and the in-process breakdown with
+`benchmarks/bottleneck_runner.py`. See `benchmarks/README.md`.
 
 ### Memory Usage
 
-| Component | Memory Overhead | When to Use |
-|-----------|----------------|-------------|
-| Base SequenceMatcher | Minimal | Always active |
-| Inverted Index | O(unique_symbols × patterns) | Default on |
-| Bloom Filter | 10KB fixed | Default on |
-| N-gram Index | O(patterns × n-grams) | Default on |
-| Suffix Arrays | O(pattern_length²) | Disabled by default (memory intensive) |
+Each prediction request loads its candidates' pattern data and releases it when
+the request ends (`PatternSearcher.release_request_data`). No per-pattern index
+is kept in memory between requests.
 
 ## Implementation Flow
 
 ### Pattern Matching Process
 
 ```python
-def match_patterns(query, patterns):
-    # 1. INDEXING LAYER (if enabled)
-    if KATO_USE_INDEXING:
-        # Quick negative check
-        if not bloom_filter.possibly_contains(query):
-            return []
-        
-        # Filter by length
-        candidates = length_index.get_candidates(len(query))
-        
-        # Filter by symbol presence
-        candidates &= inverted_index.search(query)
-    else:
-        candidates = all_patterns
-    
-    # 2. FAST MATCHING LAYER (if enabled)
-    if KATO_USE_FAST_MATCHING:
-        if rapidfuzz_available:
-            # Use RapidFuzz for batch similarity
-            similarities = rapidfuzz.process.extract(query, candidates)
+async def causalBeliefAsync(state):
+    # 1. CANDIDATE SELECTION (ClickHouse)
+    candidates = filter_pipeline.execute(state)  # recall-safe bound by default
+
+    # 2. SCORING, in batches on a thread pool
+    #    (a process pool when PROCESS_POOL_CANDIDATE_THRESHOLD is exceeded)
+    for batch in batches(candidates):
+        if KATO_USE_FAST_MATCHING and rapidfuzz_available:
+            scored = rapidfuzz.process.extract(state, batch,
+                                               score_cutoff=RECALL_THRESHOLD)
         else:
-            # Use n-gram similarity
-            similarities = ngram_index.calculate_similarities(query, candidates)
-        
-        # Filter by recall threshold
-        candidates = filter(lambda p: similarity(p) >= RECALL_THRESHOLD, candidates)
-    
-    # 3. CORE ALGORITHM LAYER (always active)
-    results = []
-    for pattern in candidates:
-        # Detailed extraction using SequenceMatcher
-        matcher = SequenceMatcher(pattern, query)
-        
-        if matcher.ratio() >= RECALL_THRESHOLD:
-            # Extract temporal regions
-            matching_blocks = matcher.get_matching_blocks()
-            past, present, future = extract_temporal_regions(matching_blocks)
-            missing, extras = extract_anomalies(pattern, query)
-            
-            results.append({
-                'pattern': pattern,
-                'similarity': matcher.ratio(),
-                'past': past,
-                'present': present,
-                'future': future,
-                'missing': missing,
-                'extras': extras
-            })
-    
-    return results
+            scored = [(p, SequenceMatcher(p, state).ratio()) for p in batch]
+
+        # 3. MATCH EXTRACTION, for similarity >= RECALL_THRESHOLD
+        for pattern, similarity in scored:
+            if similarity >= RECALL_THRESHOLD:
+                past, present, future, missing, extras = extract(pattern, state)
+                results.append(Prediction(...))
+
+    return sorted(results, key=potential, reverse=True)
 ```
 
 ## Examples
@@ -478,13 +384,13 @@ pattern = [['A'], ['B'], ['C'], ['D']]
 observation = [['B'], ['C']]
 
 # Matching process:
-# 1. Index lookup finds pattern contains 'B' and 'C'
-# 2. Fast matching calculates rough similarity: 0.5
-# 3. SequenceMatcher extracts:
+# 1. ClickHouse returns the pattern as a candidate
+# 2. Scoring: 2 * LCS / (4 + 2) = 2 * 2 / 6 = 0.67 >= recall_threshold
+# 3. Match extraction:
 #    - past: [['A']]
 #    - present: [['B'], ['C']]
 #    - future: [['D']]
-#    - similarity: 0.5
+#    - similarity: 0.67
 ```
 
 ### Example 2: Partial Matching with Extras
@@ -509,15 +415,13 @@ observation = [['banana', 'apple', 'date'], ['cherry', 'elderberry']]
 # Pattern database: 50,000 patterns
 # Query: ['sensor_1', 'sensor_2', 'alert']
 
-# Configuration 1: All optimizations
-KATO_USE_INDEXING=true
+# Configuration 1: RapidFuzz scoring (default)
 KATO_USE_FAST_MATCHING=true
-# Result: 15 matches in 12ms
+# Result: 15 matches
 
-# Configuration 2: No optimizations
-KATO_USE_INDEXING=false
+# Configuration 2: difflib scoring
 KATO_USE_FAST_MATCHING=false
-# Result: 15 matches in 3500ms
+# Result: the same candidates, scored more slowly
 
 # Configuration 3: Stricter threshold
 RECALL_THRESHOLD=0.8
@@ -549,10 +453,9 @@ export RECALL_THRESHOLD=0.5  # Default is 0.1
 **Symptom**: Pattern matching takes >100ms
 
 **Solutions**:
-1. Enable optimizations:
+1. Enable fast matching:
    ```bash
    export KATO_USE_FAST_MATCHING=true
-   export KATO_USE_INDEXING=true
    ```
 
 2. Install RapidFuzz:

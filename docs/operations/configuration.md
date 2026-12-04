@@ -263,13 +263,6 @@ request; database isolation follows from that, not from configuration.
 - **Options**: `true`, `false`
 - **Notes**: Significantly improves pattern matching speed
 
-### USE_INDEXING / KATO_USE_INDEXING
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Use pattern indexing for faster lookups
-- **Options**: `true`, `false`
-- **Notes**: Creates indexes for common query patterns
-
 ### KATO_USE_BLOOM_FILTER
 - **Type**: Boolean
 - **Default**: `true`
@@ -650,7 +643,6 @@ For long-running instances:
 **Symptom**: Slow responses, high latency
 **Solution**:
 - Enable KATO_USE_FAST_MATCHING=true
-- Enable KATO_USE_INDEXING=true
 - Enable REDIS_ENABLED=true
 - Increase CONNECTION_POOL_SIZE (per worker)
 - Increase KATO_WORKERS / KATO_LIMIT_CONCURRENCY

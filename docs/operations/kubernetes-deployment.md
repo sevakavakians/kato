@@ -90,7 +90,6 @@ data:
   SESSION_TTL: "7200"
   SESSION_AUTO_EXTEND: "true"
   KATO_USE_FAST_MATCHING: "true"
-  KATO_USE_INDEXING: "true"
   # Database hosts use service DNS
   CLICKHOUSE_HOST: "kato-clickhouse"
   CLICKHOUSE_PORT: "8123"

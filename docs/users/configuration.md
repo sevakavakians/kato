@@ -888,7 +888,6 @@ disabled because per-worker buffers orphaned rows across workers.
 ```bash
 # .env file
 KATO_USE_FAST_MATCHING=true
-KATO_USE_INDEXING=true
 KATO_USE_BLOOM_FILTER=true
 KATO_USE_REDIS_CACHE=true
 ```
@@ -896,10 +895,6 @@ KATO_USE_REDIS_CACHE=true
 **KATO_USE_FAST_MATCHING** (also accepted as `USE_FAST_MATCHING`):
 - Use RapidFuzz for pattern matching
 - 9x-75x faster than legacy difflib
-- Default: true
-
-**KATO_USE_INDEXING** (also accepted as `USE_INDEXING`):
-- Use pattern indexing for faster lookups
 - Default: true
 
 **KATO_USE_BLOOM_FILTER**:

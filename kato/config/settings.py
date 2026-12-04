@@ -287,11 +287,6 @@ class PerformanceConfig(BaseSettings):
         validation_alias=AliasChoices('use_fast_matching', 'KATO_USE_FAST_MATCHING'),
         description="Use optimized fast matching algorithms"
     )
-    use_indexing: bool = Field(
-        True,
-        validation_alias=AliasChoices('use_indexing', 'KATO_USE_INDEXING'),
-        description="Use pattern indexing for faster lookups"
-    )
     connection_pool_size: int = Field(
         200,
         ge=1,

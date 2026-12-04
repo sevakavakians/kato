@@ -769,7 +769,6 @@ k6 run load-test.js
 - [ ] `MAX_PATTERN_LENGTH` set to 0 (manual learning)
 - [ ] `STM_MODE` set to CLEAR
 - [ ] `KATO_USE_FAST_MATCHING` enabled
-- [ ] `KATO_USE_INDEXING` enabled
 
 ### Database
 - [ ] ClickHouse tables optimized (MergeTree with proper ORDER BY)

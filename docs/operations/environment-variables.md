@@ -413,24 +413,6 @@ Fast Matching ON:  50ms average (9x improvement)
 
 **Production Recommendation**: Always `true` unless debugging specific issues.
 
-### KATO_USE_INDEXING
-**Type**: boolean | **Default**: `true` | **Required**: No
-
-```bash
-KATO_USE_INDEXING=true   # Use pattern indexing
-KATO_USE_INDEXING=false  # Sequential search
-```
-
-**Operational Context**:
-- **true**: O(log n) search with indexes
-- **false**: O(n) sequential search, testing only
-
-**Performance Impact** (10,000 patterns):
-```
-Indexing OFF: 1200ms search time
-Indexing ON:  45ms search time (26x improvement)
-```
-
 ### CONNECTION_POOL_SIZE
 **Type**: integer | **Default**: `200` | **Range**: 1-1000
 
@@ -557,7 +539,6 @@ STM_MODE=CLEAR
 SESSION_TTL=3600
 
 KATO_USE_FAST_MATCHING=true
-KATO_USE_INDEXING=true
 ```
 
 ### Staging
@@ -583,7 +564,6 @@ SESSION_TTL=7200
 SESSION_AUTO_EXTEND=true
 
 KATO_USE_FAST_MATCHING=true
-KATO_USE_INDEXING=true
 ```
 
 ### Production
@@ -623,7 +603,6 @@ SESSION_AUTO_EXTEND=true
 
 # Performance
 KATO_USE_FAST_MATCHING=true
-KATO_USE_INDEXING=true
 KATO_USE_BLOOM_FILTER=true
 KATO_USE_REDIS_CACHE=true
 CONNECTION_POOL_SIZE=200

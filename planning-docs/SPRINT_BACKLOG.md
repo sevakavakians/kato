@@ -1392,7 +1392,7 @@ New candidates (not started):
 
 ### Purge test reliability and test-node eviction data wipe (2026-12-03)
 
-42. **IMPLEMENTED 2026-12-03, uncommitted, unreleased (user-approved; DECISION-059; branch `fix/eviction-keeps-test-data`, based on origin/main `d07003c`): purge API tests were flaky under parallel runs because a server bug wiped live test nodes** - Estimate not set (no history for this task type).
+42. **DONE 2026-12-04: MERGED (PR #41, merge `aef309e`, fix `a21d165`; CI passed), RELEASED v7.2.2 (tag `v7.2.2`), DEPLOYED to :8000. Archive: completed/bugs/2026-12-04-eviction-wiped-test-node-data.md.** Originally: IMPLEMENTED 2026-12-03 (user-approved; DECISION-059; branch `fix/eviction-keeps-test-data`, based on origin/main `d07003c`): purge API tests were flaky under parallel runs because a server bug wiped live test nodes** - Estimate not set (no history for this task type).
     - **Finding 1 (designed behaviour)**: purge returns `partial` with "deletion is still being applied; re-run the purge to confirm it" when ClickHouse mutations queue past the server's 30s wait.
     - **Finding 2 (server bug)**: `ProcessorManager._evict_oldest` deleted a `test_` node's Qdrant collection and called `superkb.drop_database()` on every LRU eviction (`max_processors=100`, per worker; data shared). The :8000 log showed 3,392 evictions and 3,381 wipes in 15 minutes. Symptoms: "not retired" on purge re-runs, ClickHouse 341/236 "Cancelled mutating parts". Real `test_*` nodes affected too.
     - **Changes**:

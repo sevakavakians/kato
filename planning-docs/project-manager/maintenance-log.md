@@ -3831,3 +3831,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-03 - Task Completion + Architectural Decision + Knowledge Refinement: eviction data-wipe fix (SPRINT_BACKLOG 42, DECISION-059)
 **Classification**: Task Completion + Architectural Decision + Blocker Resolved (server bug). Silent.
 **Done**: appended item 42 to SPRINT_BACKLOG.md and DECISION-059 to DECISIONS.md (IMPLEMENTED, uncommitted, unreleased, user-approved; branch fix/eviction-keeps-test-data). Numbers 42 and 059 used because 39 and 056 are taken on main. SESSION_STATE.md and header "Last Updated" lines left untouched (other sessions edit them). Known separate issue recorded: redis_test_cleanup deletes concurrent runs' sessions. Nothing committed.
+
+## 2026-12-04 - Milestone Completion: v7.2.2 released and deployed (SPRINT_BACKLOG 42, DECISION-059)
+**Classification**: Task Completion + Milestone. Silent.
+**Done**: README.md current state and version line (released = deployed = 7.2.2; previous 7.2.1); SPRINT_BACKLOG item 42 marked DONE/merged/released/deployed; DECISION-059 status updated; added completed/bugs/2026-12-04-eviction-wiped-test-node-data.md. PR #41 merged (`aef309e`), tag v7.2.2, image digest sha256:185b72e9...5ee19, deployed to :8000; verified 3x api suite 116 passed/1 skipped, 391 evictions with 0 wipes and 0 500s in 20 minutes. PRs #38-#40 not included. SESSION_STATE.md deliberately not touched (other sessions' current-task text).

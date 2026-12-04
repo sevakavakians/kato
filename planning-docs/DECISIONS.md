@@ -6,7 +6,7 @@
 
 ## 2026-12-03 - DECISION-059: LRU Eviction Releases the In-Memory Processor Only; It No Longer Wipes `test_` Node Data
 
-**Status**: ACCEPTED (user-approved 2026-12-03); IMPLEMENTED 2026-12-03 on branch `fix/eviction-keeps-test-data` (based on origin/main `d07003c`); uncommitted, unreleased (SPRINT_BACKLOG 42).
+**Status**: ACCEPTED (user-approved 2026-12-03); IMPLEMENTED, MERGED (PR #41, merge `aef309e`), RELEASED as v7.2.2 and DEPLOYED to :8000 on 2026-12-04 (SPRINT_BACKLOG 42). Originally implemented 2026-12-03 on branch `fix/eviction-keeps-test-data` (based on origin/main `d07003c`).
 
 **Context**: `ProcessorManager._evict_oldest` deleted the Qdrant collection and called `superkb.drop_database()` (ClickHouse partitions, all Redis keys) for `test_`-prefixed nodes whenever a worker LRU-evicted a processor (`max_processors=100`). The LRU is per uvicorn worker (4) while the data is shared, so live nodes were wiped mid-test. Observed on :8000: 3,392 evictions and 3,381 wipes in 15 minutes. Symptoms: purge re-runs answered "not retired" (empty keyspace) and ClickHouse 341/236 "Cancelled mutating parts". Real nodes named `test_*` were affected too.
 

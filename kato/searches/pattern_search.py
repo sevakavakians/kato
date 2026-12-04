@@ -106,74 +106,84 @@ PROCESS_POOL_CANDIDATE_THRESHOLD = int(environ.get('PROCESS_POOL_CANDIDATE_THRES
 METADATA_CHUNK_SIZE = 500
 
 
-def _process_batch_worker(state, batch_patterns_data, recall_threshold, use_token_matching, fuzzy_token_threshold):
-    """
-    Module-level worker function for ProcessPoolExecutor (must be picklable).
+def _match_batch(state, items, recall_threshold, use_token_matching, use_fast_matching,
+                 fuzzy_token_threshold, weights, extractor):
+    """Match one batch of candidates against the state. The only matcher.
 
-    Processes a batch of pattern data for similarity matching. Creates its own
-    InformationExtractor since it runs in a separate process.
+    Every pool -- the thread pool, and the process pool through
+    _process_batch_worker -- runs this, so the threshold, the scorer and the
+    hand-off to extract_prediction_info exist once.
 
     Args:
-        state: Current state sequence (list of tokens)
-        batch_patterns_data: List of (pattern_id, pattern_sequence) tuples
-        recall_threshold: Minimum similarity threshold
-        use_token_matching: Whether to use token-level matching
-        fuzzy_token_threshold: Fuzzy matching threshold
+        state: Current state sequence (flattened STM).
+        items: (pattern_id, flattened pattern sequence) pairs.
+        recall_threshold: Keep a pattern when similarity >= this.
+        use_token_matching: Token-level (LCS) or character-level scoring.
+        use_fast_matching: RapidFuzz when installed; difflib otherwise.
+        fuzzy_token_threshold: Fuzzy token matching threshold (0.0 = off).
+        weights: Affinity weights for weighted_similarity, or None.
+        extractor: InformationExtractor built with the same settings.
 
     Returns:
-        List of match result tuples
+        One result tuple per match: (pattern_id, pattern, matching_intersection,
+        past, present, missing, extras, similarity, number_of_blocks,
+        anomalies, weighted_similarity, alignment).
     """
-    extractor = InformationExtractor(use_fast_matcher=True, use_token_matching=use_token_matching)
-    batch_results = []
+    def row(pattern_id, info):
+        # info is extract_prediction_info's tuple; its first item is the pattern.
+        return (pattern_id, *info)
 
-    if use_token_matching:
-        choices = {pid: seq for pid, seq in batch_patterns_data}
-        scorer = _lcs_ratio_scorer
-        query = state
-    else:
-        state_str = ' '.join(state)
-        choices = {pid: ' '.join(seq) for pid, seq in batch_patterns_data}
-        scorer = fuzz.ratio if RAPIDFUZZ_AVAILABLE else None
-        query = state_str
+    results = []
+    if not items:
+        return results
 
-    if choices and RAPIDFUZZ_AVAILABLE:
-        # Subtract epsilon: RapidFuzz score_cutoff uses strict > internally,
-        # but our threshold semantics are >=
+    if use_fast_matching and RAPIDFUZZ_AVAILABLE:
+        sequences = dict(items)
+        if use_token_matching:
+            choices = sequences
+            scorer = _lcs_ratio_scorer
+            query = state
+        else:
+            choices = {pid: ' '.join(seq) for pid, seq in items}
+            scorer = fuzz.ratio
+            query = ' '.join(state)
+
+        # RapidFuzz's score_cutoff is a strict >, KATO's threshold is >=; the
+        # epsilon returns matches that sit exactly on the threshold.
         score_cutoff = recall_threshold * 100 - 1e-6
-        matches = process.extract(query, choices, scorer=scorer, score_cutoff=score_cutoff, limit=None)
-
-        for _choice_str, score, pattern_id in matches:
+        matches = process.extract(query, choices, scorer=scorer,
+                                  score_cutoff=score_cutoff, limit=None)
+        for _choice, score, pattern_id in matches:
             similarity = score / 100.0
-            if similarity >= recall_threshold:
-                pattern_seq = dict(batch_patterns_data)[pattern_id]
-                recall_threshold_safe = recall_threshold if recall_threshold is not None else 0.1
-                info = extractor.extract_prediction_info(
-                    pattern_seq, state, recall_threshold_safe, fuzzy_token_threshold,
-                    precomputed_similarity=similarity)
-                if info:
-                    batch_results.append((
-                        pattern_id, pattern_seq, info[1], info[2], info[3], info[4], info[5],
-                        info[6], info[7], info[8],
-                        info[9] if len(info) > 9 else None,  # weighted_similarity
-                        info[10] if len(info) > 10 else None,  # alignment
-                    ))
-    elif choices:
-        # Fallback without RapidFuzz
-        recall_threshold_safe = recall_threshold if recall_threshold is not None else 0.1
-        for pattern_id, pattern_seq in batch_patterns_data:
+            if similarity < recall_threshold:
+                continue
+            # Pass the score along so the O(n*m) similarity is not recomputed.
             info = extractor.extract_prediction_info(
-                pattern_seq, state, recall_threshold_safe, fuzzy_token_threshold)
-            if info and len(info) >= 9:
-                similarity = info[6] if len(info) > 6 else 0.0
-                if similarity >= recall_threshold_safe:
-                    batch_results.append((
-                        pattern_id, pattern_seq, info[1], info[2], info[3], info[4], info[5],
-                        similarity, info[7] if len(info) > 7 else 0, info[8] if len(info) > 8 else [],
-                        info[9] if len(info) > 9 else None,  # weighted_similarity
-                        info[10] if len(info) > 10 else None,  # alignment
-                    ))
+                sequences[pattern_id], state, recall_threshold, fuzzy_token_threshold,
+                precomputed_similarity=similarity, weights=weights)
+            if info:
+                results.append(row(pattern_id, info))
+    else:
+        for pattern_id, sequence in items:
+            info = extractor.extract_prediction_info(
+                sequence, state, recall_threshold, fuzzy_token_threshold, weights=weights)
+            if info and info[6] >= recall_threshold:
+                results.append(row(pattern_id, info))
 
-    return batch_results
+    return results
+
+
+def _process_batch_worker(state, items, recall_threshold, use_token_matching, use_fast_matching,
+                          fuzzy_token_threshold, weights):
+    """_match_batch for a ProcessPoolExecutor.
+
+    Module-level so it pickles. Builds its own InformationExtractor, because
+    the searcher's cannot cross the process boundary.
+    """
+    extractor = InformationExtractor(use_fast_matcher=use_fast_matching,
+                                     use_token_matching=use_token_matching)
+    return _match_batch(state, items, recall_threshold, use_token_matching, use_fast_matching,
+                        fuzzy_token_threshold, weights, extractor)
 
 
 class InformationExtractor:
@@ -571,7 +581,7 @@ class PatternSearcher:
         self.redis_cache: Optional[PatternCache] = None
         self._cache_enabled = environ.get('KATO_USE_REDIS_CACHE', 'true').lower() == 'true'
 
-        # Patterns are loaded lazily on-demand in causalBelief() when needed
+        # Patterns are loaded lazily on-demand in causalBeliefAsync() when needed
         # This avoids unnecessary database queries during initialization
 
         # Initialize worker queues for parallel processing
@@ -819,153 +829,6 @@ class PatternSearcher:
             # Recreate clean index manager
             self.index_manager = IndexManager()
 
-    def causalBelief(self, state: list[str],
-                    target_class_candidates: Optional[list[str]] = None,
-                    stm_events: Optional[list[list[str]]] = None) -> list[dict[str, Any]]:
-        """
-        Find matching patterns and generate predictions.
-
-        Optimized version with fast filtering and matching. Uses ClickHouse/Redis
-        filter pipeline for billion-scale performance (REQUIRED).
-
-        Args:
-            state: Current state sequence (flattened STM).
-            target_class_candidates: Optional list of specific pattern names
-                to check. If provided, only these patterns are evaluated.
-            stm_events: Original event-structured STM for calculating event-aligned missing/extras.
-
-        Returns:
-            List of prediction dictionaries with pattern match information,
-            sorted by potential/relevance.
-        """
-        logger.info(f"*** causalBelief called with state={state}, target_class_candidates={target_class_candidates}")
-
-        # Use ClickHouse/Redis hybrid architecture (REQUIRED)
-        if not target_class_candidates:
-            logger.info("Using ClickHouse/Redis filter pipeline for candidate selection")
-            # No fallback - fail fast if filter pipeline fails
-            candidates = self.getCandidatesViaFilterPipeline(state)
-            logger.info(f"Filter pipeline returned {len(candidates)} candidates")
-        else:
-            # Use specified target patterns only (no filtering needed)
-            logger.info(f"Using {len(target_class_candidates)} target_class_candidates")
-            candidates = target_class_candidates
-
-        results = []
-
-        # Apply Bloom filter pre-screening if enabled
-        logger.debug(f"Bloom filter check: self.bloom_filter={self.bloom_filter is not None}, candidates count={len(candidates) if candidates else 0}")
-
-        if self.bloom_filter and candidates:
-            try:
-                logger.info(f"Starting Bloom filter pre-screening with {len(candidates)} candidates")
-
-                # Get patterns for Bloom filter pre-screening
-                candidate_patterns = []
-                for candidate in candidates:
-                    if candidate in self.patterns_cache:
-                        pattern = self.patterns_cache[candidate]
-                        # Ensure pattern is in proper format for Bloom filter
-                        if isinstance(pattern, dict):
-                            candidate_patterns.append(pattern)
-
-                logger.debug(f"Extracted {len(candidate_patterns)} valid patterns for Bloom filtering")
-
-                # Pre-screen candidates using Bloom filter
-                if candidate_patterns:
-                    filtered_patterns = self.bloom_filter.prescreen_patterns(candidate_patterns, state)
-                    logger.debug(f"Bloom filter returned {len(filtered_patterns)} filtered patterns")
-
-                    # Update candidates to only include filtered pattern names
-                    filtered_candidates = set()
-                    for p in filtered_patterns:
-                        if isinstance(p, dict):
-                            # Try to get name field, fallback to other identifiers
-                            pattern_name = p.get('name') or p.get('_id') or p.get('pattern_id', '')
-                            if pattern_name:
-                                filtered_candidates.add(pattern_name)
-
-                    original_count = len(candidates)
-                    candidates = [c for c in candidates if c in filtered_candidates]
-
-                    logger.info(f"Bloom filter pre-screening: {original_count} -> {len(candidates)} candidates")
-                else:
-                    logger.warning("No valid candidate patterns found for Bloom filter pre-screening")
-            except Exception as e:
-                logger.warning(f"Bloom filter pre-screening failed, continuing without filtering: {e}")
-                # Continue with original candidates if Bloom filter fails
-
-        # Process candidates
-        if self.use_fast_matching and RAPIDFUZZ_AVAILABLE:
-            # Use RapidFuzz for batch similarity calculation
-            self._process_with_rapidfuzz(state, candidates, results)
-        else:
-            # Use original processing
-            self._process_with_original(state, candidates, results)
-
-        logger.debug(f"Found {len(results)} matches above threshold")
-
-        # Build Prediction objects
-        active_list = []
-        for result in results:
-            if len(result) >= 9:  # Ensure we have all required fields (including anomalies)
-                pattern_hash, pattern, matching_intersection, past, present, missing, extras, similarity, number_of_blocks, anomalies = result[:10]
-                # Extract weighted_similarity if present (11th element = index 10)
-                weighted_similarity = result[10] if len(result) > 10 else None
-                alignment = result[11] if len(result) > 11 else None
-
-                # Fetch pattern data from hybrid architecture cache
-                if self.filter_executor is None:
-                    raise RuntimeError("FilterPipelineExecutor not initialized - hybrid architecture required")
-
-                pattern_data = self.filter_executor.patterns_cache.get(pattern_hash, {})
-
-                if pattern_data:
-                    pred = Prediction(
-                        pattern_data,
-                        matching_intersection,
-                        past, present,
-                        missing,
-                        extras,
-                        similarity,
-                        number_of_blocks,
-                        fuzzy_matches=anomalies,
-                        stm_events=stm_events,
-                        weighted_similarity=weighted_similarity,
-                        alignment=alignment,
-                    )
-                    active_list.append(pred)
-
-        # Final threshold validation - ensure all predictions meet threshold
-        filtered_list = []
-        below_threshold_count = 0
-        for pred in active_list:
-            if 'similarity' in pred:
-                if pred['similarity'] >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
-                    filtered_list.append(pred)
-                else:
-                    # DEFENSIVE: Pattern below threshold detected - should have been filtered earlier
-                    below_threshold_count += 1
-                    logger.error(
-                        f"THRESHOLD FILTER BUG: Pattern '{pred.get('name', 'unknown')}' "
-                        f"with similarity {pred['similarity']:.4f} is below recall_threshold "
-                        f"{self.recall_threshold:.4f}. This should have been filtered earlier!"
-                    )
-            else:
-                # If no similarity key, include it (shouldn't happen)
-                logger.warning(f"Prediction without similarity score: {pred.get('name', 'unknown')}")
-                filtered_list.append(pred)
-
-        if below_threshold_count > 0:
-            logger.error(
-                f"THRESHOLD FILTER SUMMARY: {below_threshold_count}/{len(active_list)} predictions "
-                f"were below recall_threshold={self.recall_threshold:.4f} and filtered out"
-            )
-
-        logger.debug(f"Built {len(active_list)} predictions, {len(filtered_list)} after final threshold filter")
-
-        return self._filter_retired_predictions(filtered_list)
-
     def _filter_retired_predictions(self, predictions: list[dict[str, Any]]):
         """Drop predictions for patterns this node has retired.
 
@@ -1008,244 +871,52 @@ class PatternSearcher:
 
         return [prediction for prediction in predictions if is_active(prediction)]
 
-    def _process_with_rapidfuzz(self, state: list[str],
-                               candidates: list[str], results: list):
-        """
-        Process candidates using RapidFuzz for fast matching.
-
-        Optimizations:
-        - String caching: Avoid repeated ' '.join() operations
-        - score_cutoff: Early termination for low-scoring matches
-        - Batch processing for better cache locality
-
-        Args:
-            state: Current state
-            candidates: Candidate pattern IDs
-            results: Output list for results
-        """
-        # Prepare choices based on matching mode
-        choices = {}
-
-        if self.use_token_matching:
-            # Token-level: Use lists directly (no string conversion)
-            for pattern_id in candidates:
-                if pattern_id in self.patterns_cache:
-                    choices[pattern_id] = self.patterns_cache[pattern_id]
-
-            # Use token-level scorer
-            scorer = _lcs_ratio_scorer
-            query = state
-        else:
-            # Character-level: Convert to strings with caching
-            state_str = ' '.join(state)
-
-            for pattern_id in candidates:
-                if pattern_id in self.patterns_cache:
-                    # Check cache first to avoid repeated string joins
-                    if pattern_id not in self._pattern_strings_cache:
-                        pattern_seq = self.patterns_cache[pattern_id]
-                        self._pattern_strings_cache[pattern_id] = ' '.join(pattern_seq)
-
-                    choices[pattern_id] = self._pattern_strings_cache[pattern_id]
-
-            # Use character-level scorer
-            scorer = fuzz.ratio
-            query = state_str
-
-        # Use RapidFuzz to find best matches
-        if choices:
-            # Use score_cutoff for early termination (5-10% faster)
-            # Convert recall_threshold (0-1) to score (0-100)
-            # Subtract epsilon: RapidFuzz score_cutoff uses strict > internally,
-            # but our threshold semantics are >= (line 1259). The epsilon ensures
-            # matches at the exact threshold boundary are returned by RapidFuzz.
-            score_cutoff = self.recall_threshold * 100 - 1e-6
-
-            matches = process.extract(
-                query,
-                choices,
-                scorer=scorer,
-                score_cutoff=score_cutoff,  # Early termination optimization
-                limit=None  # Get all matches above cutoff
-            )
-
-            # Process matches above threshold
-            for _choice_str, score, pattern_id in matches:
-                similarity = score / 100.0
-
-                # Double-check threshold (should be redundant with score_cutoff)
-                if similarity >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
-                    pattern_seq = self.patterns_cache[pattern_id]
-
-                    # Get fuzzy_token_threshold from session config
-                    fuzzy_token_threshold = getattr(self.session_config, 'fuzzy_token_threshold', 0.0) if self.session_config else 0.0
-
-                    # Extract detailed info for prediction
-                    # Pass pre-computed similarity to avoid redundant O(n*m) recomputation
-                    recall_threshold_safe = self.recall_threshold if self.recall_threshold is not None else 0.1
-                    info = self.extractor.extract_prediction_info(
-                        pattern_seq, state, recall_threshold_safe, fuzzy_token_threshold,
-                        precomputed_similarity=similarity,
-                        weights=self.affinity_weights)
-
-                    logger.debug(f"extract_prediction_info returned info={'NOT_NONE' if info else 'NONE'} for pattern_id={pattern_id[:20]}...")
-
-                    if info:
-                        results.append((pattern_id,) + info)
-
-    def _process_with_original(self, state: list[str],
-                              candidates: list[str], results: list):
-        """
-        Process candidates using original SequenceMatcher.
-
-        Args:
-            state: Current state
-            candidates: Candidate pattern IDs
-            results: Output list for results
-        """
-        pattern_matcher = difflib.SequenceMatcher()
-        pattern_matcher.set_seq2(state)
-
-        for pattern_id in candidates:
-            if pattern_id in self.patterns_cache:
-                pattern_seq = self.patterns_cache[pattern_id]
-
-                # Use original extraction logic
-                pattern_matcher.set_seq1(pattern_seq)
-                similarity = pattern_matcher.ratio()
-
-                if similarity >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
-                    # Extract detailed information
-                    matching_intersection = []
-                    matching_blocks = pattern_matcher.get_matching_blocks()
-
-                    for block in matching_blocks[:-1]:
-                        (i, j, n) = tuple(block)
-                        matching_intersection += state[j:j+n]
-
-                    # Extract temporal regions (same as original)
-                    # matching_blocks includes a terminator at the end, so actual matches = len(matching_blocks) - 1
-                    num_actual_blocks = len(matching_blocks) - 1
-
-                    if num_actual_blocks >= 1:  # Changed from >= 2 to handle single blocks
-                        if num_actual_blocks == 1:
-                            # Single matching block case
-                            (i0, j0, n0) = tuple(matching_blocks[0])
-
-                            past = pattern_seq[:i0]
-                            present = pattern_seq[i0:i0+n0]
-
-                            # For single block, set values for consistency
-                            (i1, j1, n1) = (i0, j0, n0)  # Set for consistency
-                        else:
-                            # Multiple matching blocks (2+)
-                            (i0, j0, n0) = tuple(matching_blocks[0])
-                            (i1, j1, n1) = tuple(matching_blocks[-2])  # Last actual match (before terminator)
-
-                            past = pattern_seq[:i0]
-                            present = pattern_seq[i0:i1+n1] if i1+n1 > i0 else pattern_seq[i0:]
-
-
-                        number_of_blocks = num_actual_blocks
-
-                        # Extract anomalies using original approach
-                        # The original code compared present against the full state
-                        missing = []
-                        extras = []
-
-                        pattern_matcher.set_seq1(present)
-                        # seq2 already has the full state from earlier
-                        # pattern_matcher.set_seq2(state) was already done above
-
-                        diffs = list(pattern_matcher.compare())
-                        for diff in diffs:
-                            if diff.startswith("- "):
-                                missing.append(diff[2:])
-                            elif diff.startswith("+ "):
-                                extras.append(diff[2:])
-
-                        # Compute affinity-weighted similarity if weights available
-                        _weighted_sim = None
-                        if self.affinity_weights:
-                            _w_matched = sum(self.affinity_weights.get(t, 0.0) for t in matching_intersection)
-                            _w_state = sum(self.affinity_weights.get(t, 0.0) for t in state)
-                            _w_pattern = sum(self.affinity_weights.get(t, 0.0) for t in pattern_seq)
-                            _w_total = _w_state + _w_pattern
-                            _weighted_sim = (2.0 * _w_matched / _w_total) if _w_total > 0 else None
-
-                        results.append((
-                            pattern_id, pattern_seq, matching_intersection,
-                            past, present, missing, extras,
-                            similarity, number_of_blocks, [],  # anomalies (empty for non-fuzzy matching)
-                            _weighted_sim
-                        ))
-                    elif (self.recall_threshold if self.recall_threshold is not None else 0.1) == 0.0:
-                        # Special case: threshold 0.0 should include even non-matching patterns
-                        past = []
-                        present = pattern_seq
-                        missing = pattern_seq  # All symbols are missing
-                        extras = state  # All observed symbols are extras
-                        number_of_blocks = 0
-
-                        results.append((
-                            pattern_id, pattern_seq, matching_intersection,
-                            past, present, missing, extras,
-                            similarity, number_of_blocks, [],  # anomalies (empty for non-fuzzy matching)
-                            None  # weighted_similarity (no matches to weight)
-                        ))
-
     async def causalBeliefAsync(self, state: list[str],
                                target_class_candidates: Optional[list[str]] = None,
                                stm_events: Optional[list[list[str]]] = None,
                                max_workers: Optional[int] = None,
                                batch_size: int = 100) -> list[dict[str, Any]]:
         """
-        Async parallel version of causalBelief for high-performance pattern matching.
+        Find the patterns that match ``state`` and build their predictions.
 
-        Provides 3-10x performance improvement by:
-        - Parallel processing of pattern matching using ThreadPoolExecutor
-        - Batched candidate processing to optimize memory usage
-        - Async database queries for pattern data retrieval
-        - Concurrent similarity calculations using asyncio.gather
+        Candidates come from the ClickHouse filter pipeline. They are matched
+        in batches on a thread pool (RapidFuzz releases the GIL), or on a
+        process pool when PROCESS_POOL_CANDIDATE_THRESHOLD is set and exceeded.
 
         Args:
             state: Current state sequence (flattened STM).
-            target_class_candidates: Optional list of specific pattern names
-            max_workers: Max thread pool workers (defaults to CPU count)
+            target_class_candidates: Must be empty. Restricting matching to
+                named patterns is not supported: candidates are selected by
+                the filter pipeline.
+            stm_events: Event-structured STM, for event-aligned missing/extras.
+            max_workers: Max pool workers (defaults to CPU count, capped at 8)
             batch_size: Number of patterns per batch for parallel processing
 
         Returns:
             List of prediction dictionaries sorted by potential/relevance.
+
+        Raises:
+            RuntimeError: If target_class_candidates is non-empty.
         """
         logger.info(f"*** causalBeliefAsync called with state={state}, target_class_candidates={target_class_candidates}")
 
-        # Use ClickHouse/Redis hybrid architecture if available and no target candidates specified
-        if self.use_hybrid_architecture and not target_class_candidates:
-            logger.info("Using ClickHouse/Redis filter pipeline for candidate selection (async)")
-            # No fallback - fail fast if filter pipeline fails
-            candidate_set = self.getCandidatesViaFilterPipeline(state)
-            candidates = list(candidate_set)
-            logger.info(f"Filter pipeline returned {len(candidates)} candidates (async)")
-        else:
-            # MongoDB mode - load all patterns if not already loaded
-            if self.patterns_count == 0:
-                await self.getPatternsAsync()
-            candidates = None
+        if target_class_candidates:
+            # This used to go through the removed MongoDB branch, which raised
+            # from getPatternsAsync() on an empty pattern cache and otherwise
+            # matched only the named patterns. KATO never passes it; it is now
+            # rejected outright rather than kept as a second candidate path.
+            raise RuntimeError(
+                "target_class_candidates is not supported: candidates are "
+                "selected by the filter pipeline."
+            )
+
+        # No fallback - fail fast if filter pipeline fails
+        candidates = list(self.getCandidatesViaFilterPipeline(state))
+        logger.info(f"Filter pipeline returned {len(candidates)} candidates (async)")
 
         # Default max_workers to CPU count
         if max_workers is None:
             max_workers = min(multiprocessing.cpu_count(), 8)  # Cap at 8 to avoid overload
-
-        # Get candidate patterns using indices (MongoDB mode only)
-        if candidates is None and self.use_indexing and self.index_manager and not target_class_candidates:
-            candidates = self.index_manager.search_candidates(state, length_tolerance=0.5)
-            if target_class_candidates:
-                candidates &= set(target_class_candidates)
-            logger.debug(f"Index filtering: {self.patterns_count} -> {len(candidates)} candidates")
-            # Convert set to list for slicing
-            candidates = list(candidates)
-        elif candidates is None:
-            candidates = target_class_candidates if target_class_candidates else list(self.patterns_cache.keys())
 
         # Split candidates into batches for parallel processing
         candidate_batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]
@@ -1256,7 +927,7 @@ class PatternSearcher:
             PROCESS_POOL_CANDIDATE_THRESHOLD > 0
             and len(candidates) > PROCESS_POOL_CANDIDATE_THRESHOLD
         )
-        fuzzy_token_threshold = getattr(self.session_config, 'fuzzy_token_threshold', 0.0) if self.session_config else 0.0
+        fuzzy_token_threshold = self._fuzzy_token_threshold()
 
         all_results = []
         if use_process_pool:
@@ -1265,18 +936,16 @@ class PatternSearcher:
             process_workers = min(multiprocessing.cpu_count(), 4)
             logger.debug(f"Using ProcessPoolExecutor with {process_workers} workers for {len(candidates)} candidates")
 
-            # Prepare batch data: extract pattern sequences from cache (must be picklable)
-            recall_threshold = self.recall_threshold if self.recall_threshold is not None else 0.1
             with concurrent.futures.ProcessPoolExecutor(max_workers=process_workers) as executor:
                 futures = []
                 for batch in candidate_batches:
-                    batch_data = [(pid, self.patterns_cache[pid]) for pid in batch if pid in self.patterns_cache]
-                    if batch_data:
-                        future = executor.submit(
-                            _process_batch_worker, state, batch_data,
-                            recall_threshold, self.use_token_matching, fuzzy_token_threshold
-                        )
-                        futures.append(future)
+                    # Pattern data travels with the batch: it must be picklable.
+                    items = self._batch_items(batch)
+                    if items:
+                        futures.append(executor.submit(
+                            _process_batch_worker, state, items, self.recall_threshold,
+                            self.use_token_matching, self.use_fast_matching,
+                            fuzzy_token_threshold, self.affinity_weights))
 
                 for future in concurrent.futures.as_completed(futures):
                     try:
@@ -1288,13 +957,13 @@ class PatternSearcher:
         else:
             # ThreadPoolExecutor: lower overhead, effective when RapidFuzz releases GIL
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-                futures = []
-                for batch in candidate_batches:
-                    if self.use_fast_matching and RAPIDFUZZ_AVAILABLE:
-                        future = executor.submit(self._process_batch_rapidfuzz, state, batch)
-                    else:
-                        future = executor.submit(self._process_batch_original, state, batch)
-                    futures.append(future)
+                futures = [
+                    executor.submit(
+                        _match_batch, state, self._batch_items(batch), self.recall_threshold,
+                        self.use_token_matching, self.use_fast_matching,
+                        fuzzy_token_threshold, self.affinity_weights, self.extractor)
+                    for batch in candidate_batches
+                ]
 
                 for future in concurrent.futures.as_completed(futures):
                     try:
@@ -1343,135 +1012,14 @@ class PatternSearcher:
             # Fallback if potential is missing
             return sorted(filtered_list, key=lambda x: x.get('similarity', 0), reverse=True)
 
-    def _process_batch_rapidfuzz(self, state: list[str], candidates: list[str]) -> list:
-        """
-        Process a batch of candidates using RapidFuzz (thread-safe).
+    def _batch_items(self, candidates: list[str]) -> list[tuple[str, list[str]]]:
+        """(pattern_id, sequence) pairs for the candidates whose data is loaded."""
+        return [(pid, self.patterns_cache[pid]) for pid in candidates if pid in self.patterns_cache]
 
-        Args:
-            state: Current state
-            candidates: Batch of candidate pattern IDs
-
-        Returns:
-            List of match results for this batch
-        """
-        batch_results = []
-
-        # Prepare choices based on matching mode
-        if self.use_token_matching:
-            # Token-level: Use lists directly
-            choices = {}
-            for pattern_id in candidates:
-                if pattern_id in self.patterns_cache:
-                    choices[pattern_id] = self.patterns_cache[pattern_id]
-            logger.debug(f"_process_batch_rapidfuzz: candidates={len(candidates)}, "
-                       f"patterns_cache_size={len(self.patterns_cache)}, choices={len(choices)}, "
-                       f"use_token_matching={self.use_token_matching}")
-            if choices:
-                sample_key = list(choices.keys())[0]
-                logger.debug(f"Sample pattern_data type={type(choices[sample_key])}, "
-                           f"len={len(choices[sample_key])}, value={choices[sample_key]}")
-            scorer = _lcs_ratio_scorer
-            query = state
-        else:
-            # Character-level: Convert to strings
-            state_str = ' '.join(state)
-            choices = {}
-            for pattern_id in candidates:
-                if pattern_id in self.patterns_cache:
-                    pattern_seq = self.patterns_cache[pattern_id]
-                    choices[pattern_id] = ' '.join(pattern_seq)
-            scorer = fuzz.ratio
-            query = state_str
-
-        # Use RapidFuzz to find matches in this batch
-        if choices:
-            # Use score_cutoff for early termination (consistent with sync version)
-            # Convert recall_threshold (0-1) to score (0-100)
-            # Subtract epsilon: RapidFuzz score_cutoff uses strict > internally,
-            # but our threshold semantics are >= (line 1259). The epsilon ensures
-            # matches at the exact threshold boundary are returned by RapidFuzz.
-            score_cutoff = self.recall_threshold * 100 - 1e-6
-            logger.debug(f"About to call rapidfuzz with query={query}, "
-                       f"recall_threshold={self.recall_threshold}, score_cutoff={score_cutoff}")
-
-            matches = process.extract(
-                query,
-                choices,
-                scorer=scorer,
-                score_cutoff=score_cutoff,  # Early termination optimization
-                limit=None
-            )
-            logger.debug(f"Rapidfuzz returned {len(matches)} matches")
-
-            for _choice_str, score, pattern_id in matches:
-                similarity = score / 100.0
-                # Double-check threshold (should be redundant with score_cutoff)
-                if similarity >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
-                    pattern_seq = self.patterns_cache[pattern_id]
-
-                    # Get fuzzy_token_threshold from session config
-                    fuzzy_token_threshold = getattr(self.session_config, 'fuzzy_token_threshold', 0.0) if self.session_config else 0.0
-
-                    # Extract detailed info for prediction
-                    # Pass pre-computed similarity to avoid redundant O(n*m) recomputation
-                    recall_threshold_safe = self.recall_threshold if self.recall_threshold is not None else 0.1
-                    info = self.extractor.extract_prediction_info(
-                        pattern_seq, state, recall_threshold_safe, fuzzy_token_threshold,
-                        precomputed_similarity=similarity,
-                        weights=self.affinity_weights)
-
-                    logger.debug(f"extract_prediction_info returned info={'NOT_NONE' if info else 'NONE'} for pattern_id={pattern_id[:20]}...")
-
-                    if info:
-                        batch_results.append((
-                            pattern_id, pattern_seq, info[1],  # matching_intersection
-                            info[2], info[3], info[4], info[5],  # past, present, missing, extras
-                            info[6], info[7], info[8],  # similarity, number_of_blocks, anomalies
-                            info[9],  # weighted_similarity
-                            info[10] if len(info) > 10 else None,  # alignment
-                        ))
-
-        return batch_results
-
-    def _process_batch_original(self, state: list[str], candidates: list[str]) -> list:
-        """
-        Process a batch of candidates using original algorithm (thread-safe).
-
-        Args:
-            state: Current state
-            candidates: Batch of candidate pattern IDs
-
-        Returns:
-            List of match results for this batch
-        """
-        batch_results = []
-
-        for pattern_id in candidates:
-            if pattern_id in self.patterns_cache:
-                pattern_seq = self.patterns_cache[pattern_id]
-
-                # Get fuzzy_token_threshold from session config
-                fuzzy_token_threshold = getattr(self.session_config, 'fuzzy_token_threshold', 0.0) if self.session_config else 0.0
-
-                # Use original matching
-                # Defensive: ensure recall_threshold is never None
-                recall_threshold_safe = self.recall_threshold if self.recall_threshold is not None else 0.1
-                info = self.extractor.extract_prediction_info(
-                    pattern_seq, state, recall_threshold_safe, fuzzy_token_threshold,
-                    weights=self.affinity_weights)
-
-                if info and len(info) >= 9:
-                    similarity = info[6] if len(info) > 6 else 0.0
-                    if similarity >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
-                        batch_results.append((
-                            pattern_id, pattern_seq, info[1],  # matching_intersection
-                            info[2], info[3], info[4], info[5],  # past, present, missing, extras
-                            similarity, info[7] if len(info) > 7 else 0, info[8] if len(info) > 8 else [],  # similarity, number_of_blocks, anomalies
-                            info[9] if len(info) > 9 else None,  # weighted_similarity
-                            info[10] if len(info) > 10 else None,  # alignment
-                        ))
-
-        return batch_results
+    def _fuzzy_token_threshold(self) -> float:
+        if not self.session_config:
+            return 0.0
+        return getattr(self.session_config, 'fuzzy_token_threshold', 0.0)
 
     async def _build_predictions_async(self, results: list, max_workers: int, stm_events: Optional[list[list[str]]] = None) -> list[dict[str, Any]]:
         """

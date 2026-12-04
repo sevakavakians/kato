@@ -110,11 +110,6 @@ def run_prediction_benchmark(tier_size: int, collector: TimingCollector,
     # Instrument PatternSearcher
     searcher = pp.patterns_searcher
     uninstrument_fns.append(instrument_instance(searcher, {
-        'causalBelief': 'predict.searcher.causalBelief',
-    }, collector))
-
-    # Instrument the async method
-    uninstrument_fns.append(instrument_instance(searcher, {
         'causalBeliefAsync': 'predict.searcher.causalBeliefAsync',
     }, collector, async_methods={'causalBeliefAsync'}))
 

@@ -8,8 +8,8 @@ Tests ensure that:
 
 Note: Matcher comparison (RapidFuzz vs difflib) requires different server
 configurations and cannot be toggled via local environment variables since
-tests run against a Docker-hosted KATO service. Performance benchmarking
-is done in benchmarks/compare_matchers.py.
+tests run against a Docker-hosted KATO service. In-process, the matchers
+are compared in test_prediction_matching_golden.py.
 """
 
 

@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The process-pool matcher returns what the thread pool returns.** With
+  `PROCESS_POOL_CANDIDATE_THRESHOLD` set and exceeded (it is `0`, off, by
+  default), the worker dropped the affinity weights, so `weighted_similarity`
+  (and the weighted metrics built on it) came back `null` while the thread pool
+  set them. It also scored with RapidFuzz whenever it was installed, ignoring
+  `KATO_USE_FAST_MATCHING=false`. Both pools now run the same matcher.
+
+### Removed
+- **`PatternSearcher.causalBelief`, the synchronous matcher.** Nothing in KATO
+  called it; every prediction goes through `causalBeliefAsync`. Callers of the
+  searcher should `await searcher.causalBeliefAsync(state)`.
+- **The "MongoDB mode" branch of `causalBeliefAsync`, and with it
+  `target_class_candidates`.** Without that argument the branch never ran:
+  candidates always come from the filter pipeline. With it, the branch raised
+  `RuntimeError` from `getPatternsAsync()` when the searcher's pattern cache
+  was empty, and otherwise matched only the named patterns. A non-empty
+  `target_class_candidates` is now always rejected with a `RuntimeError` that
+  names the parameter. KATO itself always passes an empty list, so predictions
+  through the API are unaffected; only code that calls the searcher directly
+  with that argument changes.
+- **`benchmarks/baseline.py`, `benchmarks/compare_matchers.py` and
+  `scripts/benchmark_hybrid_architecture.py`.** They could not run: each
+  imported `pymongo` and loaded patterns into MongoDB, which KATO no longer
+  uses, and built a `PatternSearcher` without the ClickHouse client it requires.
+  `benchmarks/test_service_scaling.py` and `benchmarks/bottleneck_runner.py`
+  measure the prediction path.
+
+### Tests
+- A golden-output test pins the searcher's predictions for every matcher
+  (thread pool, process pool, difflib), matching mode, `recall_threshold`,
+  STM shape and affinity setting, in process and without services. Each
+  prediction is compared field for field. The thread and process-pool matchers
+  are also checked against each other.
+
 ## [7.2.2] - 2026-12-04
 
 ### Fixed

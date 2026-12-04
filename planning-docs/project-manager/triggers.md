@@ -1141,3 +1141,4 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-02: Architectural Decision + New Task - DECISION-057 keeps affinity-weighted matching (supersedes DECISION-053), cancels item 26, adds item 37. Silent.
 - 2026-12-03: Architectural Decision + New Tasks - DECISION-058 (token similarity from difflib blocks, LCS prefilter only; PR #39 not merged); backlog 40-41 added. Silent.
 - 2026-12-03: Task Completion + Architectural Decision - eviction no longer wipes `test_` node data (DECISION-059, SPRINT_BACKLOG 42); implemented, uncommitted, unreleased. Silent.
+- 2026-12-04: Task Completion + Architectural Decision - vector clear-all/purge removal and Redis vector staging committed as 2aa0624 on fix/vectors-clear-purge-staging (DECISION-060, -061; items 43-44 DONE, 45 OPEN); renumbered from stale-branch 055/056 and 36-38 to avoid collision with main. Not pushed or released. Silent.

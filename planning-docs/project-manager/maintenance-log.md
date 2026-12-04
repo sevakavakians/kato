@@ -3865,3 +3865,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Task Completion + Task Status Change. Silent.
 **Done**: SPRINT_BACKLOG.md item 39 marked FIXED, PR OPEN, NOT MERGED; SESSION_STATE.md new top entry and Last Updated. Recorded: commit ea11833 on fix/matching-batch-errors-fail-request, PR #42; `_collect_batch_results` re-raises the first batch error and cancels unstarted batches; 3 new test groups; unit suite 1258 passed; two :8000-dependent tests flaked once under -n 8 and passed on rerun (unrelated). Next: merge, then PATCH release.
 **Human Alert**: None.
+
+## 2026-12-04 - PR #42 merged (item 39)
+**Classification**: Task Completion + Task Status Change. Silent.
+**Done**: SPRINT_BACKLOG.md item 39 and SESSION_STATE.md current task changed from FIXED, PR OPEN to DONE, MERGED (PR #42, merge commit 165e354; fix ea11833, docs f39d5a7; CI passed; branch deleted). Unreleased: :8000 runs 8.0.0, PATCH 8.0.1 needed to deploy.
+**Human Alert**: None.

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.3] - 2026-12-04
+
 ### Removed
 - **The vector search result cache, and `KATO_CACHE_ENABLED`.** The cache
   never stored a result: it checked whether it already held entries before

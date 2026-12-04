@@ -148,6 +148,28 @@ The only metrics-adjacent key that stays in Redis is the prediction cache:
 
 ---
 
+### Vector staging
+
+An observed vector reaches Qdrant only when a pattern that names it is learned.
+Until then it waits here, in Redis, so that a learn handled by any worker can
+index it. A worker's memory would not do: each uvicorn worker has its own
+processor, shared by every session on the node.
+
+| Key pattern | Redis type | TTL | Description |
+|---|---|---|---|
+| `{kb_id}:vector_staging:{VCTR\|hash}` | STRING | Session TTL, renewed on each observe whose STM names it | The observed vector, as a base64-encoded `.npy` array (dtype and shape kept, so it hashes back to the same name). Deleted once a learn indexes it; a vector that is never learned expires. |
+
+Keys are content-addressed, so two sessions observing the same vector share
+one. A learn indexes only the staged vectors that its own STM names.
+Nearest-neighbour `VCTR|` symbols are already in Qdrant and are never staged.
+A learn that finds a vector neither staged nor indexed logs an error and still
+learns the pattern. `clear-all` deletes these keys with the rest of the node's
+`{kb_id}:` keys.
+
+**Source**: [`kato/storage/vector_staging.py`](../../kato/storage/vector_staging.py)
+
+---
+
 ### Sessions
 
 Managed by `RedisSessionManager`. TTL-based (default 3600s, auto-extended on access).

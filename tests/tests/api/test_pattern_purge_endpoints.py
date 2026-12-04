@@ -405,3 +405,92 @@ def test_purge_refuses_a_pattern_whose_row_is_missing():
     assert body["purged"] == [], body
     assert body["status"] == "partial"
     assert "patterns_data" in body["failed"][name], body["failed"]
+
+
+# ------------------------------------------------------------------ vectors
+
+
+def _qdrant():
+    url = os.environ.get("QDRANT_URL", "http://localhost:6333")
+    headers = {}
+    if os.environ.get("QDRANT_API_KEY"):
+        headers["api-key"] = os.environ["QDRANT_API_KEY"]
+    return url, headers
+
+
+def _vector_collection(node_id):
+    """The node's Qdrant collection: vectors_{processor id}.
+
+    Computed with the server's own rule, because a long node_id is truncated
+    and hashed on its way into the processor id.
+    """
+    from types import SimpleNamespace
+
+    from kato.processors.processor_manager import ProcessorManager
+
+    base = SimpleNamespace(base_processor_id=os.environ.get("SERVICE_NAME", "kato"))
+    return f"vectors_{ProcessorManager._get_processor_id(base, node_id)}"
+
+
+def _vector_in_qdrant(node_id, vctr_name):
+    """Whether the point for this VCTR|hash name exists in the node's collection."""
+    from kato.searches.vector_search_engine import _vctr_name_to_qdrant_id
+
+    url, headers = _qdrant()
+    resp = requests.get(
+        f"{url}/collections/{_vector_collection(node_id)}/points/"
+        f"{_vctr_name_to_qdrant_id(vctr_name)}",
+        headers=headers, timeout=10,
+    )
+    return resp.status_code == 200
+
+
+def _learn_vectors(session_id, *vectors):
+    """Learn one pattern from a 'pv_label' string plus one vector per event.
+
+    self_only, so each event holds just its own vector: neighbours would make
+    every vector shared and leave nothing orphaned to test.
+    """
+    base = _base_url()
+    for vector in vectors:
+        resp = requests.post(f"{base}/sessions/{session_id}/observe",
+                             json={"strings": ["pv_label"], "vectors": [vector]},
+                             timeout=20)
+        resp.raise_for_status()
+    stm = requests.get(f"{base}/sessions/{session_id}/stm", timeout=15).json()["stm"]
+    vctr_names = [s for event in stm for s in event if s.startswith("VCTR|")]
+    name = requests.post(f"{base}/sessions/{session_id}/learn",
+                         json={}, timeout=20).json()["pattern_name"]
+    requests.post(f"{base}/sessions/{session_id}/clear-stm", json={}, timeout=15)
+    return name.removeprefix("PTRN|"), vctr_names
+
+
+def test_purge_deletes_only_vectors_no_remaining_pattern_uses():
+    """A purged pattern's vectors leave Qdrant unless another pattern names them."""
+    session_id, node_id = _create_session()
+    requests.post(f"{_base_url()}/sessions/{session_id}/config",
+                  json={"config": {"vector_event_mode": "self_only"}},
+                  timeout=15).raise_for_status()
+
+    shared = [1.0, 0.0, 0.0, 0.0]
+    private = [0.0, 1.0, 0.0, 0.0]
+    first, first_vectors = _learn_vectors(session_id, shared, private)
+    second, second_vectors = _learn_vectors(session_id, shared, [0.0, 0.0, 1.0, 0.0])
+
+    shared_name = (set(first_vectors) & set(second_vectors)).pop()
+    private_name = (set(first_vectors) - {shared_name}).pop()
+    assert _vector_in_qdrant(node_id, shared_name)
+    assert _vector_in_qdrant(node_id, private_name)
+
+    assert _retire(session_id, [first]).status_code == 200
+    body = _purge(session_id, {"pattern_ids": [first]}).json()
+    assert body["status"] == "completed", body
+    assert not _vector_in_qdrant(node_id, private_name), "orphaned vector survived purge"
+    assert _vector_in_qdrant(node_id, shared_name), "vector still in use was deleted"
+
+    assert _retire(session_id, [second]).status_code == 200
+    body = _purge(session_id, {"pattern_ids": [second]}).json()
+    assert body["status"] == "completed", body
+    assert not _vector_in_qdrant(node_id, shared_name), "last user purged, vector kept"
+    for name in second_vectors:
+        assert not _vector_in_qdrant(node_id, name)

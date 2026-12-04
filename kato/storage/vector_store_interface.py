@@ -283,6 +283,20 @@ class VectorStore(ABC):
         """
         pass
 
+    async def delete_all_vectors(self, collection_name: str) -> bool:
+        """
+        Delete every vector in a collection without deleting the collection.
+
+        Args:
+            collection_name: Name of the collection
+
+        Returns:
+            True if the collection is empty afterwards (or does not exist)
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement delete_all_vectors"
+        )
+
     @abstractmethod
     async def search(
         self,

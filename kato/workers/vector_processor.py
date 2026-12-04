@@ -15,6 +15,10 @@ from kato.config.session_config import (
 )
 from kato.representations.vector_object import VectorObject
 from kato.searches.vector_search_engine import VectorIndexer
+from kato.storage.vector_staging import vector_names_in
+
+# Used when no session TTL is passed down: the default session lifetime.
+DEFAULT_STAGING_TTL_SECONDS = 3600
 
 logger = logging.getLogger('kato.vector_processor')
 logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
@@ -33,14 +37,27 @@ class VectorProcessor:
         self.indexer_type = kwargs["indexer_type"]
         self.procs_for_searches = procs_for_searches
         self.initialize_vector_searcher()
-        self.deferred_vectors_for_learning = []
+        # Observed vectors wait for their learn in Redis, not on this instance.
+        # The processor is shared by every session on the node and each worker
+        # has its own, so an in-memory list reached Qdrant only when the learn
+        # landed on the worker that took the observe -- and then in whichever
+        # session learned next there. Set by KatoProcessor, which owns the
+        # Redis client. See kato/storage/vector_staging.py.
+        self.vector_staging = kwargs.get("vector_staging")
+        self.default_staging_ttl = DEFAULT_STAGING_TTL_SECONDS
         logger.debug("VectorProcessor ready!")
         return
 
     def clear_all_memory(self):
         logger.debug("In VectorProcessor clear all memory")
-        self.deferred_vectors_for_learning = []
+        # Staged vectors live under the node's Redis prefix, which clear-all
+        # deletes with the rest of the node's keys.
         if self.indexer_type == "VI":
+            # Delete the node's vectors from Qdrant. Rebuilding the indexer
+            # below only drops in-process state; without this, nearest-neighbour
+            # search kept returning pre-clear vectors after a clear-all.
+            # Raises on failure, so clear-all cannot report success over them.
+            self.vector_indexer.clear_all_vectors()
             self.vector_indexer.clearPatternsFromRAM()
             self.round_robin_index = 0
             logger.debug("about to reset VectorIndexer")
@@ -49,15 +66,72 @@ class VectorProcessor:
         return
 
     def clear_stm(self):
-        self.deferred_vectors_for_learning = []
+        # Nothing to do: staged vectors are not owned by an STM. They are
+        # content-addressed and shared by any session that observed them, and
+        # expire on their own if no learn picks them up.
         return
 
-    def learn(self):
-        # Vector learning now handled by modern vector store
-        if self.indexer_type == "VI":
-            self.vector_indexer.assignNewlyLearnedToWorkers(self.deferred_vectors_for_learning)
-        self.deferred_vectors_for_learning = []
-        return
+    def learn_from(self, stm) -> None:
+        """Index the staged vectors that the STM being learned names.
+
+        Only those, and only from staging: a vector observed by another session,
+        or in an event this STM no longer holds, is not this learn's to index.
+        Nearest-neighbour symbols are already in Qdrant and are not staged.
+
+        A vector that cannot be indexed stays staged, so the next learn that
+        names it retries. One that is neither staged nor indexed -- its staging
+        expired before the learn -- is logged as an error: the pattern is still
+        learned, but that symbol has no vector behind it.
+        """
+        if self.indexer_type != "VI":
+            return
+        names = vector_names_in(stm)
+        if not names:
+            return
+        staging = self._require_staging()
+
+        staged = staging.fetch(names)
+        if staged:
+            failed = set(self.vector_indexer.assignNewlyLearnedToWorkers(
+                list(staged.values())
+            ) or [])
+            staging.discard([name for name in staged if name not in failed])
+
+        unstaged = [name for name in names if name not in staged]
+        if unstaged:
+            missing = set(unstaged) - set(self.vector_indexer.existing_names(unstaged))
+            if missing:
+                logger.error(
+                    f"{len(missing)} vector(s) named in the learned STM are neither "
+                    f"staged nor indexed, so similarity search will not find them: "
+                    f"their staging expired before the learn. "
+                    f"Names: {sorted(missing)[:10]}"
+                )
+
+    def learn(self, stm=None):
+        """Legacy entry point; see learn_from."""
+        self.learn_from(stm or [])
+
+    def refresh_staged(self, stm, ttl_seconds=None) -> None:
+        """Keep the staged vectors of a live STM from expiring before its learn."""
+        if self.indexer_type != "VI" or self.vector_staging is None:
+            return
+        names = vector_names_in(stm)
+        if names:
+            self.vector_staging.refresh(names, ttl_seconds or self.default_staging_ttl)
+
+    def _require_staging(self):
+        if self.vector_staging is None:
+            raise RuntimeError(
+                "VectorProcessor has no vector staging store; observed vectors "
+                "cannot reach Qdrant"
+            )
+        return self.vector_staging
+
+    def _stage(self, percept_vector, staging_ttl) -> None:
+        self._require_staging().stage(
+            percept_vector, staging_ttl or self.default_staging_ttl
+        )
 
     def initialize_vector_searcher(self):
         if self.indexer_type == "VI":
@@ -71,12 +145,14 @@ class VectorProcessor:
         vector_data,
         vector_event_mode=DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit=DEFAULT_VECTOR_SEARCH_LIMIT,
+        staging_ttl=None,
     ):
         symbols, _ = self._process(
             vector_data,
             vector_event_mode=vector_event_mode,
             vector_search_limit=vector_search_limit,
             include_search_results=False,
+            staging_ttl=staging_ttl,
         )
         return symbols
 
@@ -85,6 +161,7 @@ class VectorProcessor:
         vector_data,
         vector_event_mode=DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit=DEFAULT_VECTOR_SEARCH_LIMIT,
+        staging_ttl=None,
     ) -> tuple[list[str], dict[str, Any]]:
         """Process vectors and return request-local nearest-neighbor diagnostics."""
         return self._process(
@@ -92,6 +169,7 @@ class VectorProcessor:
             vector_event_mode=vector_event_mode,
             vector_search_limit=vector_search_limit,
             include_search_results=True,
+            staging_ttl=staging_ttl,
         )
 
     def _process(
@@ -101,6 +179,7 @@ class VectorProcessor:
         vector_event_mode,
         vector_search_limit,
         include_search_results,
+        staging_ttl=None,
     ):
         if vector_event_mode not in VALID_VECTOR_EVENT_MODES:
             raise ValueError(f"Invalid vector_event_mode: {vector_event_mode}")
@@ -119,7 +198,7 @@ class VectorProcessor:
         logger.debug(percept_vector)
         if self.indexer_type == "VI":
             if vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY:
-                self.deferred_vectors_for_learning.append(percept_vector)
+                self._stage(percept_vector, staging_ttl)
                 diagnostics = self._build_diagnostics(
                     percept_vector,
                     vector_search_limit,
@@ -144,7 +223,7 @@ class VectorProcessor:
                     k=vector_search_limit,
                 )
 
-            self.deferred_vectors_for_learning.append(percept_vector)
+            self._stage(percept_vector, staging_ttl)
             if nearest_vectors:
                 if percept_vector.name not in nearest_vectors:
                     nearest_vectors += [percept_vector.name]

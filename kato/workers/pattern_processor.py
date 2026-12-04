@@ -823,6 +823,7 @@ class PatternProcessor:
         self,
         pattern_names: Optional[list[str]] = None,
         max_patterns: int = 1000,
+        vector_indexer=None,
     ) -> dict[str, Any]:
         """Permanently delete retired patterns and reverse their contribution.
 
@@ -853,6 +854,10 @@ class PatternProcessor:
                 on this node that has not already been purged.
             max_patterns: Upper bound on one call, so a node with a large
                 retirement backlog cannot hold a request open indefinitely.
+            vector_indexer: The node's VectorIndexer. When given, vectors that
+                no remaining pattern references are deleted from Qdrant before
+                their patterns are marked purged. When omitted, Qdrant is left
+                untouched.
 
         Returns:
             A report with 'status' ('completed', 'partial' or 'nothing_to_purge'),
@@ -890,7 +895,8 @@ class PatternProcessor:
         clickhouse_writer = ClickHouseWriter(self.kb_id, purge_client)
         try:
             return await self._run_purge(
-                redis_writer, clickhouse_writer, pattern_names, max_patterns
+                redis_writer, clickhouse_writer, pattern_names, max_patterns,
+                vector_indexer,
             )
         finally:
             try:
@@ -904,6 +910,7 @@ class PatternProcessor:
         clickhouse_writer,
         pattern_names: Optional[list[str]],
         max_patterns: int,
+        vector_indexer=None,
     ) -> dict[str, Any]:
         """The purge itself, with the stores it should use passed in.
 
@@ -969,10 +976,22 @@ class PatternProcessor:
         # purged while a record of it survives can never have its counters
         # replayed.
         if cleaned:
-            purged, verification_failures = await asyncio.to_thread(
-                self._verify_and_mark_purged, cleaned, clickhouse_writer
+            verified, verification_failures = await asyncio.to_thread(
+                self._verify_purged, cleaned, clickhouse_writer
             )
             failed.update(verification_failures)
+
+            # Phase 4 -- vectors. Before the mark, because the mark drops the
+            # snapshot that names the pattern's vectors: a failure here leaves
+            # the pattern at 'redis_cleaned', and the next call retries it.
+            if verified and vector_indexer is not None:
+                verified, vector_failures = await asyncio.to_thread(
+                    self._delete_orphaned_vectors, verified, vector_indexer
+                )
+                failed.update(vector_failures)
+
+            if verified:
+                purged = await asyncio.to_thread(self._mark_purged, verified)
 
         if purged:
             # Once per batch, not per pattern: this is a whole-partition mutation.
@@ -1165,10 +1184,10 @@ class PatternProcessor:
         )
         return estimate
 
-    def _verify_and_mark_purged(
+    def _verify_purged(
         self, names: list[str], clickhouse_writer
     ) -> tuple[list[str], dict[str, str]]:
-        """Confirm both stores are clear of each pattern, then mark it purged."""
+        """Confirm both stores are clear of each pattern; nothing is marked yet."""
         redis_writer = self.superkb.redis_writer
 
         # wait_until_absent has already confirmed these rows are unreadable. This
@@ -1177,7 +1196,7 @@ class PatternProcessor:
         # a candidate for deletion, but lands afterwards and becomes queryable.
         clickhouse_writer.flush_async_insert_queue()
 
-        purged: list[str] = []
+        verified: list[str] = []
         failed: dict[str, str] = {}
 
         still_in_clickhouse = set(clickhouse_writer.patterns_still_present(names))
@@ -1189,10 +1208,76 @@ class PatternProcessor:
                 # Left at 'redis_cleaned' on purpose, so the next call retries.
                 failed[name] = f"records survived purge: {', '.join(leftovers)}"
                 continue
-            redis_writer.mark_pattern_purged(name)
-            purged.append(name)
+            verified.append(name)
 
-        return purged, failed
+        return verified, failed
+
+    def _delete_orphaned_vectors(
+        self, names: list[str], vector_indexer
+    ) -> tuple[list[str], dict[str, str]]:
+        """Delete from Qdrant the vectors these patterns were the last to use.
+
+        A VCTR| symbol is shared by every pattern that observed a similar
+        vector, so only the vectors that no remaining pattern references go --
+        retired-but-unpurged patterns still count, because they keep their
+        counters until their own purge. The symbols come from each pattern's
+        tombstone snapshot, which survives until it is marked purged.
+
+        One accepted race, not locked against: a learn running concurrently can
+        reference a vector between the check and the delete. That pattern then
+        holds a VCTR| symbol with no point behind it. It still matches as a
+        symbol, and the point returns the next time that vector is learned,
+        since vector names are content hashes.
+
+        Returns the patterns whose vectors are settled and, per pattern, why
+        any were not. Those are left at 'redis_cleaned' for the next call.
+        """
+        redis_writer = self.superkb.redis_writer
+        records = redis_writer.get_retirement_records(names)
+
+        vectors_by_pattern: dict[str, set[str]] = {}
+        for name in names:
+            normalized = redis_writer.normalize_pattern_name(name)
+            snapshot = records.get(normalized, {}).get('snapshot') or {}
+            vectors_by_pattern[name] = {
+                symbol for symbol in (snapshot.get('symbol_counts') or {})
+                if symbol.startswith('VCTR|')
+            }
+
+        all_vectors = sorted(set().union(*vectors_by_pattern.values()))
+        if not all_vectors:
+            return list(names), {}
+
+        orphans = redis_writer.symbols_without_patterns(all_vectors)
+        if not orphans:
+            return list(names), {}
+
+        try:
+            undeleted = set(vector_indexer.delete_vectors(orphans))
+        except Exception as e:
+            logger.error(f"Qdrant delete failed for {len(orphans)} vector(s): {e}")
+            undeleted = set(orphans)
+
+        settled: list[str] = []
+        failed: dict[str, str] = {}
+        for name in names:
+            if vectors_by_pattern[name] & undeleted:
+                failed[name] = 'vector deletion failed; re-run the purge'
+            else:
+                settled.append(name)
+        if settled and orphans:
+            logger.info(
+                f"Deleted {len(orphans) - len(undeleted)} orphaned vector(s) "
+                f"from Qdrant for {len(settled)} purged pattern(s)"
+            )
+        return settled, failed
+
+    def _mark_purged(self, names: list[str]) -> list[str]:
+        """The point of no return: drop each tombstone's snapshot."""
+        redis_writer = self.superkb.redis_writer
+        for name in names:
+            redis_writer.mark_pattern_purged(name)
+        return list(names)
 
     def _drop_purged_from_local_caches(self, names: list[str]) -> None:
         """Release purged patterns held by this worker's in-memory caches.

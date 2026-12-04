@@ -269,7 +269,10 @@ Clears the session's short-term memory only.
 POST /sessions/{session_id}/clear-all
 ```
 
-Clears all session memory (STM and long-term patterns for this node).
+Clears all session memory: the session's STM, and the node's learned patterns,
+metadata and vectors. It deletes every vector in the node's Qdrant collection
+and keeps the collection itself, so its vector dimension is unchanged. If the
+vectors cannot be deleted, the call fails instead of reporting success.
 
 **Response Model: `StatusResponse`**
 ```json

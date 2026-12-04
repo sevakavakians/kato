@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings
+from kato.storage.vector_staging import VectorStaging
 from kato.workers.memory_manager import MemoryManager
 from kato.workers.observation_processor import ObservationProcessor
 from kato.workers.pattern_operations import PatternOperations
@@ -67,6 +68,13 @@ class KatoProcessor:
         # Access collections directly from superkb (hybrid architecture)
         self.pattern_processor.patterns_kb = self.pattern_processor.superkb.patterns_kb
         self.predictions_kb = self.pattern_processor.superkb.predictions_kb
+        # Observed vectors wait for their learn in Redis, which every worker
+        # shares, under this node's key prefix.
+        redis_writer = self.pattern_processor.superkb.redis_writer
+        self.vector_processor.vector_staging = VectorStaging(
+            redis_writer.client, redis_writer.kb_id
+        )
+        self.vector_processor.default_staging_ttl = settings.session.session_ttl
 
         # Mark components that need async initialization
         self._metrics_cache_initialized = False
@@ -282,6 +290,7 @@ class KatoProcessor:
             stm=session_state.stm,
             emotives=new_emotives_acc,
             metadata=new_metadata_acc,
+            vector_staging_ttl=session_state.ttl_seconds,
         )
         new_stm = result['stm']
         new_time = MemoryManager.increment_time(session_state.time)

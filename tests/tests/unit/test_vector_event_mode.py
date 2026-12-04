@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
+from fixtures.fake_redis import FakeRedis
 
 from kato.config.configuration_service import ConfigurationService
 from kato.config.session_config import (
@@ -12,6 +13,7 @@ from kato.config.session_config import (
     SessionConfiguration,
 )
 from kato.representations.vector_object import VectorObject
+from kato.storage.vector_staging import VectorStaging
 from kato.workers.observation_processor import ObservationProcessor
 from kato.workers.pattern_operations import PatternOperations
 from kato.workers.pattern_processor import PatternProcessor
@@ -23,8 +25,16 @@ def make_vector_processor(neighbors=None):
     processor.indexer_type = 'VI'
     processor.vector_indexer = Mock()
     processor.vector_indexer.findNearestPoints.return_value = list(neighbors or [])
-    processor.deferred_vectors_for_learning = []
+    processor.vector_indexer.assignNewlyLearnedToWorkers.return_value = []
+    processor.vector_indexer.existing_names.return_value = set()
+    processor.vector_staging = VectorStaging(FakeRedis(), 'test-node')
+    processor.default_staging_ttl = 3600
     return processor
+
+
+def staged_names(processor):
+    prefix = 'test-node:vector_staging:'
+    return [key[len(prefix):] for key in processor.vector_staging.client.data]
 
 
 def make_settings():
@@ -76,25 +86,24 @@ def test_self_only_returns_only_own_vctr_and_skips_neighbor_search():
     processor.vector_indexer.findNearestPoints.assert_not_called()
     assert len(symbols) == 1
     assert symbols[0].startswith('VCTR|')
-    assert symbols[0] == processor.deferred_vectors_for_learning[0].name
+    assert staged_names(processor) == [symbols[0]]
 
 
 def test_self_only_vector_is_still_indexed_during_learn():
     processor = make_vector_processor()
-    processor.process(
+    symbols = processor.process(
         [[1.0, 2.0, 3.0]],
         vector_event_mode=VECTOR_EVENT_MODE_SELF_ONLY,
     )
-    queued_vector = processor.deferred_vectors_for_learning[0]
 
-    processor.learn()
+    processor.learn_from([symbols, ['label']])
 
     queued_batch = processor.vector_indexer.assignNewlyLearnedToWorkers.call_args.args[0]
     assert len(queued_batch) == 1
-    assert queued_batch[0] is queued_vector
+    assert queued_batch[0].name == symbols[0]
     assert isinstance(queued_batch[0], VectorObject)
     assert np.array_equal(queued_batch[0].vector, np.array([1.0, 2.0, 3.0]))
-    assert processor.deferred_vectors_for_learning == []
+    assert staged_names(processor) == []
 
 
 def test_neighbors_plus_self_remains_the_default_behavior():
@@ -103,9 +112,11 @@ def test_neighbors_plus_self_remains_the_default_behavior():
 
     symbols = processor.process([[4.0, 5.0, 6.0]])
 
-    queued_vector = processor.deferred_vectors_for_learning[0]
-    processor.vector_indexer.findNearestPoints.assert_called_once_with(queued_vector)
-    assert set(symbols) == {neighbor_id, queued_vector.name}
+    own_name = VectorObject(np.array([4.0, 5.0, 6.0])).name
+    searched = processor.vector_indexer.findNearestPoints.call_args.args[0]
+    assert searched.name == own_name
+    assert staged_names(processor) == [own_name]
+    assert set(symbols) == {neighbor_id, own_name}
 
 
 def test_own_vctr_to_window_id_is_learnable_through_session_mode():

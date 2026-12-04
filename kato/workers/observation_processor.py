@@ -166,6 +166,7 @@ class ObservationProcessor:
         vector_data: list[list[float]],
         vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
+        staging_ttl: Optional[int] = None,
     ) -> list[str]:
         """
         Process vectors through vector processor to get symbolic representations.
@@ -191,6 +192,7 @@ class ObservationProcessor:
                 vector_data,
                 vector_event_mode=vector_event_mode,
                 vector_search_limit=vector_search_limit,
+                staging_ttl=staging_ttl,
             )
 
             # Sort if configured
@@ -211,6 +213,7 @@ class ObservationProcessor:
         vector_data: list[list[float]],
         vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
+        staging_ttl: Optional[int] = None,
     ) -> tuple[list[str], dict[str, Any]]:
         """Process vectors while returning request-local search diagnostics."""
         try:
@@ -221,6 +224,7 @@ class ObservationProcessor:
                 vector_data,
                 vector_event_mode=vector_event_mode,
                 vector_search_limit=vector_search_limit,
+                staging_ttl=staging_ttl,
             )
 
             if symbols and self.sort_symbols:
@@ -371,9 +375,15 @@ class ObservationProcessor:
         stm: list[list[str]],
         emotives: Optional[list[dict[str, float]]] = None,
         metadata: Optional[list[dict[str, Any]]] = None,
+        vector_staging_ttl: Optional[int] = None,
     ) -> dict[str, Any]:
         """
         Process a complete observation including strings, vectors, and emotives.
+
+        `vector_staging_ttl` is how long an observed vector waits in Redis for
+        the learn that indexes it -- the session's TTL. Each observe extends the
+        vectors already in the STM too, so a sequence observed for longer than
+        that still has its first vectors when it is learned.
 
         This is the main entry point for processing observations. It:
         1. Validates the input data
@@ -475,15 +485,19 @@ class ObservationProcessor:
                     vector_data,
                     vector_event_mode=vector_event_mode,
                     vector_search_limit=vector_search_limit,
+                    staging_ttl=vector_staging_ttl,
                 )
             elif vector_data:
                 v_identified = self.process_vectors(
                     vector_data,
                     vector_event_mode=vector_event_mode,
                     vector_search_limit=vector_search_limit,
+                    staging_ttl=vector_staging_ttl,
                 )
             else:
                 v_identified = []
+            # The STM's earlier vectors wait in staging too; keep them alive.
+            self.vector_processor.refresh_staged(working_stm, vector_staging_ttl)
             symbols = self.process_strings(string_data) if string_data else []
 
             if emotives_data:

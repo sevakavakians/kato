@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import numpy as np
+from fixtures.fake_redis import FakeRedis
 
 from kato.api.schemas.observation import ObservationResult
 from kato.config.configuration_service import ConfigurationService
@@ -16,6 +17,7 @@ from kato.config.session_config import (
 )
 from kato.representations.vector_object import VectorObject
 from kato.searches.vector_search_engine import VectorIndexer
+from kato.storage.vector_staging import VectorStaging
 from kato.storage.vector_store_interface import VectorSearchResult
 from kato.workers.kato_processor import KatoProcessor
 from kato.workers.observation_processor import ObservationProcessor
@@ -51,7 +53,8 @@ def make_vector_processor(search_results=None):
     )
     processor.vector_indexer.findNearestResults.return_value = list(search_results or [])
     processor.vector_indexer.findNearestPoints.return_value = []
-    processor.deferred_vectors_for_learning = []
+    processor.vector_staging = VectorStaging(FakeRedis(), 'test-node')
+    processor.default_staging_ttl = 3600
     return processor
 
 
@@ -132,7 +135,7 @@ def test_vector_processor_returns_scores_without_putting_them_in_event():
         ],
     }
     processor.vector_indexer.findNearestResults.assert_called_once()
-    assert processor.deferred_vectors_for_learning[0].name == own_vctr
+    assert processor.vector_staging.fetch([own_vctr])[own_vctr].name == own_vctr
 
 
 def test_missing_own_vector_is_marked_as_appended_without_a_fake_score():
@@ -285,6 +288,7 @@ def test_observation_diagnostics_are_absent_by_default():
         [[1.0, 0.0, 0.0]],
         vector_event_mode='neighbors_plus_self',
         vector_search_limit=DEFAULT_VECTOR_SEARCH_LIMIT,
+        staging_ttl=None,
     )
     vector_processor.process_with_diagnostics.assert_not_called()
 
@@ -320,6 +324,7 @@ def test_kato_processor_and_response_schema_pass_diagnostics_without_session_fie
         time=0,
         emotives_accumulator=[],
         metadata_accumulator=[],
+        ttl_seconds=3600,
     )
 
     result = asyncio.run(processor.observe(

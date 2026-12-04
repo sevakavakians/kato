@@ -149,7 +149,7 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-all
 **⚠️ WARNING**: This deletes ALL learned patterns for the session's `kb_id`. This affects:
 - All sessions with the same `kb_id`
 - All learned patterns in ClickHouse
-- All vector embeddings in Qdrant
+- All vector embeddings in Qdrant (every point is deleted; the collection and its vector dimension are kept, so other workers keep writing to it)
 
 **Use Cases**:
 - Complete system reset

@@ -37,10 +37,17 @@ Deterministic Hashing
         ↓
   Symbol Name (VCTR|...)
         ↓
- Store in Qdrant
+ Stage in Redis (until learn)
         ↓
 Use in Pattern Formation
+        ↓
+ Store in Qdrant (on learn)
 ```
+
+A vector is indexed in Qdrant when a pattern that names it is learned, not
+when it is observed. Until then it waits in Redis under
+`{kb_id}:vector_staging:{VCTR|hash}`, so a learn handled by any worker can
+index it (see [database schema](../reference/database-schema.md#vector-staging)).
 
 ### Data Structure
 

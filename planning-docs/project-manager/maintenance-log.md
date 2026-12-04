@@ -3901,3 +3901,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated, next action item 45); SPRINT_BACKLOG.md items 43 and 44 and DECISIONS.md DECISION-060/061 status lines changed from NOT DEPLOYED to DEPLOYED (item 45 stays OPEN). Recorded: pin in gitignored deployment/docker-compose.override.yml 8.0.0 -> 8.0.2; `./kato-manager.sh update` recreated only kato (Redis, ClickHouse, Qdrant untouched); container runs ghcr.io/sevakavakians/kato:8.0.2 with override loaded, `/` reports 8.0.2, /health healthy; smoke test on the 4-worker deployment: 20/20 observed vectors indexed in Qdrant after learns, clear-all left 0 points.
 **Note**: SPRINT_BACKLOG item 39 (released 8.0.1) still reads NOT DEPLOYED (8.0.0); left unchanged as out of scope, now stale.
+
+---
+## 2026-12-04 - Task Completion + Architectural Decision: item 45 DONE (vector search cache removed), uncommitted
+**Classification**: Task Completion + Architectural Decision + Knowledge Refinement (assumption: cache could serve stale results -> reality: it never stored anything). Silent.
+**Done**: SPRINT_BACKLOG item 45 marked DONE (branch fix/vector-cache-cross-worker, uncommitted, unreleased); DECISIONS.md DECISION-062 added; SESSION_STATE.md new Current Task (previous kept). Verification recorded: ruff clean, unit 1275 passed, API + vector integration 123 passed / 1 skipped on 4-worker :8012, live clear-all 0 pre-clear neighbours.

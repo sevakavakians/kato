@@ -1145,3 +1145,4 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-04: Status Change - vector fix commits 2aa0624 and 94dd907 pushed, PR #44 open against main (DECISION-060, -061; items 43-44); not merged, released or deployed. Silent.
 - 2026-12-04: Milestone Completion - v8.0.2 PATCH released (PR #44 merged as 1682232; items 43-44, DECISION-060, -061); tag v8.0.2, image 8.0.2/latest pushed, GitHub release published; NOT deployed (:8000 runs 8.0.0); item 45 OPEN. Silent.
 - 2026-12-04: Milestone Completion - v8.0.2 DEPLOYED to :8000 (owner-approved; pin 8.0.0 -> 8.0.2, only kato recreated, healthy, 20/20 vectors indexed, clear-all left 0 points); items 43-44, DECISION-060/061 now deployed; item 45 OPEN, next. Silent.
+- 2026-12-04: Task Completion + Decision + Knowledge Refinement - item 45 DONE: vector search cache never stored a result, removed (DECISION-062); branch fix/vector-cache-cross-worker, uncommitted, unreleased. Silent.

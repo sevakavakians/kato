@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-04
+
 ### Upgrade notes
+- **Token-matching predictions can be fewer.** `similarity` now comes from
+  the same alignment as `matches`, and `recall_threshold` is applied to it, so
+  patterns that passed only on RapidFuzz's longer LCS score are no longer
+  returned. Fast and exact matching now return the same predictions. See
+  Fixed below. Character-level matching is unchanged.
 - **Remove `use_indexing` from the `performance` section of any config file.**
   The setting is gone, and config files are validated strictly, so a file that
   still names it fails at startup with `performance.use_indexing: Extra inputs

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`clear-all` and purge now remove vectors from Qdrant.** `clear-all`
+  dropped a node's patterns from ClickHouse and Redis but left every vector
+  in its Qdrant collection, so nearest-neighbour search on later
+  observations kept returning pre-clear `VCTR|` symbols, and they ended up
+  in newly learned patterns. It now deletes every point in the collection,
+  and fails rather than reporting success if it cannot. The collection is
+  kept, with its dimension, because every worker caches that it exists.
+  Purge never touched Qdrant. It now deletes the vectors that no remaining
+  pattern references, before marking the patterns purged. A failed delete
+  leaves the pattern resumable and is reported in `failed`.
+- **Observed vectors reach Qdrant whichever worker handles the learn.** A
+  vector waited for its learn in a list on the node's processor, which every
+  session shared and each uvicorn worker held separately. If the learn
+  landed on a different worker than the observe, the vector was not indexed.
+  It reached Qdrant later, with some other learn on that worker, possibly in
+  another session, or never. With 4 workers, 2 of 20 observed vectors were
+  missing after their learn. Observed vectors now wait in Redis
+  (`{kb_id}:vector_staging:{VCTR|hash}`, kept for the session's TTL and
+  renewed on each observe), and a learn indexes exactly the vectors its own
+  STM names. A vector that is never learned expires instead of accumulating
+  in worker memory.
+
 ## [8.0.1] - 2026-12-04
 
 ### Fixed

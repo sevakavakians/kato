@@ -519,6 +519,30 @@ class RedisWriter:
             pipe.exists(key)
         return any(bool(found) for found in pipe.execute())
 
+    def symbols_without_patterns(self, symbols: list[str]) -> list[str]:
+        """Return the symbols that no pattern on this node references any more.
+
+        Purge uses this to find vectors it can delete from Qdrant. A symbol
+        counts as referenced if either symbols:pmf still has a field for it or
+        its symbol_to_patterns set is non-empty: both are reversed by the purge
+        and both are kept by retired-but-unpurged patterns. Requiring both to be
+        gone errs towards keeping a vector, because deleting one a live pattern
+        still names is the worse mistake.
+        """
+        unique = list(dict.fromkeys(symbols))
+        if not unique:
+            return []
+        pmf_key = f"{self.kb_id}:symbols:pmf"
+        pipe = self.client.pipeline(transaction=False)
+        for symbol in unique:
+            pipe.hexists(pmf_key, symbol)
+            pipe.exists(f"{self.kb_id}:symbol_to_patterns:{symbol}")
+        results = pipe.execute()
+        return [
+            symbol for i, symbol in enumerate(unique)
+            if not results[2 * i] and not results[2 * i + 1]
+        ]
+
     def verify_pattern_records_absent(self, pattern_name: str) -> list[str]:
         """Return any per-pattern keys that survived a purge.
 

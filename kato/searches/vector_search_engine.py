@@ -736,6 +736,69 @@ class VectorSearchEngine:
         """Synchronous wrapper for delete_collection"""
         return self._run_async_in_sync(self.delete_collection())
 
+    async def delete_all_vectors(self) -> None:
+        """Delete every vector in this collection, keeping the collection.
+
+        Raises:
+            StorageError: If the store did not confirm the deletion. A clear
+                that reports success while vectors remain is the failure this
+                exists to prevent, so it is never swallowed.
+        """
+        from ..exceptions import StorageError
+
+        if self._cache:
+            self._cache.clear()
+        if not await self.store.delete_all_vectors(self.collection_name):
+            raise StorageError(
+                storage_type="qdrant",
+                operation="delete_all_vectors",
+                resource_id=self.collection_name,
+                message=f"Failed to delete vectors from collection {self.collection_name}",
+            )
+        logger.info(f"Deleted all vectors from collection: {self.collection_name}")
+
+    def delete_all_vectors_sync(self) -> None:
+        """Synchronous wrapper for delete_all_vectors"""
+        return self._run_async_in_sync(self.delete_all_vectors())
+
+    async def delete_vectors_by_name(self, vector_names: list[str]) -> list[str]:
+        """Delete vectors by their VCTR|hash names.
+
+        Returns:
+            The names that could not be deleted (empty on success). An absent
+            collection holds none of them, so that is success.
+        """
+        if not vector_names:
+            return []
+        if self._cache:
+            self._cache.clear()
+        if not await self.store.collection_exists(self.collection_name):
+            return []
+        ids = [_vctr_name_to_qdrant_id(name) for name in vector_names]
+        id_to_name = dict(zip(ids, vector_names))
+        _, failed_ids = await self.store.delete_vectors(self.collection_name, ids)
+        return [id_to_name.get(i, i) for i in failed_ids]
+
+    def delete_vectors_by_name_sync(self, vector_names: list[str]) -> list[str]:
+        """Synchronous wrapper for delete_vectors_by_name"""
+        return self._run_async_in_sync(self.delete_vectors_by_name(vector_names))
+
+    async def existing_names(self, vector_names: list[str]) -> set[str]:
+        """The names among `vector_names` that have a point in the collection."""
+        if not vector_names:
+            return set()
+        if not await self.store.collection_exists(self.collection_name):
+            return set()
+        id_to_name = {_vctr_name_to_qdrant_id(name): name for name in vector_names}
+        results = await self.store.get_vectors(
+            self.collection_name, list(id_to_name), include_vectors=False
+        )
+        return {id_to_name[r.id] for r in results if r.id in id_to_name}
+
+    def existing_names_sync(self, vector_names: list[str]) -> set[str]:
+        """Synchronous wrapper for existing_names"""
+        return self._run_async_in_sync(self.existing_names(vector_names))
+
     async def get_stats(self) -> dict[str, Any]:
         """Get search engine statistics"""
         collection_info = await self.store.get_collection_info(self.collection_name)
@@ -872,24 +935,49 @@ class VectorIndexer:
         self.engine.clear_cache()
         self.datasubset = []
 
-    def assignNewlyLearnedToWorkers(self, new_vectors):
-        """Add newly learned vectors to the Qdrant search index."""
-        if not new_vectors:
-            return
+    def clear_all_vectors(self) -> None:
+        """Delete every vector this node holds in Qdrant; raises on failure."""
         self.initialize()
-        failed = 0
+        self.engine.delete_all_vectors_sync()
+        self.datasubset = []
+
+    def delete_vectors(self, vector_names: list[str]) -> list[str]:
+        """Delete the named VCTR|hash vectors; returns the names that failed."""
+        if not vector_names:
+            return []
+        self.initialize()
+        return self.engine.delete_vectors_by_name_sync(list(vector_names))
+
+    def existing_names(self, vector_names: list[str]) -> set[str]:
+        """The names among `vector_names` already indexed in Qdrant."""
+        if not vector_names:
+            return set()
+        self.initialize()
+        return self.engine.existing_names_sync(list(vector_names))
+
+    def assignNewlyLearnedToWorkers(self, new_vectors) -> list[str]:
+        """Add newly learned vectors to the Qdrant search index.
+
+        Returns the names that could not be indexed, so the caller can keep
+        them staged for a later learn instead of losing them.
+        """
+        if not new_vectors:
+            return []
+        self.initialize()
+        failed: list[str] = []
         for vector_obj in new_vectors:
             try:
                 if not self.engine.add_vector_sync(vector_obj):
-                    failed += 1
+                    failed.append(vector_obj.name)
                     logger.warning(f"Failed to index vector {vector_obj.name}")
             except Exception as e:
-                failed += 1
+                failed.append(vector_obj.name)
                 logger.warning(f"Failed to index vector {vector_obj.name}: {type(e).__name__}: {e}")
         if failed:
-            logger.error(f"Failed to index {failed}/{len(new_vectors)} vectors to Qdrant")
+            logger.error(f"Failed to index {len(failed)}/{len(new_vectors)} vectors to Qdrant")
         else:
             logger.info(f"Indexed {len(new_vectors)} vectors to Qdrant")
+        return failed
 
     def findNearestResults(
         self,

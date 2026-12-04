@@ -145,6 +145,12 @@ Purge is the irreversible half of the lifecycle. It deletes the pattern's rows
 from ClickHouse and subtracts its share of the node's symbol, affinity and global
 counters, leaving the node as if the pattern had never been learned.
 
+Purge also deletes the pattern's vectors from Qdrant, but only the vectors no
+other pattern still uses. A `VCTR|` symbol is shared by every pattern that
+observed a similar vector, so a vector stays as long as any remaining pattern
+names it, and that includes patterns that are retired but not yet purged. It
+goes with the purge of the last pattern that uses it.
+
 Only a retired pattern can be purged. That is deliberate: erasure always goes
 through a reversible step first, so you can retire, confirm the effect on
 predictions, and only then decide to erase.
@@ -179,8 +185,10 @@ one call.
 Purge is resumable. If it is interrupted — a restart, a store becoming briefly
 unavailable — the patterns it did not finish are reported in `failed`, and calling
 it again continues from where it stopped. It never applies a subtraction twice,
-and it never records a pattern as purged until both stores confirm the pattern is
-gone.
+and it never records a pattern as purged until ClickHouse and Redis confirm the
+pattern is gone and its unused vectors have been deleted from Qdrant. A failed
+vector deletion is reported in `failed` as `vector deletion failed; re-run the
+purge`.
 
 ### The tombstone outlives the purge
 

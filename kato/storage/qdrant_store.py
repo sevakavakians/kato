@@ -21,6 +21,7 @@ try:
         Distance,
         FieldCondition,
         Filter,
+        FilterSelector,
         HnswConfigDiff,
         OptimizersConfigDiff,
         PointStruct,
@@ -442,10 +443,15 @@ class QdrantStore(VectorStore):
         """Delete multiple vectors"""
         try:
             self._ensure_client()
+            if not vector_ids:
+                return 0, []
+            # wait=True: purge marks a pattern 'purged' only after this returns,
+            # so the delete must be applied, not merely accepted.
             result = await self._async_wrapper(
                 self.client.delete,
                 collection_name=collection_name,
-                points_selector=vector_ids
+                points_selector=vector_ids,
+                wait=True
             )
 
             if result.status == UpdateStatus.COMPLETED:
@@ -456,6 +462,29 @@ class QdrantStore(VectorStore):
         except Exception as e:
             logger.error(f"Failed to delete {len(vector_ids)} vectors: {e}")
             return 0, vector_ids
+
+    async def delete_all_vectors(self, collection_name: str) -> bool:
+        """Delete every point in a collection, keeping the collection itself.
+
+        The collection is kept on purpose: every uvicorn worker caches that it
+        exists, so dropping it would fail the other workers' next upsert. An
+        empty filter matches every point. A collection that does not exist has
+        nothing to delete, so that counts as success.
+        """
+        try:
+            self._ensure_client()
+            if not await self.collection_exists(collection_name):
+                return True
+            result = await self._async_wrapper(
+                self.client.delete,
+                collection_name=collection_name,
+                points_selector=FilterSelector(filter=Filter()),
+                wait=True
+            )
+            return result.status == UpdateStatus.COMPLETED
+        except Exception as e:
+            logger.error(f"Failed to delete all vectors from '{collection_name}': {e}")
+            return False
 
     async def search(
         self,

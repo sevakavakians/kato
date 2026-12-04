@@ -227,3 +227,58 @@ def test_large_vector_handling(kato_fixture):
 
     pattern_name = kato_fixture.learn()
     assert pattern_name is not None, f"Should learn pattern with {large_dim}-dim vector"
+
+
+def _vector_collection(node_id):
+    """The node's Qdrant collection: vectors_{processor id}.
+
+    Computed with the server's own rule, because a long node_id is truncated
+    and hashed on its way into the processor id.
+    """
+    from types import SimpleNamespace
+
+    from kato.processors.processor_manager import ProcessorManager
+
+    base = SimpleNamespace(base_processor_id=os.environ.get("SERVICE_NAME", "kato"))
+    return f"vectors_{ProcessorManager._get_processor_id(base, node_id)}"
+
+
+def test_clear_all_removes_vectors_from_qdrant(kato_fixture):
+    """clear-all empties the node's collection but keeps it usable.
+
+    The collection itself is kept, not dropped: every uvicorn worker caches that
+    it exists, so a dropped collection would fail the other workers' next upsert.
+    """
+    kato_fixture.clear_all_memory()
+    qdrant_url = os.environ.get("QDRANT_URL", "http://localhost:6333")
+    headers = {}
+    if os.environ.get("QDRANT_API_KEY"):
+        headers["api-key"] = os.environ["QDRANT_API_KEY"]
+
+    def points_count():
+        resp = requests.get(
+            f"{qdrant_url}/collections/{_vector_collection(kato_fixture.processor_id)}",
+            headers=headers, timeout=10,
+        )
+        assert resp.status_code == 200, "collection should still exist"
+        return resp.json()['result']['points_count']
+
+    def learn_vectors(*vectors):
+        for vector in vectors:
+            kato_fixture.observe({'strings': ['ca_label'], 'vectors': [vector], 'emotives': {}})
+        assert kato_fixture.learn()
+
+    learn_vectors([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0])
+    assert points_count() >= 2
+
+    # Directly against the API: the fixture's clear_all_memory may also switch
+    # to a fresh processor_id, which would hide whether this node was cleared.
+    resp = kato_fixture.requests_session.post(
+        f"{kato_fixture.base_url}/sessions/{kato_fixture.session_id}/clear-all"
+    )
+    assert resp.status_code == 200, resp.text
+    assert points_count() == 0, "clear-all left vectors in Qdrant"
+
+    # Same dimension still accepted after the clear.
+    learn_vectors([0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0])
+    assert points_count() >= 2

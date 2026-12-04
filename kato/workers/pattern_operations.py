@@ -68,7 +68,8 @@ class PatternOperations:
             LearningError: If pattern learning fails
         """
         try:
-            self.vector_processor.learn()
+            # Index the staged vectors this STM names, before the pattern.
+            self.vector_processor.learn_from(stm)
             name = self.pattern_processor.learn_from(stm, emotives, metadata)
             if name:
                 logger.info(f"Learned new pattern: PTRN|{name}")
@@ -109,8 +110,8 @@ class PatternOperations:
             # Use static method to get STM from pattern processor
             from kato.workers.memory_manager import MemoryManager
 
-            # Learn vectors first (if any)
-            self.vector_processor.learn()
+            # Learn vectors first (if any): those the STM being learned names
+            self.vector_processor.learn_from(list(self.pattern_processor.STM))
 
             # Learn pattern from STM (this clears STM)
             pattern_name = self.pattern_processor.learn()

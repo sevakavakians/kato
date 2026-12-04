@@ -690,6 +690,7 @@ async def purge_session_patterns(session_id: str, data: PurgePatternsRequest):
         result = await processor.pattern_processor.purge_retired_patterns(
             pattern_names=data.pattern_ids,
             max_patterns=data.max_patterns,
+            vector_indexer=processor.vector_processor.vector_indexer,
         )
 
         # A stored prediction snapshot may name a pattern that no longer exists.

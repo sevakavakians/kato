@@ -97,18 +97,18 @@ SequenceMatcher scores each candidate.
 
 KATO supports two pattern matching modes via the `KATO_USE_TOKEN_MATCHING` environment variable:
 
-**Character-Level Mode** (`KATO_USE_TOKEN_MATCHING=false`, default):
+**Character-Level Mode** (`KATO_USE_TOKEN_MATCHING=false`):
 - Joins lists to strings: `'m1 m2 m3'` vs `'m1 m2 m3 m4 m5 m6 m7'`
 - Uses Levenshtein distance on joined strings
 - **Performance**: 75x faster than difflib baseline
 - **Accuracy**: ~0.03 score difference from difflib
 - **Use case**: Production environments, high throughput
 
-**Token-Level Mode** (`KATO_USE_TOKEN_MATCHING=true`):
+**Token-Level Mode** (`KATO_USE_TOKEN_MATCHING=true`, default):
 - Compares lists directly: `['m1', 'm2', 'm3']` vs `['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']`
-- Uses LCSseq (Longest Common Subsequence) on token sequences
+- Prefilters candidates with RapidFuzz LCSseq (longest common subsequence), then scores the survivors with difflib's matching blocks; the LCS score is never below difflib's, so the prefilter drops nothing difflib would keep
 - **Performance**: 9x faster than difflib baseline
-- **Accuracy**: EXACT difflib.SequenceMatcher compatibility
+- **Accuracy**: EXACT difflib.SequenceMatcher compatibility: `similarity`, `matches` and every other field come from the same difflib alignment
 - **Use case**: Testing, exact similarity requirements, regulatory compliance
 
 **Example Comparison**:
@@ -117,20 +117,20 @@ State:   ['m1', 'm2', 'm3']
 Pattern: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']
 
 difflib (baseline):     0.6000 (3 tokens / 10 total)
-Token mode (LCSseq):    0.6000 (EXACT match)
+Token mode:             0.6000 (EXACT match)
 Character mode (fuzz):  0.5714 (~0.03 difference)
 ```
 
 **Configuration**:
 ```bash
-# Character-level (default, fastest)
+# Character-level (fastest)
 export KATO_USE_TOKEN_MATCHING=false
 
-# Token-level (exact difflib compatibility)
+# Token-level (default, exact difflib compatibility)
 export KATO_USE_TOKEN_MATCHING=true
 ```
 
-**Recommendation**: Use character-level for production (default) unless you specifically need exact difflib compatibility.
+**Recommendation**: Keep token-level (the default) for tokenized symbols. Use character-level only for document chunks, where fuzzy string similarity is wanted.
 
 #### 2.2 Fuzzy Token Matching
 
@@ -263,7 +263,7 @@ The standard similarity formula `sim = 2|M| / (|A| + |B|)` generalizes to:
 sim_w = 2 * sum(w(t) for t in M) / (sum(w(t) for t in A) + sum(w(t) for t in B))
 ```
 
-Where `M` is the set of LCS-matched tokens, `A` is the state, and `B` is the pattern.
+Where `M` is the set of matched tokens (difflib's matching blocks), `A` is the state, and `B` is the pattern.
 
 **Properties**:
 - Range `[0, 1]`

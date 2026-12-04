@@ -196,7 +196,7 @@ POST /sessions/{session_id}/config
 5. **Config-as-Parameter**: Configuration passed as parameters (not mutated)
 
 ### Pattern Matching Modes
-- **Token-level** (default): EXACT difflib compatibility, 9x faster, use for tokenized text
+- **Token-level** (default): EXACT difflib compatibility, use for tokenized text. `similarity` and every other field come from difflib's matching blocks; RapidFuzz's LCS score is only a prefilter (LCS >= difflib's total, so it drops nothing difflib keeps). Never report the LCS score as `similarity`.
 - **Character-level**: Fuzzy string matching, 75x faster, use for document chunks only
 
 **Details**: See [docs/research/pattern-matching.md](docs/research/pattern-matching.md)

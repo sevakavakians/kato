@@ -204,7 +204,12 @@ class TestAuditHasTeeth:
 
 @pytest.mark.parametrize("threshold", [0.1, 0.5, 0.9])
 def test_bound_never_drops_a_pattern_the_scorer_would_keep(threshold):
-    """End-to-end at the executor level, against the real scorer."""
+    """End-to-end at the executor level, against the LCS prefilter score.
+
+    The LCS score is never below the reported similarity (difflib's matched
+    symbols are a common subsequence), so a pattern the bound keeps whenever
+    this score clears the threshold is kept whenever the similarity does.
+    """
     from kato.searches.pattern_search import _lcs_ratio_scorer
 
     state = ['alpha', 'beta']

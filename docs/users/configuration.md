@@ -99,11 +99,17 @@ With token matching (the default), KATO compares the threshold with the
 similarity between the STM and each pattern:
 
 ```
-similarity = 2 * LCS / (len(pattern) + len(STM))
+similarity = 2 * M / (len(pattern) + len(STM))
 ```
 
-Lengths are counted in symbols. `LCS` is the length of the longest common
-subsequence: the most symbols the pattern and the STM share in the same order.
+Lengths are counted in symbols. `M` is the number of matched symbols, the
+length of the prediction's `matches`. KATO matches with difflib's method: the
+longest run of symbols the two share, then the same again on each side of it.
+`M` is never more than the longest common subsequence (the most symbols the
+pattern and the STM share in the same order) and is usually equal to it. It
+can be smaller when the shared symbols are spread through the pattern: against
+`it was the age … it was the epoch`, the STM `the best times was` matches only
+`was`, though `the … was` is also in order.
 
 The pattern's whole length is in the denominator, so the threshold decides how
 much of a pattern has to be observed before KATO predicts from it. In the best
@@ -138,7 +144,7 @@ How to read the table:
   `recall_threshold` no higher than `2f / (1 + f)`: 0.18 for 10%, 0.40 for 25%,
   0.66 for 50%, 0.85 for 75%.
 - **These are best cases.** An STM symbol that the pattern does not match adds
-  to the denominator and not to the LCS, so more of the pattern has to be
+  to the denominator and not to `M`, so more of the pattern has to be
   observed. With 25 matching symbols and one unmatched symbol, a 100-symbol
   pattern no longer clears 0.4.
 - **Symbols are counted, not events.** An event of three symbols counts as three.

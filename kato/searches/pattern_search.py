@@ -47,10 +47,14 @@ logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
 
 def _lcs_ratio_scorer(s1: list, s2: list, **kwargs) -> float:
     """
-    Token-level similarity scorer using LCSseq with difflib formula.
+    Token-level prefilter score: 2 * LCS / (P + L), scaled to 0-100.
 
-    This provides EXACT difflib compatibility by using the same algorithm
-    (Longest Common Subsequence) at the token level.
+    Not the reported similarity. difflib's matching blocks, which
+    extract_prediction_info uses for the similarity and every other field,
+    form a common subsequence, so their total is never above the LCS: this
+    score is an upper bound on difflib's ratio and can be higher (difflib
+    takes the longest block first and can miss the LCS). Used to discard
+    candidates that cannot reach the threshold, before the difflib pass.
 
     Args:
         s1: First sequence (list of tokens) - state from query
@@ -116,7 +120,8 @@ def _match_batch(state, items, recall_threshold, use_token_matching, use_fast_ma
         state: Current state sequence (flattened STM).
         items: (pattern_id, flattened pattern sequence) pairs.
         recall_threshold: Keep a pattern when similarity >= this.
-        use_token_matching: Token-level (LCS) or character-level scoring.
+        use_token_matching: Token-level scoring (LCS prefilter, then difflib's
+            ratio over the matching blocks) or character-level (fuzz.ratio).
         use_fast_matching: RapidFuzz when installed; difflib otherwise.
         fuzzy_token_threshold: Fuzzy token matching threshold (0.0 = off).
         weights: Affinity weights for weighted_similarity, or None.
@@ -147,18 +152,29 @@ def _match_batch(state, items, recall_threshold, use_token_matching, use_fast_ma
             query = ' '.join(state)
 
         # RapidFuzz's score_cutoff is a strict >, KATO's threshold is >=; the
-        # epsilon returns matches that sit exactly on the threshold.
+        # epsilon returns matches that sit exactly on the threshold, and
+        # absorbs the rounding of the 0-100 score.
         score_cutoff = recall_threshold * 100 - 1e-6
         matches = process.extract(query, choices, scorer=scorer,
                                   score_cutoff=score_cutoff, limit=None)
         for _choice, score, pattern_id in matches:
-            similarity = score / 100.0
-            if similarity < recall_threshold:
-                continue
-            # Pass the score along so the O(n*m) similarity is not recomputed.
-            info = extractor.extract_prediction_info(
-                sequences[pattern_id], state, recall_threshold, fuzzy_token_threshold,
-                precomputed_similarity=similarity, weights=weights)
+            if use_token_matching:
+                # The LCS score is only a prefilter (it is never below
+                # difflib's ratio). Not re-checked here: score / 100 can sit a
+                # bit below a threshold such as 2/3 that difflib's ratio
+                # meets. extract_prediction_info computes the similarity from
+                # its matching blocks and applies the threshold to that.
+                info = extractor.extract_prediction_info(
+                    sequences[pattern_id], state, recall_threshold, fuzzy_token_threshold,
+                    weights=weights)
+            else:
+                similarity = score / 100.0
+                if similarity < recall_threshold:
+                    continue
+                # Pass the score along so fuzz.ratio is not recomputed.
+                info = extractor.extract_prediction_info(
+                    sequences[pattern_id], state, recall_threshold, fuzzy_token_threshold,
+                    precomputed_similarity=similarity, weights=weights)
             if info:
                 results.append(row(pattern_id, info))
     else:
@@ -202,9 +218,11 @@ class InformationExtractor:
 
         Args:
             use_fast_matcher: Use fast matching algorithms for better performance.
-            use_token_matching: Use token-level matching for exact difflib compatibility.
-                              False (default): Character-level matching (faster, ~0.03 score difference)
-                              True: Token-level matching (slower, exact difflib match)
+            use_token_matching: True: similarity is difflib's ratio over the
+                              same matching blocks as every other field (the
+                              LCS is only a prefilter). False: similarity is
+                              fuzz.ratio on the joined strings, a character
+                              metric, while the fields stay token-level.
         """
         self.use_fast_matcher = use_fast_matcher
         self.use_token_matching = use_token_matching
@@ -256,8 +274,10 @@ class InformationExtractor:
             state: Current state sequence to match against.
             cutoff: Similarity threshold (0.0 to 1.0).
             fuzzy_token_threshold: Fuzzy token matching threshold (0.0-1.0, 0.0=disabled).
-            precomputed_similarity: If provided, skip similarity computation and use this value.
-                Useful when RapidFuzz has already computed the score in a batch operation.
+            precomputed_similarity: Character mode only: the fuzz.ratio score
+                RapidFuzz already computed in a batch, used instead of
+                recomputing it. Ignored in token mode, where the similarity
+                always comes from the matching blocks.
             weights: Optional dict mapping symbol -> weight for affinity-weighted similarity.
                 When provided, weighted_similarity is computed using these weights.
                 When None, weighted_similarity is returned as None.
@@ -283,29 +303,40 @@ class InformationExtractor:
         if fuzzy_token_threshold is None:
             fuzzy_token_threshold = 0.0
 
-        if precomputed_similarity is not None:
+        if self.use_token_matching:
+            # Token level: similarity is difflib's ratio over the same matching
+            # blocks that every other field is built from (set below, once the
+            # blocks exist), so it always agrees with `matches`.
+            #
+            # The LCS is only a prefilter. difflib's blocks are a common
+            # subsequence, so their total M is never above the LCS, and
+            # 2*LCS/T < cutoff implies 2*M/T < cutoff (same float operations,
+            # larger numerator). It rejects without the pure-Python difflib
+            # pass and never rejects a pattern difflib would keep.
+            # precomputed_similarity is not used here: a caller's score is LCS-
+            # based and would disagree with the blocks.
+            similarity = None
+            if self.use_fast_matcher and RAPIDFUZZ_AVAILABLE:
+                total = len(pattern) + len(state)
+                if total and 2.0 * LCSseq.similarity(pattern, state) / total < cutoff:
+                    return None
+        elif precomputed_similarity is not None:
             similarity = precomputed_similarity
         elif self.use_fast_matcher and RAPIDFUZZ_AVAILABLE:
-            if self.use_token_matching:
-                # Token-level matching: EXACT difflib compatibility
-                # Uses LCSseq on lists directly
-                lcs_matches = LCSseq.similarity(pattern, state)
-                total = len(pattern) + len(state)
-                similarity = (2.0 * lcs_matches / total) if total > 0 else 0.0
-            else:
-                # Character-level matching: Faster but ~0.03 score difference
-                # Convert lists to strings for RapidFuzz
-                pattern_str = ' '.join(pattern)
-                state_str = ' '.join(state)
-                similarity = fuzz.ratio(pattern_str, state_str) / 100.0
+            # Character level: fuzz.ratio on the joined strings, a character
+            # metric. The fields below still come from token-level blocks.
+            pattern_str = ' '.join(pattern)
+            state_str = ' '.join(state)
+            similarity = fuzz.ratio(pattern_str, state_str) / 100.0
         else:
-            # Fall back to original SequenceMatcher
+            # Without RapidFuzz (or with fast matching off) character mode
+            # falls back to difflib's ratio over tokens.
             matcher = difflib.SequenceMatcher()
             matcher.set_seq1(pattern)
             matcher.set_seq2(state)
             similarity = matcher.ratio()
 
-        if similarity < cutoff:
+        if similarity is not None and similarity < cutoff:
             return None
 
         # Extract detailed match information with optional fuzzy matching
@@ -390,6 +421,14 @@ class InformationExtractor:
             alignment = (pattern_positions, state_positions)
 
             num_actual_blocks = len(matching_blocks) - 1
+
+        if similarity is None:
+            # Token level: the ratio of the blocks just computed (cached by
+            # the matcher, so this is a sum, not a second alignment). Taken
+            # before `matcher` is pointed at `present` below.
+            similarity = matcher.ratio()
+            if similarity < cutoff:
+                return None
 
         # Extract temporal regions
         # matching_blocks includes a terminator at the end, so actual matches = len(matching_blocks) - 1

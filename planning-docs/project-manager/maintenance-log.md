@@ -3890,3 +3890,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-04 - Status Change: Vector fix pushed, PR #44 open (items 43-44, DECISION-060, -061)
 **Classification**: Status Change. Silent.
 **Done**: Commits `2aa0624` and `94dd907` pushed on `fix/vectors-clear-purge-staging`; PR #44 (https://github.com/sevakavakians/kato/pull/44) open against main, not merged, not released, not deployed. Updated status lines of DECISION-060/061 and items 43/44 (45 stays OPEN) and SESSION_STATE current task/next action (review and merge PR #44, then release).
+
+## 2026-12-04 - Milestone Completion: v8.0.2 RELEASED (PATCH), not deployed
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md items 43 and 44 marked MERGED (PR #44, 1682232) and RELEASED in 8.0.2, not deployed (item 45 stays OPEN); DECISIONS.md DECISION-060 and DECISION-061 status lines. Recorded: CHANGELOG promoted in fd2a9e7, version bump 5571bf3, tag v8.0.2, image ghcr.io/sevakavakians/kato:8.0.2 (also :latest) pushed and verified, GitHub release https://github.com/sevakavakians/kato/releases/tag/v8.0.2.
+**Human Alert**: Medium: :8000 still runs 8.0.0; deploy of 8.0.2 awaits owner decision.

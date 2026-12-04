@@ -21,4 +21,4 @@ if 'LOG_LEVEL' in environ:
         datefmt='%a %b %d %Y %H:%M:%S')
 
 # Version info
-__version__ = '7.2.2'
+__version__ = '8.0.0'

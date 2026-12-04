@@ -3870,3 +3870,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Task Completion + Task Status Change. Silent.
 **Done**: SPRINT_BACKLOG.md item 39 and SESSION_STATE.md current task changed from FIXED, PR OPEN to DONE, MERGED (PR #42, merge commit 165e354; fix ea11833, docs f39d5a7; CI passed; branch deleted). Unreleased: :8000 runs 8.0.0, PATCH 8.0.1 needed to deploy.
 **Human Alert**: None.
+
+## 2026-12-04 - Milestone Completion: v8.0.1 RELEASED (PATCH), not deployed
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 39 marked RELEASED in 8.0.1, not deployed, and Last Updated. Recorded: item 39 (PR #42, 165e354) released as v8.0.1 via `AUTO_MODE=true ./container-manager.sh patch`; commits b1af8da (CHANGELOG promoted) and 76dee26 (version bump); tag v8.0.1; GitHub release with assets kato-deployment-v8.0.1.tar.gz and kato-0.1.1.tgz; images 8.0.1/8.0/8/latest (digest sha256:92f5a4a52e63...); Helm Chart v8.0.1 workflow succeeded. Items 37, 38, 40, 41 left open.
+**Human Alert**: Medium: :8000 still runs 8.0.0; deploy awaits owner (bump pin in deployment/docker-compose.override.yml, then `./kato-manager.sh update`).

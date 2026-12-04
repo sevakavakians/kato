@@ -3875,3 +3875,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 39 marked RELEASED in 8.0.1, not deployed, and Last Updated. Recorded: item 39 (PR #42, 165e354) released as v8.0.1 via `AUTO_MODE=true ./container-manager.sh patch`; commits b1af8da (CHANGELOG promoted) and 76dee26 (version bump); tag v8.0.1; GitHub release with assets kato-deployment-v8.0.1.tar.gz and kato-0.1.1.tgz; images 8.0.1/8.0/8/latest (digest sha256:92f5a4a52e63...); Helm Chart v8.0.1 workflow succeeded. Items 37, 38, 40, 41 left open.
 **Human Alert**: Medium: :8000 still runs 8.0.0; deploy awaits owner (bump pin in deployment/docker-compose.override.yml, then `./kato-manager.sh update`).
+
+## 2026-12-04 - Verification + Doc Fix: DECISION-058 intact on main, PR #43 merged
+**Classification**: Knowledge Refinement + Task Completion. Silent.
+**Done**: DECISIONS.md (DECISION-058 post-release verification and follow-up doc fix), SPRINT_BACKLOG.md (completed note before item 42 section; 40/41 untouched), SESSION_STATE.md (addendum, Last Updated, stale-checkout numbering warning). Recorded: DECISION-058 reached main as 106f930/eafcbf5 (v8.0.0); tests on :8000 278 passed, 1 skipped, 1 failed (documented one-writer limit); docs fix 5800c9a, PR #43 merged as 453154c.
+**Human Alert**: Low: the other session's uncommitted planning edits (items 36/37, DECISION-055/056) must be reconciled with main's numbering when it commits.

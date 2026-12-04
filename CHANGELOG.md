@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Evicting a processor no longer deletes a node's data.** When a worker's
+  processor cache (100 entries) evicted a node whose name starts with `test_`,
+  the server deleted its Qdrant collection, its ClickHouse partitions and all
+  its Redis keys. The cache is per worker but the data is shared, so a node
+  still in use through another worker could be wiped mid-request: under
+  parallel test runs this happened thousands of times in minutes, and a real
+  node named `test_*` lost its data the same way. Eviction now only frees
+  memory. Test data is removed by the test suite's own cleanup.
+- **`POST /sessions/{id}/learn` and `GET /sessions/{id}/predictions` answer
+  404, not 500, for a session deleted or expired mid-request.** Every other
+  session endpoint already did.
+
+### Tests
+- The suite's start-up cleanup also deletes stale test Qdrant collections, and
+  the Redis keys and vectors of test nodes that hold no learned patterns, once
+  those have been idle for the quiet window (`KATO_TEST_PURGE_QUIET_MINUTES`,
+  default 15) across runs. A node is dropped only when all of its ClickHouse
+  partitions are quiet; previously each table was judged on its own.
+- The purge API tests re-run a purge that reports its deletes are still being
+  applied, as the API instructs, and no longer depend on a synchronous
+  ClickHouse mutation in their setup.
+
 ## [7.2.1] - 2026-12-01
 
 ### Fixed

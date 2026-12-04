@@ -4,6 +4,20 @@
 
 ---
 
+## 2026-12-03 - DECISION-059: LRU Eviction Releases the In-Memory Processor Only; It No Longer Wipes `test_` Node Data
+
+**Status**: ACCEPTED (user-approved 2026-12-03); IMPLEMENTED 2026-12-03 on branch `fix/eviction-keeps-test-data` (based on origin/main `d07003c`); uncommitted, unreleased (SPRINT_BACKLOG 42).
+
+**Context**: `ProcessorManager._evict_oldest` deleted the Qdrant collection and called `superkb.drop_database()` (ClickHouse partitions, all Redis keys) for `test_`-prefixed nodes whenever a worker LRU-evicted a processor (`max_processors=100`). The LRU is per uvicorn worker (4) while the data is shared, so live nodes were wiped mid-test. Observed on :8000: 3,392 evictions and 3,381 wipes in 15 minutes. Symptoms: purge re-runs answered "not retired" (empty keyspace) and ClickHouse 341/236 "Cancelled mutating parts". Real nodes named `test_*` were affected too.
+
+**Decision**: eviction only releases the in-memory processor, for every node. Test data is cleaned only by the suite's session-start cleanup.
+
+**Alternatives rejected**: wipe only when the node has no active session (racy); a tests-only change (does not fix the server bug).
+
+**Impact**: server behaviour change (data is no longer deleted on eviction); test-data lifetime now rests on `tests/tests/fixtures/store_test_cleanup.py`. `KnowledgeBase.drop_database` removed (eviction was its only caller). Needs a patch release to reach :8000.
+
+---
+
 ## 2026-12-03 - DECISION-058: Token-Mode `similarity` Comes From difflib's Blocks; the RapidFuzz LCS Is Only a Prefilter
 
 **Status**: DECIDED by the owner 2026-12-03; implemented as commit `5f35dd4` on branch `fix/token-similarity-from-alignment`, PR #39 (https://github.com/sevakavakians/kato/pull/39), stacked on PR #37, NOT MERGED. Merge order: #37, then #38 and #39 (retarget to main after #37 merges; #38 and #39 both touch `kato/searches/pattern_search.py` and `CHANGELOG.md`, so the second to merge needs a rebase). PR #38 was rebased onto #37's head `b871873` (new head `d3fd749`). Numbering note: the originating session called this DECISION-055; on main 055 is `KATO_USE_INDEXING` (superseded by 056), so it is recorded here as 058.

@@ -21,6 +21,7 @@ ordering one between the two stores, which only shows up end to end.
 
 import os
 import sys
+import time
 import uuid
 
 import pytest
@@ -76,8 +77,44 @@ def _retire(session_id, pattern_ids):
 
 
 def _purge(session_id, payload=None):
+    """One purge request, exactly as a caller sends it."""
     return requests.post(f"{_base_url()}/sessions/{session_id}/patterns/purge",
                          json=payload if payload is not None else {}, timeout=60)
+
+
+# The reason the endpoint gives for a pattern whose ClickHouse delete was
+# submitted but had not applied when the purge stopped waiting. It is not a
+# failure: the mutation stays queued, and the documented response is to re-run
+# the purge, which resumes the pattern from where it got to.
+STILL_APPLYING = "deletion is still being applied"
+PURGE_ATTEMPTS = 6
+
+
+def _purge_until_applied(session_id, payload=None):
+    """Purge, re-issuing the same request while deletes are still applying.
+
+    ClickHouse applies mutations to a table one at a time, and every purge adds
+    some, so when several purges run at once (pytest -n) one can outlast the
+    server's wait and come back 'partial' with STILL_APPLYING. That is the API
+    working as designed, not the behaviour under test, so this follows its
+    contract and re-runs. Only that reason is retried: any other failure ('not
+    retired', a missing row) is returned on the first answer, unchanged.
+
+    Returns the last response body, with 'purged' extended by everything purged
+    on earlier attempts, so callers assert on the purge as a whole.
+    """
+    purged = []
+    for _attempt in range(PURGE_ATTEMPTS):
+        resp = _purge(session_id, payload)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        purged.extend(body.get("purged", []))
+        still_applying = [name for name, reason in body.get("failed", {}).items()
+                          if str(reason).startswith(STILL_APPLYING)]
+        if not still_applying:
+            return {**body, "purged": purged}
+    raise AssertionError(
+        f"deletes still applying after {PURGE_ATTEMPTS} purge attempts: {body}")
 
 
 def _gene(session_id, gene):
@@ -117,9 +154,7 @@ def test_purge_removes_pattern_from_corpus_not_just_predictions():
     before = _gene(session_id, "total_unique_patterns") or _gene(session_id, "num_patterns")
 
     assert _retire(session_id, [name]).status_code == 200
-    resp = _purge(session_id, {"pattern_ids": [name]})
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
+    body = _purge_until_applied(session_id, {"pattern_ids": [name]})
     assert body["status"] == "completed", body
     assert body["purged"] == [name]
     assert body["failed"] == {}
@@ -142,7 +177,7 @@ def test_purge_leaves_patterns_sharing_symbols_predicting():
     assert doomed != survivor
 
     assert _retire(session_id, [doomed]).status_code == 200
-    body = _purge(session_id, {"pattern_ids": [doomed]}).json()
+    body = _purge_until_applied(session_id, {"pattern_ids": [doomed]})
     assert body["purged"] == [doomed], body
 
     names = {p["name"].removeprefix("PTRN|") for p in _predictions_for(session_id, "pg_shared")}
@@ -156,7 +191,7 @@ def test_purge_is_idempotent_and_resumable():
     name = _learn(session_id, "pg_c_head", "pg_c_tail")
     _retire(session_id, [name])
 
-    first = _purge(session_id, {"pattern_ids": [name]}).json()
+    first = _purge_until_applied(session_id, {"pattern_ids": [name]})
     assert first["purged"] == [name], first
 
     second = _purge(session_id, {"pattern_ids": [name]}).json()
@@ -174,7 +209,7 @@ def test_purge_without_ids_drains_the_retirement_backlog():
     keeper = _learn(session_id, "pg_keeper_head", "pg_keeper_tail")
 
     assert _retire(session_id, names).status_code == 200
-    body = _purge(session_id).json()
+    body = _purge_until_applied(session_id)
     assert body["status"] == "completed", body
     assert sorted(body["purged"]) == sorted(names)
     assert body["remaining"] == 0
@@ -195,7 +230,7 @@ def test_purged_pattern_is_not_silently_relearned():
     session_id, _ = _create_session()
     name = _learn(session_id, "pg_e_head", "pg_e_tail")
     _retire(session_id, [name])
-    assert _purge(session_id, {"pattern_ids": [name]}).json()["purged"] == [name]
+    assert _purge_until_applied(session_id, {"pattern_ids": [name]})["purged"] == [name]
 
     for token in ("pg_e_head", "pg_e_tail"):
         requests.post(f"{base}/sessions/{session_id}/observe",
@@ -220,7 +255,7 @@ def test_purge_accepts_both_id_forms():
         session_id, _ = _create_session()
         name = _learn(session_id, f"pg_form_{len(prefix)}_head", "pg_form_tail")
         _retire(session_id, [prefix + name])
-        body = _purge(session_id, {"pattern_ids": [prefix + name]}).json()
+        body = _purge_until_applied(session_id, {"pattern_ids": [prefix + name]})
         # Reported bare either way, so a caller can compare without normalising.
         assert body["purged"] == [name], (prefix, body)
 
@@ -234,7 +269,7 @@ def test_purge_is_scoped_to_its_own_node():
     assert name_a == name_b, "same sequence must hash the same on both nodes"
 
     _retire(session_a, [name_a])
-    assert _purge(session_a, {"pattern_ids": [name_a]}).json()["purged"] == [name_a]
+    assert _purge_until_applied(session_a, {"pattern_ids": [name_a]})["purged"] == [name_a]
 
     assert _predictions_for(session_a, "pg_iso_head") == []
     assert len(_predictions_for(session_b, "pg_iso_head")) > 0, "neighbour node lost its pattern"
@@ -249,7 +284,7 @@ def test_purge_with_emotives_keeps_other_predictions_sane():
                       emotives={"joy": 0.2})
 
     _retire(session_id, [doomed])
-    assert _purge(session_id, {"pattern_ids": [doomed]}).json()["purged"] == [doomed]
+    assert _purge_until_applied(session_id, {"pattern_ids": [doomed]})["purged"] == [doomed]
 
     predictions = _predictions_for(session_id, "pg_emo_shared")
     names = {p["name"].removeprefix("PTRN|") for p in predictions}
@@ -292,11 +327,13 @@ def test_purge_honours_max_patterns():
     names = [_learn(session_id, f"pg_f{i}_head", f"pg_f{i}_tail") for i in range(3)]
     _retire(session_id, names)
 
-    body = _purge(session_id, {"max_patterns": 1}).json()
+    # A re-run takes retired patterns in sorted order and skips only purged
+    # ones, so a retry after STILL_APPLYING resumes the same pattern.
+    body = _purge_until_applied(session_id, {"max_patterns": 1})
     assert len(body["purged"]) == 1, body
     assert body["remaining"] == 2, body
 
-    rest = _purge(session_id, {"max_patterns": 10}).json()
+    rest = _purge_until_applied(session_id, {"max_patterns": 10})
     assert len(rest["purged"]) == 2, rest
     assert rest["remaining"] == 0
 
@@ -320,7 +357,7 @@ def test_purge_of_unknown_but_wellformed_id_reports_per_id():
     real = _learn(session_id, "pg_g_head", "pg_g_tail")
     _retire(session_id, [real])
 
-    body = _purge(session_id, {"pattern_ids": [VALID_HASH, real]}).json()
+    body = _purge_until_applied(session_id, {"pattern_ids": [VALID_HASH, real]})
     assert body["purged"] == [real], body
     assert body["failed"] == {VALID_HASH: "not retired"}, body
     assert body["status"] == "partial"
@@ -342,12 +379,25 @@ def test_purge_refuses_a_pattern_whose_row_is_missing():
     _retire(session_id, [name])
 
     # Remove the row behind the service's back, leaving Redis intact.
+    #
+    # Submitted without mutations_sync, then polled. A synchronous wait fails
+    # with code 341 ("Cancelled mutating parts") when any partition of the
+    # table -- not this node's -- is dropped while the mutation runs, which
+    # suite cleanup on a shared stack does. The server's own purge submits and
+    # polls for the same reason.
     client = clickhouse_connect.get_client(
         host=os.environ.get("KATO_TEST_CLICKHOUSE_HOST", "localhost"),
         port=8123, database="kato")
+    kb_id = f"{node_id}_kato"
     client.command(
-        f"ALTER TABLE kato.patterns_data DELETE WHERE kb_id = '{node_id}_kato' "
-        f"AND name = '{name}'", settings={'mutations_sync': 2})
+        "ALTER TABLE kato.patterns_data DELETE WHERE kb_id = {kb:String} AND name = {name:String}",
+        parameters={"kb": kb_id, "name": name})
+    deadline = time.monotonic() + 60
+    while client.query(
+            "SELECT count() FROM kato.patterns_data WHERE kb_id = {kb:String} AND name = {name:String}",
+            parameters={"kb": kb_id, "name": name}).result_rows[0][0]:
+        assert time.monotonic() < deadline, "the setup delete did not apply within 60s"
+        time.sleep(0.5)
 
     resp = _purge(session_id, {"pattern_ids": [name]})
     assert resp.status_code == 200, resp.text

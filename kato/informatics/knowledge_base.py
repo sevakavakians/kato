@@ -631,33 +631,3 @@ class SuperKnowledgeBase:
         # self.connection.close()  # REMOVED: This breaks other processors using same connection
         logger.debug(f"KnowledgeBase.close() called for {self.id} - connection managed centrally, no action taken")
         return
-
-    def drop_database(self):
-        """
-        Drop all data for this kb_id from ClickHouse + Redis.
-
-        WARNING: This permanently deletes all data. Only use for:
-        - Test processors (kb_id starts with 'test_')
-        - Explicit cleanup operations
-
-        This method is used during processor eviction to prevent resource leaks
-        in test environments.
-        """
-        try:
-            # Safety check: only drop test kb_ids
-            if not self.id.startswith('test_'):
-                logger.warning(f"Refusing to drop non-test kb_id: {self.id}")
-                return False
-
-            # Drop from ClickHouse
-            self.clickhouse_writer.delete_all_patterns()
-            logger.info(f"Dropped ClickHouse partition: {self.id}")
-
-            # Drop from Redis
-            self.redis_writer.delete_all_metadata()
-            logger.info(f"Deleted Redis keys for kb_id: {self.id}")
-
-            return True
-        except Exception as e:
-            logger.error(f"Error dropping database {self.id}: {e}")
-            return False

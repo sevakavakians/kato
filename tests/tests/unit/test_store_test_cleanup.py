@@ -144,3 +144,172 @@ def test_quiet_period_override(raw, expected, monkeypatch):
     else:
         monkeypatch.setenv("KATO_TEST_PURGE_QUIET_MINUTES", raw)
     assert _quiet_minutes() == expected
+
+
+# ------------------------------------------------------------------ idle tracking
+
+import json  # noqa: E402
+
+from fixtures import store_test_cleanup as cleanup  # noqa: E402
+
+QUIET = 15 * 60
+
+
+def _entry(fingerprint, since):
+    return json.dumps({"fp": fingerprint, "since": since})
+
+
+def test_an_unseen_node_is_recorded_not_deleted():
+    doomed, to_write, to_drop = cleanup.plan_idle_cleanup(
+        {"test_a_kato": "3:0"}, {}, now=1000.0, quiet_seconds=QUIET)
+    assert doomed == []
+    assert json.loads(to_write["test_a_kato"]) == {"fp": "3:0", "since": 1000.0}
+    assert to_drop == []
+
+
+def test_a_node_unchanged_for_the_quiet_window_is_deleted():
+    doomed, to_write, to_drop = cleanup.plan_idle_cleanup(
+        {"test_a_kato": "3:0"}, {"test_a_kato": _entry("3:0", 1000.0)},
+        now=1000.0 + QUIET, quiet_seconds=QUIET)
+    assert doomed == ["test_a_kato"]
+    assert to_write == {}
+    assert to_drop == ["test_a_kato"]
+
+
+def test_a_node_unchanged_but_inside_the_window_is_kept():
+    doomed, to_write, _ = cleanup.plan_idle_cleanup(
+        {"test_a_kato": "3:0"}, {"test_a_kato": _entry("3:0", 1000.0)},
+        now=1000.0 + QUIET - 1, quiet_seconds=QUIET)
+    assert doomed == []
+    assert to_write == {}
+
+
+def test_a_changed_node_restarts_the_clock():
+    """A node in use changes what it holds; it must never be deleted for age."""
+    doomed, to_write, _ = cleanup.plan_idle_cleanup(
+        {"test_a_kato": "4:2"}, {"test_a_kato": _entry("3:0", 0.0)},
+        now=10 * QUIET, quiet_seconds=QUIET)
+    assert doomed == []
+    assert json.loads(to_write["test_a_kato"]) == {"fp": "4:2", "since": 10 * QUIET}
+
+
+def test_unreadable_tracker_entries_start_over_rather_than_delete():
+    doomed, to_write, _ = cleanup.plan_idle_cleanup(
+        {"test_a_kato": "3:0", "test_b_kato": "1:0"},
+        {"test_a_kato": "not json", "test_b_kato": json.dumps({"fp": "1:0"})},
+        now=10 * QUIET, quiet_seconds=QUIET)
+    assert doomed == []
+    assert set(to_write) == {"test_a_kato", "test_b_kato"}
+
+
+def test_entries_for_nodes_no_longer_held_are_dropped():
+    _, _, to_drop = cleanup.plan_idle_cleanup(
+        {}, {"test_gone_kato": _entry("1:0", 0.0)}, now=1.0, quiet_seconds=QUIET)
+    assert to_drop == ["test_gone_kato"]
+
+
+# ------------------------------------------------------------------ whole-node rule
+
+
+class _FakeRedis:
+    def __init__(self, keys, tracked=None):
+        self.keys = set(keys)
+        self.hashes = {cleanup.IDLE_TRACKER_KEY: dict(tracked or {})}
+
+    def scan_iter(self, match="*", count=1000):
+        return iter(sorted(self.keys))
+
+    def delete(self, *keys):
+        present = [k for k in keys if k in self.keys]
+        self.keys -= set(present)
+        return len(present)
+
+    def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    def hset(self, key, mapping):
+        self.hashes.setdefault(key, {}).update(mapping)
+
+    def hdel(self, key, *fields):
+        for field in fields:
+            self.hashes.get(key, {}).pop(field, None)
+
+
+def _run(monkeypatch, partitions, collections, redis_client):
+    """purge_test_patterns against fake stores; returns (result, statements, deleted collections)."""
+    statements, deleted_collections = [], []
+
+    def fake_query(sql, timeout=30.0):
+        if sql.startswith("SELECT"):
+            return "\n".join(f"{t}\t{kb}\t{int(q)}" for t, kb, q in partitions)
+        statements.append(sql)
+        return ""
+
+    monkeypatch.setattr(cleanup, "_query", fake_query)
+    monkeypatch.setattr(cleanup, "_test_collections", lambda prefixes: dict(collections))
+    monkeypatch.setattr(cleanup, "_delete_collection",
+                        lambda kb: deleted_collections.append(kb) or True)
+    monkeypatch.delenv("KATO_TEST_PURGE_QUIET_MINUTES", raising=False)
+    result = cleanup.purge_test_patterns(redis_client=redis_client, prefixes=PREFIXES)
+    return result, statements, deleted_collections
+
+
+def test_a_node_is_dropped_only_when_every_table_is_quiet(monkeypatch):
+    redis_client = _FakeRedis(["test_old_kato:frequency:x", "test_busy_kato:frequency:y",
+                               "node0_kato:frequency:z"])
+    result, statements, deleted = _run(
+        monkeypatch,
+        partitions=[("patterns_data", "test_old_kato", True),
+                    ("patterns_metadata", "test_old_kato", True),
+                    # Quiet in one table, written in another: in use.
+                    ("patterns_data", "test_busy_kato", True),
+                    ("patterns_metadata", "test_busy_kato", False),
+                    ("patterns_data", "node0_kato", True)],
+        collections={"test_old_kato": 4, "test_busy_kato": 2},
+        redis_client=redis_client,
+    )
+
+    assert result["kb_ids"] == 1
+    assert all("test_busy_kato" not in sql and "node0_kato" not in sql for sql in statements)
+    assert any("DROP PARTITION 'test_old_kato'" in sql for sql in statements)
+    assert deleted == ["test_old_kato"]
+    assert redis_client.keys == {"test_busy_kato:frequency:y", "node0_kato:frequency:z"}
+
+
+def test_a_partitionless_node_is_deleted_only_on_a_later_idle_run(monkeypatch):
+    """Recorded on first sight; deleted once unchanged for the quiet window."""
+    keys = ["test_vec_kato:symbol:a", "test_vec_kato:symbol:b"]
+    redis_client = _FakeRedis(keys)
+
+    first, statements, deleted = _run(monkeypatch, [], {"test_vec_kato": 3}, redis_client)
+    assert first["idle_kb_ids"] == 0 and first["idle_tracked"] == 1
+    assert deleted == [] and statements == []
+    assert redis_client.keys == set(keys)
+
+    # Same holdings, first seen long enough ago.
+    entry = json.loads(redis_client.hashes[cleanup.IDLE_TRACKER_KEY]["test_vec_kato"])
+    entry["since"] -= QUIET
+    redis_client.hashes[cleanup.IDLE_TRACKER_KEY]["test_vec_kato"] = json.dumps(entry)
+
+    second, _, deleted = _run(monkeypatch, [], {"test_vec_kato": 3}, redis_client)
+    assert second["idle_kb_ids"] == 1
+    assert deleted == ["test_vec_kato"]
+    assert redis_client.keys == set()
+    assert "test_vec_kato" not in redis_client.hashes[cleanup.IDLE_TRACKER_KEY]
+
+
+def test_without_qdrant_partitionless_nodes_are_left_alone(monkeypatch):
+    """A fingerprint needs both stores; with one unreadable, judge nothing."""
+    redis_client = _FakeRedis(["test_vec_kato:symbol:a"],
+                              tracked={"test_vec_kato": _entry("1:0", 0.0)})
+
+    def unreadable(prefixes):
+        raise ConnectionError("qdrant down")
+
+    monkeypatch.setattr(cleanup, "_query", lambda sql, timeout=30.0: "")
+    monkeypatch.setattr(cleanup, "_test_collections", unreadable)
+    result = cleanup.purge_test_patterns(redis_client=redis_client, prefixes=PREFIXES)
+
+    assert result["idle_kb_ids"] == 0
+    assert result["failures"] == 1
+    assert redis_client.keys == {"test_vec_kato:symbol:a"}

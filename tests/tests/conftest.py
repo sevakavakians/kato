@@ -65,13 +65,18 @@ def flush_redis_before_tests():
     else:
         # Never raises; a cleanup that cannot run must not fail the suite.
         purged = purge_test_patterns(redis_client=client)
-        if purged["kb_ids"]:
-            print(f"✓ Purged learned patterns from {purged['kb_ids']} stale test kb_id(s): "
+        if purged["kb_ids"] or purged["idle_kb_ids"]:
+            print(f"✓ Purged {purged['kb_ids']} stale test kb_id(s) with patterns and "
+                  f"{purged['idle_kb_ids']} idle one(s) without: "
                   f"{purged['partitions_dropped']} ClickHouse partition(s), "
-                  f"{purged['redis_keys_deleted']} Redis key(s)"
+                  f"{purged['redis_keys_deleted']} Redis key(s), "
+                  f"{purged['collections_deleted']} Qdrant collection(s)"
                   + (f", {purged['failures']} failure(s)" if purged["failures"] else ""))
         else:
-            print("✓ No stale test patterns to purge")
+            print("✓ No stale test data to purge")
+        if purged["idle_tracked"]:
+            print(f"✓ Watching {purged['idle_tracked']} test kb_id(s) without patterns "
+                  "for idleness")
     yield
 
 

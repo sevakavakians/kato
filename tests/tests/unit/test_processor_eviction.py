@@ -1,4 +1,4 @@
-"""Guard for LRU processor eviction.
+"""Guard for LRU processor eviction: it frees memory and never deletes data.
 
 ``ProcessorManager._evict_oldest`` used to call ``delete_collection()`` on the
 evicted processor's Qdrant indexer unconditionally. ``vectors_{processor_id}``
@@ -6,13 +6,20 @@ is persistent per-node storage, not a cache, so pushing a node out of the
 in-memory LRU permanently destroyed its embeddings -- reachable by anyone able
 to create ``max_processors`` (100) processors with distinct node ids.
 
-The pattern-database cleanup directly below it was always gated on a ``test_``
-prefix, and the TTL path (``cleanup_expired_processors``) never deleted Qdrant
-at all; these tests pin the eviction path to that same behaviour.
+That was narrowed to ``test_``-prefixed nodes, which still had their Qdrant
+collection, ClickHouse partitions and Redis keys deleted on eviction. That was
+wrong too: the LRU is per worker process while the data is shared, so a node one
+worker evicted was often still in use through another. Under parallel test runs
+the server wiped live test nodes thousands of times in minutes -- a retired
+pattern's tombstone vanished between two purge requests -- and a real node
+named ``test_*`` lost its data the same way. Eviction now deletes nothing for
+any node; the test suite cleans up its own idle data.
 """
 
 from collections import OrderedDict
 from datetime import datetime, timezone
+
+import pytest
 
 from kato.processors.processor_manager import ProcessorManager
 
@@ -83,13 +90,16 @@ def test_evicting_a_real_node_never_deletes_its_vectors():
     assert 'node0_kato' not in manager.processors, "processor should still be evicted"
 
 
-def test_evicting_a_test_processor_still_cleans_up():
-    manager, processor = _manager_with('test_abc_kato')
+@pytest.mark.parametrize('processor_id', ['test_abc_kato', 'test_purge_1a2b3c4d_kato'])
+def test_evicting_a_test_named_node_never_deletes_its_data(processor_id):
+    """The name is no licence to delete: the node may be live on another worker."""
+    manager, processor = _manager_with(processor_id)
 
     manager._evict_oldest()
 
-    assert processor.vector_indexer.delete_called
-    assert processor.superkb.dropped
+    assert not processor.vector_indexer.delete_called, "eviction deleted a Qdrant collection"
+    assert not processor.superkb.dropped, "eviction dropped the node's stored patterns"
+    assert processor_id not in manager.processors, "processor should still be evicted"
 
 
 def test_evicting_an_empty_manager_is_a_noop():

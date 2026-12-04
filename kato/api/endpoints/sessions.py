@@ -499,6 +499,10 @@ async def learn_in_session(session_id: str):
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
 
     lock = await app_state.session_manager.get_session_lock(session_id)
+    if not lock:
+        # Deleted or expired after the read above. Without this, async with None
+        # raises AttributeError and the client gets a 500 instead of a 404.
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
     async with lock:
         # NO PROCESSOR LOCK NEEDED (stateless processor)
@@ -993,6 +997,10 @@ async def get_session_predictions(session_id: str):
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
 
     lock = await app_state.session_manager.get_session_lock(session_id)
+    if not lock:
+        # Deleted or expired after the read above. Without this, async with None
+        # raises AttributeError and the client gets a 500 instead of a 404.
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
     async with lock:
         # NO PROCESSOR LOCK NEEDED (stateless processor)

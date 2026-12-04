@@ -206,7 +206,7 @@ def test_fast_keeps_everything_exact_keeps_on_the_boundary():
 def test_weighted_similarity_equals_similarity_under_equal_weights():
     pattern = [s for e in HEADLINE_PATTERN for s in e]
     state = [s for e in HEADLINE_STM for s in e]
-    weights = {s: 1.0 for s in set(pattern) | set(state)}
+    weights = dict.fromkeys(set(pattern) | set(state), 1.0)
     row = _rows(pattern, state, 0.0, fast=True, weights=weights)[0]
     assert row[7] == pytest.approx(0.1)
     assert row[10] == pytest.approx(row[7])

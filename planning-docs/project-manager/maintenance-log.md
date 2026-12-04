@@ -3906,3 +3906,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-04 - Task Completion + Architectural Decision: item 45 DONE (vector search cache removed), uncommitted
 **Classification**: Task Completion + Architectural Decision + Knowledge Refinement (assumption: cache could serve stale results -> reality: it never stored anything). Silent.
 **Done**: SPRINT_BACKLOG item 45 marked DONE (branch fix/vector-cache-cross-worker, uncommitted, unreleased); DECISIONS.md DECISION-062 added; SESSION_STATE.md new Current Task (previous kept). Verification recorded: ruff clean, unit 1275 passed, API + vector integration 123 passed / 1 skipped on 4-worker :8012, live clear-all 0 pre-clear neighbours.
+
+## 2026-12-04 - Milestone Completion: v8.0.3 RELEASED (PATCH), not deployed
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated); SPRINT_BACKLOG.md item 45 and DECISIONS.md DECISION-062 status lines marked MERGED (PR #45, abc4bc4) and RELEASED in 8.0.3, not deployed. Recorded: CHANGELOG promoted in 3ffa457, version bump 401965e, tag v8.0.3, image ghcr.io/sevakavakians/kato:8.0.3 (also :latest) pushed and verified, GitHub release https://github.com/sevakavakians/kato/releases/tag/v8.0.3.
+**Human Alert**: Low: :8000 still runs 8.0.2; deploying 8.0.3 is optional (no behaviour change) and the owner's call.

@@ -3895,3 +3895,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md items 43 and 44 marked MERGED (PR #44, 1682232) and RELEASED in 8.0.2, not deployed (item 45 stays OPEN); DECISIONS.md DECISION-060 and DECISION-061 status lines. Recorded: CHANGELOG promoted in fd2a9e7, version bump 5571bf3, tag v8.0.2, image ghcr.io/sevakavakians/kato:8.0.2 (also :latest) pushed and verified, GitHub release https://github.com/sevakavakians/kato/releases/tag/v8.0.2.
 **Human Alert**: Medium: :8000 still runs 8.0.0; deploy of 8.0.2 awaits owner decision.
+
+---
+## 2026-12-04 - Milestone Completion: v8.0.2 DEPLOYED to :8000 (owner-approved)
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated, next action item 45); SPRINT_BACKLOG.md items 43 and 44 and DECISIONS.md DECISION-060/061 status lines changed from NOT DEPLOYED to DEPLOYED (item 45 stays OPEN). Recorded: pin in gitignored deployment/docker-compose.override.yml 8.0.0 -> 8.0.2; `./kato-manager.sh update` recreated only kato (Redis, ClickHouse, Qdrant untouched); container runs ghcr.io/sevakavakians/kato:8.0.2 with override loaded, `/` reports 8.0.2, /health healthy; smoke test on the 4-worker deployment: 20/20 observed vectors indexed in Qdrant after learns, clear-all left 0 points.
+**Note**: SPRINT_BACKLOG item 39 (released 8.0.1) still reads NOT DEPLOYED (8.0.0); left unchanged as out of scope, now stale.

@@ -1,6 +1,6 @@
 [project]
 name = "kato"
-version = "7.2.1"
+version = "7.2.2"
 description = "Knowledge Abstraction for Traceable Outcomes - Deterministic memory and prediction system"
 authors = [{name = "Sevak Avakians", email = "sevakavakians@gmail.com"}]
 readme = "README.md"

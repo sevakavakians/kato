@@ -3840,3 +3840,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Task Completion (partial) + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 36 and Last Updated; DECISIONS.md Last Updated. Recorded: PRs #37/#38/#39 rebased onto main after v7.2.2 (only conflict CHANGELOG.md, entries moved to a new [Unreleased] section), force-pushed with owner approval; heads #37 67b82db, #38 577cb5f, #39 106f930; tests #37 golden 295, #38 unit 1211, #39 unit 1252 passed. PR #37 merged as 8f1bd77 after CI, unreleased. #38 (MAJOR bump) and #39 (fewer predictions possible) mergeable, awaiting owner; the second to merge needs a rebase (pattern_search.py, CHANGELOG.md).
 **Human Alert**: Low: owner merge decisions pending for #38/#39; release notes must flag the MAJOR bump and the prediction-count change.
+
+## 2026-12-04 - Milestone Completion + Status Change: PR #38 merged; item 36 DONE
+**Classification**: Task Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new top entry, previous kept, Last Updated); SPRINT_BACKLOG.md item 36 marked DONE (merged, unreleased) and Last Updated; DECISIONS.md Last Updated. Recorded: PR #38 merged into main as 777ae7c after CI passed, not released, branch kept; removes KATO_USE_INDEXING so next release is MAJOR (CHANGELOG [Unreleased] has upgrade note). PR #39 (106f930, DECISION-058) merges cleanly with main (git auto-merges CHANGELOG.md, pattern_search.py, two docs): no rebase needed, awaiting owner.
+**Human Alert**: Low: release notes must flag the MAJOR bump and that #39 can return fewer predictions.

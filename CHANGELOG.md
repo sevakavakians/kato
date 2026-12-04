@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A matching batch that raises now fails the prediction request.** The
+  thread and process pools that match candidates in batches logged a batch's
+  error and returned the other batches' matches, so the request succeeded with
+  that batch's patterns silently missing from the predictions. The error now
+  propagates, and the request fails with a 500; batches not yet started are
+  cancelled.
+
 ## [8.0.0] - 2026-12-04
 
 ### Upgrade notes

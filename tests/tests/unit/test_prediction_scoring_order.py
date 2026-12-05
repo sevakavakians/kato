@@ -70,7 +70,7 @@ class Node:
         }
 
     # -- the searcher's part ---------------------------------------------
-    async def causalBeliefAsync(self, state, target_class_candidates, stm_events, max_workers, batch_size):
+    def causalBelief(self, state, target_class_candidates, stm_events, max_workers, batch_size):
         extractor = InformationExtractor(use_fast_matcher=True, use_token_matching=True)
         candidates = []
         for name in self.arrival(self.patterns):

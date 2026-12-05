@@ -3916,3 +3916,15 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-04 - Milestone Completion: v8.0.3 DEPLOYED to :8000 (owner-approved)
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated, next action items 37, 38, 40, 41); SPRINT_BACKLOG.md item 45 and DECISIONS.md DECISION-062 status lines changed from NOT DEPLOYED to DEPLOYED (released = deployed = 8.0.3). Recorded: pin in gitignored deployment/docker-compose.override.yml 8.0.2 -> 8.0.3; `./kato-manager.sh update` recreated only kato (Redis, ClickHouse, Qdrant untouched); container runs ghcr.io/sevakavakians/kato:8.0.3 with override loaded, `/` reports 8.0.3, /health healthy; vector smoke test on the 4-worker deployment: 20/20 observed vectors indexed in Qdrant, clear-all left 0 points.
+
+---
+## 2026-12-04 - Task Completion + Architectural Decision + New Task: item 38 fixed (uncommitted), item 46 added
+**Classification**: Task Completion + Architectural Decision + New Task. Silent.
+**Done**: SPRINT_BACKLOG.md item 38 marked DONE (branch fix/causal-belief-off-event-loop, UNCOMMITTED, unreleased) with verification and load-test numbers; item 46 added (OPEN, P2); DECISIONS.md DECISION-063 added; SESSION_STATE.md new Current Task (previous kept as Previous Task). Testing note recorded: set KATO_WORKERS=4 in the test process for a 4-worker server.
+**Human Alert**: none. test_concurrent_session_modifications failure is pre-existing (DECISION-024).
+
+---
+## 2026-12-05 - Task Completion + Architectural Decision: item 46 DONE (uncommitted), DECISION-064
+**Classification**: Task Completion + Architectural Decision. Silent.
+**Done**: SPRINT_BACKLOG.md item 46 marked DONE (branch fix/causal-belief-off-event-loop, UNCOMMITTED, unreleased) with files, tests, verification and load-test numbers; item 38 note updated (item 46 done); DECISIONS.md DECISION-064 added and DECISION-063 follow-up points to it; SESSION_STATE.md new Current Task (item 38 task kept as Previous Task). Next step recorded: commit, PR, merge, release items 38 and 46 together as the next PATCH.
+**Human Alert**: none. test_worker_topology[workers=2] failure is an unrelated flake (own containers from old kato:latest; passed 3/3 on rerun). Residual /health latency under load is GIL contention, deliberately not tracked.

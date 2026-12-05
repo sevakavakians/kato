@@ -25,7 +25,7 @@ from kato.informatics.prediction_metrics import (
 )
 from kato.representations.pattern import Pattern
 from kato.representations.prediction import Prediction, rank_predictions
-from kato.searches.pattern_search import PatternSearcher
+from kato.searches.pattern_search import PatternSearcher, run_in_thread
 from kato.storage.aggregation_pipelines import OptimizedQueryManager
 from kato.storage.clickhouse_writer import ClickHouseWriter
 from kato.storage.connection_manager import (
@@ -352,7 +352,7 @@ class PatternProcessor:
         self.metadata: list[dict[str, Any]] = []
         self.mood: dict[str, float] = {}
         self.last_learned_pattern_name: Optional[str] = None
-        # Patterns are loaded lazily in PatternSearcher.causalBeliefAsync() when needed
+        # Patterns are loaded lazily in PatternSearcher.causalBelief() when needed
         self.trigger_predictions: bool = False
         return
 
@@ -876,14 +876,13 @@ class PatternProcessor:
             redis_writer.get_global_metadata().get('stats_version', 0)
         )
 
-        # Every ClickHouse call below runs in a worker thread, so it cannot use
-        # the shared client: clickhouse-connect clients are session-bound and
-        # raise "Attempt to execute concurrent queries within the same session"
-        # the moment the event loop serves another request that reaches
-        # ClickHouse. A purge holds its client for seconds while it polls, which
-        # makes that collision near-certain rather than theoretical -- it showed
-        # up as a 500 on an unrelated request. Hence a dedicated client for the
-        # duration, as clickhouse-connect itself advises, and no lock.
+        # Every ClickHouse call below runs in a worker thread, through a client
+        # and ClickHouseWriter of the purge's own. The node's writer has a
+        # client-side buffer that learns fill and flush on the event loop; the
+        # purge's writer must not share it. (The shared client used to be
+        # session-bound and refused concurrent queries outright, failing
+        # unrelated requests with a 500; it no longer has a session, see
+        # build_clickhouse_client.)
         purge_client = get_connection_manager().build_clickhouse_client()
         if purge_client is None:
             raise DataConsistencyError(
@@ -1142,13 +1141,9 @@ class PatternProcessor:
         negative -- it clamps at zero and the field is removed.
 
         Runs in the purge's worker thread, so the emotives are read through
-        clickhouse_writer, the purge's dedicated client -- never the shared one
-        behind superkb.metadata_router. This branch is not only for old
-        patterns: a learn with no emotives writes no ledger, so every such
-        pattern reaches it. On the shared client the read collided with the
-        event loop's own queries, failing unrelated requests with "concurrent
-        queries within the same session" and, on the purge side, coming back
-        empty, so a legacy pattern's affinity was silently left behind.
+        clickhouse_writer, the purge's own client, like every other ClickHouse
+        call of the purge. This branch is not only for old patterns: a learn
+        with no emotives writes no ledger, so every such pattern reaches it.
         """
         redis_writer = self.superkb.redis_writer
 
@@ -1368,7 +1363,7 @@ class PatternProcessor:
 
         return [prediction for prediction in predictions if is_active(prediction)]
 
-    async def _single_symbol_candidates(
+    def _single_symbol_candidates(
         self,
         symbol: str,
         settings: PredictionSettings,
@@ -1399,6 +1394,8 @@ class PatternProcessor:
         not comparable between paths. A client reading one of the missing
         fields got a KeyError for a one-symbol STM and a value for a two-symbol
         one.
+
+        Blocking: it runs inside _predict_pattern, on a thread.
 
         Returns:
             Unranked Prediction objects with placeholder frequency/emotives, ready
@@ -1564,7 +1561,6 @@ class PatternProcessor:
 
         if settings is None:
             settings = self._prediction_settings(None)
-        searcher = settings.searcher
 
         # Make patterns learned since the last drain queryable before anything
         # below reads patterns_data. This is the only entry point for predictions
@@ -1581,9 +1577,36 @@ class PatternProcessor:
         #
         # The read is three integers in one MGET, and the drain is skipped unless
         # a learn has landed since the last one -- see ensure_visible.
+        #
+        # This stays on the event loop. A drain can flush the ClickHouse writer's
+        # client-side buffer, which learns fill and flush on the event loop; a
+        # flush from a thread could interleave with theirs.
         self.superkb.clickhouse_writer.ensure_visible(
             self.superkb.redis_writer.get_global_metadata().get('stats_version', 0)
         )
+
+        # Everything else is blocking: ClickHouse and Redis reads, and matching
+        # and scoring that take seconds of CPU on a large node. On the event loop
+        # it would stall every other request on this worker, health checks
+        # included, for the whole prediction.
+        return await run_in_thread(
+            self._predict_pattern, state, stm_events, max_workers, batch_size, settings)
+
+    def _predict_pattern(
+        self,
+        state: list[str],
+        stm_events: Optional[list[list[str]]],
+        max_workers: Optional[int],
+        batch_size: int,
+        settings: PredictionSettings,
+    ) -> PredictionResult:
+        """predictPattern's work after the visibility check. Blocking; runs on a thread.
+
+        The node's ClickHouse client is shared with requests on the event loop
+        and other predictions' threads. It accepts concurrent queries because it
+        is built without a session (see OptimizedConnectionManager.build_clickhouse_client).
+        """
+        searcher = settings.searcher
 
         # Candidate selection. Single-symbol states take the cheap path, which
         # skips the filter pipeline; everything after this point is shared, so the
@@ -1592,14 +1615,13 @@ class PatternProcessor:
         try:
             if len(state) == 1:
                 logger.info("Using single-symbol candidate selection for state=%s", state)
-                causal_patterns = await self._single_symbol_candidates(
+                causal_patterns = self._single_symbol_candidates(
                     state[0], settings, stm_events=stm_events)
             else:
                 # Compute and set affinity weights on pattern searcher before matching
                 searcher.affinity_weights = self._compute_affinity_weights(state, searcher=searcher)
 
-                # Use async parallel pattern matching
-                causal_patterns = await searcher.causalBeliefAsync(
+                causal_patterns = searcher.causalBelief(
                     state, self.target_class_candidates, stm_events, max_workers, batch_size)
         except Exception as e:
             raise Exception(f"\nException in PatternProcessor.predictPattern: Error in candidate selection! {self.kb_id}: {e}")

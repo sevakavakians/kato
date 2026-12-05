@@ -3928,3 +3928,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Task Completion + Architectural Decision. Silent.
 **Done**: SPRINT_BACKLOG.md item 46 marked DONE (branch fix/causal-belief-off-event-loop, UNCOMMITTED, unreleased) with files, tests, verification and load-test numbers; item 38 note updated (item 46 done); DECISIONS.md DECISION-064 added and DECISION-063 follow-up points to it; SESSION_STATE.md new Current Task (item 38 task kept as Previous Task). Next step recorded: commit, PR, merge, release items 38 and 46 together as the next PATCH.
 **Human Alert**: none. test_worker_topology[workers=2] failure is an unrelated flake (own containers from old kato:latest; passed 3/3 on rerun). Residual /health latency under load is GIL contention, deliberately not tracked.
+
+---
+## 2026-12-05 - Milestone Completion: v8.0.4 RELEASED (PATCH), not deployed
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated, next action deploy on request then items 37, 40, 41); SPRINT_BACKLOG.md items 38 and 46 and DECISIONS.md DECISION-063/064 status lines changed from UNCOMMITTED to MERGED (PR #46, 350daee) and RELEASED in 8.0.4, not deployed. Recorded: fix 7042ab8, CI passed (unit tests, lint, security), changelog 71c28bf, bump 22be6c7, tag v8.0.4, image ghcr.io/sevakavakians/kato:8.0.4 pushed, GitHub release https://github.com/sevakavakians/kato/releases/tag/v8.0.4.
+**Human Alert**: Low: :8000 still runs 8.0.3; deploying 8.0.4 is the owner's call.

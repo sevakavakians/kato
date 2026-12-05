@@ -108,6 +108,29 @@ PROCESS_POOL_CANDIDATE_THRESHOLD = int(environ.get('PROCESS_POOL_CANDIDATE_THRES
 METADATA_CHUNK_SIZE = 500
 
 
+async def run_in_thread(func, *args):
+    """Run blocking ``func(*args)`` on a thread; return only once the thread is done.
+
+    Unlike a bare asyncio.to_thread, a cancelled caller still waits for the
+    thread before the cancellation propagates. A thread cannot be stopped, and a
+    prediction's thread works on its session's PatternSearcher: were the
+    cancellation to return at once, the caller's cleanup and the session's next
+    request could reach that searcher while the old thread is still using it.
+    """
+    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError:
+        while not future.done():
+            try:
+                await asyncio.wait({future})
+            except asyncio.CancelledError:
+                pass
+        if not future.cancelled():
+            future.exception()  # retrieved, so it is not reported as never retrieved
+        raise
+
+
 def _match_batch(state, items, recall_threshold, use_token_matching, use_fast_matching,
                  fuzzy_token_threshold, weights, extractor):
     """Match one batch of candidates against the state. The only matcher.
@@ -625,7 +648,7 @@ class PatternSearcher:
         self.redis_cache: Optional[PatternCache] = None
         self._cache_enabled = environ.get('KATO_USE_REDIS_CACHE', 'true').lower() == 'true'
 
-        # Patterns are loaded lazily on-demand in causalBeliefAsync() when needed
+        # Patterns are loaded lazily on-demand in causalBelief() when needed
         # This avoids unnecessary database queries during initialization
 
         # Initialize worker queues for parallel processing
@@ -901,8 +924,21 @@ class PatternSearcher:
                                stm_events: Optional[list[list[str]]] = None,
                                max_workers: Optional[int] = None,
                                batch_size: int = 100) -> list[dict[str, Any]]:
+        """causalBelief, run on a thread so the event loop keeps serving."""
+        return await run_in_thread(
+            self.causalBelief, state, target_class_candidates, stm_events, max_workers, batch_size)
+
+    def causalBelief(self, state: list[str],
+                     target_class_candidates: Optional[list[str]] = None,
+                     stm_events: Optional[list[list[str]]] = None,
+                     max_workers: Optional[int] = None,
+                     batch_size: int = 100) -> list[dict[str, Any]]:
         """
         Find the patterns that match ``state`` and build their predictions.
+
+        Blocking: it queries ClickHouse and Redis and does seconds of CPU work
+        on a large node. Callers on the event loop use causalBeliefAsync, or
+        run it on a thread as PatternProcessor.predictPattern does.
 
         Candidates come from the ClickHouse filter pipeline. They are matched
         in batches on a thread pool (RapidFuzz releases the GIL), or on a
@@ -923,7 +959,7 @@ class PatternSearcher:
         Raises:
             RuntimeError: If target_class_candidates is non-empty.
         """
-        logger.info(f"*** causalBeliefAsync called with state={state}, target_class_candidates={target_class_candidates}")
+        logger.info(f"*** causalBelief called with state={state}, target_class_candidates={target_class_candidates}")
 
         if target_class_candidates:
             # This used to go through the removed MongoDB branch, which raised
@@ -943,6 +979,48 @@ class PatternSearcher:
         if max_workers is None:
             max_workers = min(multiprocessing.cpu_count(), 8)  # Cap at 8 to avoid overload
 
+        active_list = self._match_and_build(state, candidates, max_workers, batch_size, stm_events)
+
+        # Final threshold validation with defensive logging
+        filtered_list = []
+        below_threshold_count = 0
+        for pred in active_list:
+            similarity = pred.get('similarity', 0)
+            if similarity >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
+                filtered_list.append(pred)
+            else:
+                # DEFENSIVE: Pattern below threshold detected - should have been filtered earlier
+                below_threshold_count += 1
+                logger.error(
+                    f"THRESHOLD FILTER BUG (async): Pattern '{pred.get('name', 'unknown')}' "
+                    f"with similarity {similarity:.4f} is below recall_threshold "
+                    f"{self.recall_threshold:.4f}. This should have been filtered earlier!"
+                )
+
+        if below_threshold_count > 0:
+            logger.error(
+                f"THRESHOLD FILTER SUMMARY (async): {below_threshold_count}/{len(active_list)} predictions "
+                f"were below recall_threshold={self.recall_threshold:.4f} and filtered out"
+            )
+
+        logger.debug(f"Final predictions after threshold filter: {len(filtered_list)}")
+
+        filtered_list = self._filter_retired_predictions(filtered_list)
+
+        # Sort by potential and return
+        try:
+            return sorted(filtered_list, key=itemgetter('potential'), reverse=True)
+        except KeyError:
+            # Fallback if potential is missing
+            return sorted(filtered_list, key=lambda x: x.get('similarity', 0), reverse=True)
+
+    def _match_and_build(self, state: list[str], candidates: list[str], max_workers: int,
+                         batch_size: int,
+                         stm_events: Optional[list[list[str]]]) -> list[dict[str, Any]]:
+        """Match ``state`` against the candidates and build their predictions.
+
+        Blocking, like causalBelief, which calls it.
+        """
         # Split candidates into batches for parallel processing
         candidate_batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]
 
@@ -987,41 +1065,7 @@ class PatternSearcher:
 
         logger.debug(f"Found {len(all_results)} matches above threshold (async parallel)")
 
-        # Build Prediction objects asynchronously
-        active_list = await self._build_predictions_async(all_results, max_workers, stm_events)
-
-        # Final threshold validation with defensive logging
-        filtered_list = []
-        below_threshold_count = 0
-        for pred in active_list:
-            similarity = pred.get('similarity', 0)
-            if similarity >= (self.recall_threshold if self.recall_threshold is not None else 0.1):
-                filtered_list.append(pred)
-            else:
-                # DEFENSIVE: Pattern below threshold detected - should have been filtered earlier
-                below_threshold_count += 1
-                logger.error(
-                    f"THRESHOLD FILTER BUG (async): Pattern '{pred.get('name', 'unknown')}' "
-                    f"with similarity {similarity:.4f} is below recall_threshold "
-                    f"{self.recall_threshold:.4f}. This should have been filtered earlier!"
-                )
-
-        if below_threshold_count > 0:
-            logger.error(
-                f"THRESHOLD FILTER SUMMARY (async): {below_threshold_count}/{len(active_list)} predictions "
-                f"were below recall_threshold={self.recall_threshold:.4f} and filtered out"
-            )
-
-        logger.debug(f"Final predictions after threshold filter: {len(filtered_list)}")
-
-        filtered_list = self._filter_retired_predictions(filtered_list)
-
-        # Sort by potential and return
-        try:
-            return sorted(filtered_list, key=itemgetter('potential'), reverse=True)
-        except KeyError:
-            # Fallback if potential is missing
-            return sorted(filtered_list, key=lambda x: x.get('similarity', 0), reverse=True)
+        return self._build_predictions(all_results, max_workers, stm_events)
 
     def _batch_items(self, candidates: list[str]) -> list[tuple[str, list[str]]]:
         """(pattern_id, sequence) pairs for the candidates whose data is loaded."""
@@ -1032,9 +1076,9 @@ class PatternSearcher:
             return 0.0
         return getattr(self.session_config, 'fuzzy_token_threshold', 0.0)
 
-    async def _build_predictions_async(self, results: list, max_workers: int, stm_events: Optional[list[list[str]]] = None) -> list[dict[str, Any]]:
+    def _build_predictions(self, results: list, max_workers: int, stm_events: Optional[list[list[str]]] = None) -> list[dict[str, Any]]:
         """
-        Build Prediction objects from results asynchronously.
+        Build Prediction objects from match results.
 
         Args:
             results: List of match results
@@ -1063,28 +1107,16 @@ class PatternSearcher:
         # patterns_data columns already cached by the filter pipeline. See
         # attach_pattern_metadata.
 
-        # Split results into batches for async processing
+        # Built in batches, in order. A batch that raises is logged and left
+        # out, as when the batches were gathered with return_exceptions=True.
         batch_size = max(1, len(results) // max_workers)
-        result_batches = [results[i:i + batch_size] for i in range(0, len(results), batch_size)]
-
-        # Process batches concurrently
-        tasks = []
-        for batch in result_batches:
-            task = asyncio.create_task(
-                self._build_predictions_batch(batch, stm_events)
-            )
-            tasks.append(task)
-
-        # Gather all predictions
-        batch_predictions = await asyncio.gather(*tasks, return_exceptions=True)
-
-        # Flatten results and handle exceptions
         active_list = []
-        for batch_result in batch_predictions:
-            if isinstance(batch_result, Exception):
-                logger.error(f"Error building predictions batch: {batch_result}")
-            else:
-                active_list.extend(batch_result)
+        for i in range(0, len(results), batch_size):
+            try:
+                active_list.extend(
+                    self._build_predictions_batch(results[i:i + batch_size], stm_events))
+            except Exception as e:
+                logger.error(f"Error building predictions batch: {e}")
 
         return active_list
 
@@ -1182,7 +1214,7 @@ class PatternSearcher:
             metadata.update(metadata_router.get_metadata_batch(chunk))
         return metadata
 
-    async def _build_predictions_batch(
+    def _build_predictions_batch(
         self,
         batch: list,
         stm_events: Optional[list[list[str]]] = None,

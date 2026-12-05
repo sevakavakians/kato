@@ -98,13 +98,8 @@ async def get_pattern_count(
         # Called directly, not through asyncio.to_thread. The thread was there
         # because flush_async_insert_queue() used to sleep 0.5s when it lacked the
         # FLUSH privilege; it no longer sleeps -- it latches the refusal and
-        # returns -- so the reason is gone and the thread was actively harmful.
-        # clickhouse-connect clients are session-bound, and this shares one with
-        # every other caller, so querying it off the event loop could collide with
-        # a concurrent request and raise "Attempt to execute concurrent queries
-        # within the same session", surfacing as a 500 on that other request.
-        # Every other ClickHouse read in the service runs on this thread, which is
-        # what serialises them.
+        # returns. A flush also drains the ClickHouse writer's client-side buffer,
+        # which learns fill and flush on the event loop, so it stays here.
         count = processor.get_pattern_count(flush)
         return {"pattern_count": count, "node_id": processor.id}
     except Exception as e:

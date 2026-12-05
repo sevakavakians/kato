@@ -300,15 +300,18 @@ class OptimizedConnectionManager:
     def build_clickhouse_client(self) -> Optional[Any]:
         """Build a brand-new ClickHouse client, outside the shared one.
 
-        clickhouse-connect clients are session-bound and refuse concurrent use:
-        a second query while one is in flight raises "Attempt to execute
-        concurrent queries within the same session." The shared client at
-        `.clickhouse` is safe only because every other caller queries it from the
-        event loop thread, which serialises them.
+        Built without a ClickHouse session, so one client accepts concurrent
+        queries from several threads: the shared client at `.clickhouse` is
+        queried from the event loop and from the threads predictions run on.
+        With a session (clickhouse-connect's default) it refuses a second query
+        while one is in flight: "Attempt to execute concurrent queries within
+        the same session." KATO keeps no session state -- no SET, no temporary
+        tables; every setting is passed per query -- so nothing needs one.
+        clickhouse-connect's own async client is built the same way, for the
+        same reason.
 
-        A caller that runs ClickHouse work in a worker thread -- so the event loop
-        keeps serving requests that also reach ClickHouse -- therefore needs its
-        own client, as the driver's own error message advises. Close it when done.
+        A caller that wants a client of its own (the purge) can still build one
+        here. Close it when done.
         """
         if not CLICKHOUSE_AVAILABLE:
             logger.warning("ClickHouse client not available")
@@ -325,6 +328,8 @@ class OptimizedConnectionManager:
             connect_timeout=10,
             send_receive_timeout=self.settings.performance.request_timeout,
             compress=True,  # Enable compression for better network performance
+            # No session, so threads can query one client concurrently. See above.
+            autogenerate_session_id=False,
         )
 
     def _create_clickhouse_connection(self) -> None:

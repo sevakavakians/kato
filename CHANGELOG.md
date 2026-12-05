@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A prediction no longer holds up the rest of its worker.** A prediction ran
+  on the event loop: its ClickHouse and Redis reads, and the matching, scoring
+  and ranking that take seconds of CPU on a large node. While it ran, every
+  other request on that uvicorn worker waited, health checks included. Now
+  only the check that recent learns are visible runs on the event loop;
+  everything else runs on a thread, for multi-symbol and single-symbol
+  predictions alike. On a single-worker server with 1,250 patterns:
+  - one prediction at a time: `/health` answered with a 90th percentile of
+    29-32 ms (max 85-90 ms) during predictions, against 237-243 ms (max
+    243-477 ms) before;
+  - 8 concurrent predictions: `/health` peaked at 149-375 ms, against
+    997-1,676 ms before.
+
+  Prediction times are unchanged. A request that is cancelled while its
+  prediction runs waits for the prediction's thread to finish before it
+  returns, so the session's next request cannot reach a searcher still in use.
+
+### Changed
+- **The ClickHouse client no longer uses a ClickHouse session**, so one client
+  accepts concurrent queries from several threads. With a session it refused
+  a second query while one was in flight ("Attempt to execute concurrent
+  queries within the same session"), which is why every ClickHouse read had
+  to stay on the event loop. KATO keeps no session state (no `SET`, no
+  temporary tables; settings are passed per query), so nothing relied on it.
+
 ## [8.0.3] - 2026-12-04
 
 ### Removed

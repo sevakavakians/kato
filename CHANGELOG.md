@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.0.4] - 2026-12-05
+
 ### Fixed
 - **A prediction no longer holds up the rest of its worker.** A prediction ran
   on the event loop: its ClickHouse and Redis reads, and the matching, scoring

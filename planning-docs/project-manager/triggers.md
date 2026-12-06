@@ -1152,3 +1152,5 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-05: Task Completion + Architectural Decision - item 46 DONE: ClickHouse client without a session, predictions run on a thread, ensure_visible on the loop, run_in_thread waits on cancellation (DECISION-064); branch fix/causal-belief-off-event-loop, uncommitted, unreleased; items 38 and 46 to ship together as the next PATCH. Silent.
 
 - 2026-12-05: Milestone Completion - v8.0.4 PATCH released (PR #46 merged as 350daee; items 38, 46, DECISION-063/064); tag v8.0.4, image 8.0.4 pushed, GitHub release published; NOT deployed (:8000 runs 8.0.3); items 37, 40, 41 OPEN. Silent.
+
+- 2026-12-06: Milestone Completion - v8.0.4 DEPLOYED to :8000 (pin 8.0.3 -> 8.0.4, only kato recreated, healthy, smoke test passed with no concurrent-query errors); items 38, 46, DECISION-063/064 now deployed; released = deployed = 8.0.4; items 37, 40, 41 OPEN, next. Silent.

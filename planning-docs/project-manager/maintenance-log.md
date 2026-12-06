@@ -3934,3 +3934,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new Current Task, previous kept, Last Updated, next action deploy on request then items 37, 40, 41); SPRINT_BACKLOG.md items 38 and 46 and DECISIONS.md DECISION-063/064 status lines changed from UNCOMMITTED to MERGED (PR #46, 350daee) and RELEASED in 8.0.4, not deployed. Recorded: fix 7042ab8, CI passed (unit tests, lint, security), changelog 71c28bf, bump 22be6c7, tag v8.0.4, image ghcr.io/sevakavakians/kato:8.0.4 pushed, GitHub release https://github.com/sevakavakians/kato/releases/tag/v8.0.4.
 **Human Alert**: Low: :8000 still runs 8.0.3; deploying 8.0.4 is the owner's call.
+
+---
+## 2026-12-06 - Milestone Completion: v8.0.4 DEPLOYED to :8000
+**Classification**: Milestone Completion + Task Status Change. Silent.
+**Done**: SESSION_STATE.md (new Current Task: released = deployed = 8.0.4, next items 37, 40, 41; release entry kept as Previous Task, Last Updated); SPRINT_BACKLOG.md items 38 and 46 and DECISIONS.md DECISION-063/064 status lines changed from "NOT deployed" to DEPLOYED 2026-12-06. Deploy: pin in deployment/docker-compose.override.yml 8.0.3 -> 8.0.4, `./kato-manager.sh update`, only kato recreated. Verified: image 8.0.4 with override applied, `/` reports 8.0.4, /health healthy; throwaway-node smoke test (2 patterns learned, 2-symbol and 1-symbol predictions each returned 2, no concurrent-query errors or tracebacks), node cleared.
+**Human Alert**: none.

@@ -125,3 +125,6 @@ Affinity-weighted matching is kept. The 7.2.0 CHANGELOG deprecation entry and th
 - Still true: nothing pushed to ghcr.io, no tag changed (7.2.1=sha256:0713a6e1..., 7.2/7=sha256:185b72e9..., latest=sha256:f9303e37...).
 - **CLOSED 2026-12-07**: owner decided to SKIP the 7.2.1 backfill; no released version gets arm64; arm64 starts with the next release built by build-and-push.sh; `scripts/add_arm64_to_release.sh` stays, unused. Item 47 committed to main; release via ./container-manager.sh on owner's word. Earlier items in this section are resolved.
 - (superseded) **UPDATE 2026-12-07 (owner answers)**: throwaway tag declined; provenance off (--provenance=false); timing test accepted as is; backfilled index digest change accepted; arm64 starts with the next release, 7.2.2 and 8.0.x not backfilled. REMAINING for owner: explicit confirmation whether to backfill 7.2.1 (kato-tutorials pins it). Local-registry verification of no-provenance build running; changes uncommitted.
+
+## 2026-12-07 - v8.1.0 released, not deployed
+- Owner approval needed to deploy 8.1.0 to :8000 (currently 8.0.4). Item 47 closed.

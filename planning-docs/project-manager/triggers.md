@@ -1160,3 +1160,5 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-06: Task Status Change - item 47 / DECISION-065 verification complete (response diff identical, Lesson 1 matches published run, suites pass except emulation timing test); awaiting owner go; nothing pushed. Silent.
 
 - 2026-12-07: Decision update (item 47 / DECISION-065 owner answers) -> docs updated.
+
+- 2026-12-07: Milestone Completion - v8.1.0 released (item 47 / DECISION-065 done; not deployed) -> docs updated.

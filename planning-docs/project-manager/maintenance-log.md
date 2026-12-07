@@ -3961,3 +3961,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-07 - Item 47 / DECISION-065 closed out
 - Owner skipped the 7.2.1 arm64 backfill; arm64 starts with the next release. Item 47 committed to main (not released, not pushed). Updated DECISIONS.md, SPRINT_BACKLOG.md, SESSION_STATE.md, README.md, pending-updates.md.
+
+## 2026-12-07 - v8.1.0 RELEASED (item 47 / DECISION-065 complete)
+- Recorded release (657 s, commits e1a8313/572df65/e6e2b8d, tag v8.1.0, index and per-platform digests, pull verification, not deployed). Updated SESSION_STATE.md, SPRINT_BACKLOG.md, DECISIONS.md, README.md, pending-updates.md, triggers.md.

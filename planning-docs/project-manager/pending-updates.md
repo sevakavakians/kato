@@ -112,3 +112,16 @@ Removing `KATO_USE_INDEXING`/`performance.use_indexing` makes config files that 
 
 ## 2026-12-02 - Withdraw affinity deprecation notes (DECISION-057)
 Affinity-weighted matching is kept. The 7.2.0 CHANGELOG deprecation entry and the PR #24 "do not use" notes in 12 documentation files must be withdrawn (repo work, outside planning-docs). Backlog item 37 (make the weighted metrics correct) is for the owner's separate session.
+
+## 2026-12-06 - Owner decision needed: multi-platform image publishing (item 47)
+- Review verification results, then say "go" before anything is pushed to ghcr.io (no push, no tag change has happened).
+- On go: backfill arm64 onto tag 7.2.1 only (amd64 digest sha256:0713a6e1...2eb must stay unchanged); decide which release first carries dual-platform tags (none is cut as part of this task).
+
+## 2026-12-06 - Item 47 verification complete: owner review, "go" and three open questions
+- Results are in SPRINT_BACKLOG item 47 and DECISION-065: responses identical amd64 vs arm64 (11,370-call probe; Lesson 1 12,254 responses; exact match to published run), suites 1545 amd64 / 1539 arm64 passed.
+- Needs approval: push of throwaway ghcr tag test-arm64-backfill-7.2.1 was denied by the session permission check.
+- Decide: (1) test_many_concurrent_sessions (<50 ms) fails under QEMU (193 ms); run natively or exclude for arm64. (2) provenance attestation entries (unknown/unknown) in pushed indexes: keep or disable. (3) backfill 7.2.2/8.x as well as 7.2.1, or only 7.2.1.
+- Note: deployment/docker-compose.yml: every image publishes arm64 except kato:latest itself, so the change closes the last gap for Apple Silicon.
+- Still true: nothing pushed to ghcr.io, no tag changed (7.2.1=sha256:0713a6e1..., 7.2/7=sha256:185b72e9..., latest=sha256:f9303e37...).
+- **CLOSED 2026-12-07**: owner decided to SKIP the 7.2.1 backfill; no released version gets arm64; arm64 starts with the next release built by build-and-push.sh; `scripts/add_arm64_to_release.sh` stays, unused. Item 47 committed to main; release via ./container-manager.sh on owner's word. Earlier items in this section are resolved.
+- (superseded) **UPDATE 2026-12-07 (owner answers)**: throwaway tag declined; provenance off (--provenance=false); timing test accepted as is; backfilled index digest change accepted; arm64 starts with the next release, 7.2.2 and 8.0.x not backfilled. REMAINING for owner: explicit confirmation whether to backfill 7.2.1 (kato-tutorials pins it). Local-registry verification of no-provenance build running; changes uncommitted.

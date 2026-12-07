@@ -3940,3 +3940,24 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Classification**: Milestone Completion + Task Status Change. Silent.
 **Done**: SESSION_STATE.md (new Current Task: released = deployed = 8.0.4, next items 37, 40, 41; release entry kept as Previous Task, Last Updated); SPRINT_BACKLOG.md items 38 and 46 and DECISIONS.md DECISION-063/064 status lines changed from "NOT deployed" to DEPLOYED 2026-12-06. Deploy: pin in deployment/docker-compose.override.yml 8.0.3 -> 8.0.4, `./kato-manager.sh update`, only kato recreated. Verified: image 8.0.4 with override applied, `/` reports 8.0.4, /health healthy; throwaway-node smoke test (2 patterns learned, 2-symbol and 1-symbol predictions each returned 2, no concurrent-query errors or tracebacks), node cleared.
 **Human Alert**: none.
+
+---
+## 2026-12-06 - New Task + Architectural Decision + Knowledge Refinement: multi-platform image publishing (item 47, DECISION-065)
+**Classification**: New Task + Architectural Decision + Knowledge Refinement. Silent.
+**Done**: SPRINT_BACKLOG.md item 47 added (IN PROGRESS, uncommitted); DECISIONS.md DECISION-065 added (local buildx + QEMU on the release machine, not GitHub Actions; base digest pinned per release); SESSION_STATE.md new Current Task (v8.0.4 deploy entry kept as Previous Task); README.md in-flight line. Recorded request premises that differ from verified facts (HEAD 8.0.4 and 62 commits past v7.2.1, not 9; tags 7.2/7 now at 7.2.2; only 7.2.1 gets the backfill; published 7.2.1 used Python 3.10.21 due to a stale cached base).
+**Human Alert**: pending-updates.md: owner review and "go" required before any push to ghcr.io.
+
+---
+## 2026-12-06 - Task Status Change + Knowledge Refinement: item 47 implemented and verified locally, awaiting owner go
+**Classification**: Task Status Change + Knowledge Refinement. Silent.
+**Done**: SPRINT_BACKLOG.md item 47 (status, full verification results, next steps), DECISIONS.md DECISION-065 (status, evidence, confidence High on equivalence, open items), SESSION_STATE.md (Current Task, next action), README.md in-flight line updated; pending-updates.md entry added. Nothing pushed, no tag changed.
+**Human Alert**: pending-updates.md: owner go; approval for throwaway ghcr test tag; 50 ms timing test under emulation; attestation entries; backfill scope.
+
+---
+## 2026-12-07 - Decision Update: item 47 / DECISION-065 owner answers
+**Classification**: Task Status Change. Silent.
+**Done**: DECISIONS.md DECISION-065 (owner answers 1-5, Open list, confidence), SPRINT_BACKLOG.md item 47, SESSION_STATE.md, README.md in-flight line, pending-updates.md updated. No test tag, provenance off, arm64 from next release, 7.2.1 backfill awaiting confirmation. Nothing pushed, no tags changed.
+**Human Alert**: pending-updates.md: confirm whether to backfill 7.2.1.
+
+## 2026-12-07 - Item 47 / DECISION-065 closed out
+- Owner skipped the 7.2.1 arm64 backfill; arm64 starts with the next release. Item 47 committed to main (not released, not pushed). Updated DECISIONS.md, SPRINT_BACKLOG.md, SESSION_STATE.md, README.md, pending-updates.md.

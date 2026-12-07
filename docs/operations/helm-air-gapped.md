@@ -4,15 +4,19 @@ For enterprises whose Kubernetes clusters cannot reach `ghcr.io` directly, the c
 
 ## Step 1 — Mirror the container image
 
+The image is published for linux/amd64 and linux/arm64 under one tag.
+
 ```bash
-# Pull on a host with internet access
+# Pull on a host with internet access. This copies only the host's platform:
+# use it when your cluster's nodes have the same CPU architecture as this host.
 docker pull ghcr.io/sevakavakians/kato:<version>
 docker tag  ghcr.io/sevakavakians/kato:<version> \
             registry.internal.example.com/kato/kato:<version>
 docker push registry.internal.example.com/kato/kato:<version>
 ```
 
-Or, with `crane` (faster, no daemon required):
+Or copy every platform, registry to registry, with `crane` (faster, no daemon
+required) or `docker buildx imagetools create -t registry.internal.example.com/kato/kato:<version> ghcr.io/sevakavakians/kato:<version>`:
 
 ```bash
 crane copy ghcr.io/sevakavakians/kato:<version> \

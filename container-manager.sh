@@ -56,6 +56,13 @@ if ! gh auth status &> /dev/null; then
     exit 1
 fi
 
+# Check, before anything is tagged or pushed, that this machine can build every
+# platform the image is published for (Step 5 runs only after the release exists).
+if ! ./build-and-push.sh --check; then
+    echo -e "${RED}Error: this machine cannot build the release image for every platform (see above)${NC}"
+    exit 1
+fi
+
 # Check git status
 echo -e "${YELLOW}Checking git status...${NC}"
 if [[ -n $(git status --porcelain) ]]; then
@@ -259,7 +266,8 @@ if ! docker info &> /dev/null; then
     exit 1
 fi
 
-echo "Building multi-tag images..."
+echo "Building multi-tag images for linux/amd64 and linux/arm64..."
+echo "(the platform this machine is not is built under emulation; on an Intel Mac, arm64 takes about 11 minutes)"
 ./build-and-push.sh
 
 echo -e "${GREEN}✓ Container images built and pushed${NC}"

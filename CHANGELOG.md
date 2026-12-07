@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The image is published for linux/arm64 as well as linux/amd64.** Each tag
+  is one multi-platform tag, so `docker pull ghcr.io/sevakavakians/kato:<tag>`
+  gives a native image on Apple Silicon Macs, ARM servers and Windows on ARM,
+  which until now ran the amd64 image under emulation. Nothing changes on
+  amd64. `build-and-push.sh` builds both platforms with Docker Buildx and
+  builds every platform from one `python:3.10-slim` digest, recorded in the
+  image's `org.opencontainers.image.base.digest` label. `--no-push` builds
+  this machine's platform only. `build-and-push.sh --check` reports whether
+  the machine can build every platform; `container-manager.sh` runs it before
+  bumping the version. The build adds no provenance attestations, so each
+  tag lists just its two platform images.
+- `scripts/add_arm64_to_release.sh` adds an arm64 image to a release that was
+  published for amd64 only, keeping the release's amd64 image and digest.
+
 ## [8.0.4] - 2026-12-05
 
 ### Fixed

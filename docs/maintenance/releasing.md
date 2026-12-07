@@ -14,9 +14,10 @@ See also:
 3. [Pre-Release Checklist](#pre-release-checklist)
 4. [Automated Release](#automated-release)
 5. [Manual Release](#manual-release)
-6. [Post-Release Tasks](#post-release-tasks)
-7. [Hotfix Process](#hotfix-process)
-8. [Rollback Procedure](#rollback-procedure)
+6. [Container Platforms](#container-platforms)
+7. [Post-Release Tasks](#post-release-tasks)
+8. [Hotfix Process](#hotfix-process)
+9. [Rollback Procedure](#rollback-procedure)
 
 ## Release Workflow
 
@@ -236,13 +237,16 @@ git push origin v3.0.1
 # Login to GitHub Container Registry
 echo $GITHUB_TOKEN | docker login ghcr.io -u sevakavakians --password-stdin
 
-# Build and push with multi-tag strategy
+# Build linux/amd64 and linux/arm64 and push every tag as one multi-platform tag
 ./build-and-push.sh
 
-# Verify
-docker pull ghcr.io/sevakavakians/kato:<version>
-docker pull ghcr.io/sevakavakians/kato:latest
+# Verify: every tag lists both platforms
+docker buildx imagetools inspect ghcr.io/sevakavakians/kato:<version>
+docker buildx imagetools inspect ghcr.io/sevakavakians/kato:latest
 ```
+
+See [Container Platforms](#container-platforms) for what the build needs and how
+long it takes.
 
 ### Step 6: Create GitHub Release
 
@@ -253,15 +257,102 @@ docker pull ghcr.io/sevakavakians/kato:latest
 5. Description: Copy from CHANGELOG.md
 6. Publish release
 
+## Container Platforms
+
+Every release image is published for **linux/amd64** and **linux/arm64**. Each
+tag (`X.Y.Z`, `X.Y`, `X`, `latest`) is one multi-platform tag, so
+`docker pull ghcr.io/sevakavakians/kato:<tag>` gives a native image on Intel/AMD
+machines and on ARM machines (Apple Silicon Macs under Docker Desktop, ARM
+servers, Windows on ARM). People on amd64 pull exactly what they pulled before.
+
+### How the image is built
+
+`build-and-push.sh` (step 5 of `container-manager.sh`) runs one
+`docker buildx build --platform linux/amd64,linux/arm64 --push`:
+
+- **Builder.** A Buildx builder named `kato-multiarch` with the
+  `docker-container` driver, created on first use. Docker's default builder
+  cannot build a multi-platform image when Docker uses its classic image store.
+  Override the name with `KATO_BUILDER`.
+- **Emulation.** The platform the build machine is not is built under QEMU
+  emulation. Docker Desktop and OrbStack ship it. On a Linux host, install it once
+  with `docker run --privileged --rm tonistiigi/binfmt --install arm64`.
+- **Base image.** The script resolves `python:3.10-slim` to a digest once and
+  builds every platform from that digest, so both platforms of a release share
+  one Python release. The digest is recorded in the image's
+  `org.opencontainers.image.base.digest` label, next to the version, commit and
+  build-date labels.
+- **No attestations.** The build runs with `--provenance=false`, so each tag's
+  index lists exactly two images, one per platform, and no `unknown/unknown`
+  attestation entries.
+- **Wheels only.** Every package in `requirements.lock` installs from a prebuilt
+  wheel on both platforms (`manylinux …x86_64` and `manylinux …aarch64`); pip
+  compiles nothing.
+- **Time.** On an Intel Mac (i9, 12 threads) a cold build took 134 s for amd64
+  and 634 s for arm64, about 11 minutes for both. Most of the arm64 time is
+  `apt-get` and `pip install` running under emulation.
+- **Check.** `container-manager.sh` runs `./build-and-push.sh --check` before it
+  bumps the version, so a machine that cannot build arm64 stops the release
+  before anything is tagged or pushed.
+
+### Building locally
+
+`./build-and-push.sh --no-push` builds this machine's platform only and loads it
+into the local image store under the release tags. Do not `docker push` that
+image: it would replace a multi-platform tag with a single-platform one. To
+publish, run `./build-and-push.sh` without `--no-push`.
+
+`--registry NAME` builds and pushes under another image name. Both options work
+together.
+
+### Retagging
+
+Never copy a tag with `docker pull` + `docker tag` + `docker push`: that pushes
+only the platform of the machine that ran it. Copy tags in the registry instead,
+which keeps every platform:
+
+```bash
+docker buildx imagetools create -t ghcr.io/sevakavakians/kato:<new-tag> \
+    ghcr.io/sevakavakians/kato:<existing-tag>
+```
+
+### Releases published for amd64 only
+
+Releases built before the image became multi-platform carry an amd64 image
+only, and they stay that way: arm64 starts with the first release built by the
+multi-platform `build-and-push.sh`. If one of the older releases ever needs an
+arm64 image, `scripts/add_arm64_to_release.sh` adds it without touching the
+release's amd64 image:
+
+```bash
+# First into a throwaway tag, to look at:
+./scripts/add_arm64_to_release.sh <version> --base python@sha256:<digest> --test-tag <scratch-tag>
+# Then for real:
+./scripts/add_arm64_to_release.sh <version> --base python@sha256:<digest>
+```
+
+It builds arm64 from the git tag `v<version>` on the given `python:3.10-slim`
+digest (the one the amd64 image was built from), pushes it by digest only, and
+refuses to go on unless the Python version, `pip freeze --all` and every file in
+`kato/` match the amd64 image. It then republishes `<version>` (and `X.Y`, `X`
+and `latest` only if they still point at that release) as a multi-platform tag
+assembled from the existing amd64 digest and the new arm64 digest. The amd64
+digest under the tag does not change.
+
+To find the base digest of an old amd64 image, compare its first layers
+(`docker image inspect --format '{{json .RootFS.Layers}}'`) with those of
+`python:3.10-slim` releases.
+
 ## Post-Release Tasks
 
 ### Verification
 
 ```bash
-# 1. Verify container images exist
-docker pull ghcr.io/sevakavakians/kato:<version>
-docker pull ghcr.io/sevakavakians/kato:<major>
-docker pull ghcr.io/sevakavakians/kato:latest
+# 1. Verify container images exist, each with linux/amd64 and linux/arm64
+docker buildx imagetools inspect ghcr.io/sevakavakians/kato:<version>
+docker buildx imagetools inspect ghcr.io/sevakavakians/kato:<major>
+docker buildx imagetools inspect ghcr.io/sevakavakians/kato:latest
+docker run --rm --platform linux/arm64 --entrypoint uname ghcr.io/sevakavakians/kato:<version> -m   # aarch64
 
 # 2. Verify version in container
 docker run --rm ghcr.io/sevakavakians/kato:<version> \
@@ -354,11 +445,10 @@ If a release has critical issues:
 # 1. Identify last good version
 docker images ghcr.io/sevakavakians/kato
 
-# 2. Redeploy last good version
-docker pull ghcr.io/sevakavakians/kato:<version>
-docker tag ghcr.io/sevakavakians/kato:<version> \
-           ghcr.io/sevakavakians/kato:latest
-docker push ghcr.io/sevakavakians/kato:latest
+# 2. Point latest back at the last good version, in the registry, so the tag
+#    keeps every platform (docker tag + docker push would keep only one)
+docker buildx imagetools create -t ghcr.io/sevakavakians/kato:latest \
+    ghcr.io/sevakavakians/kato:<version>
 
 # 3. Update deployments
 # Kubernetes: kubectl set image deployment/kato kato=ghcr.io/sevakavakians/kato:<version>
@@ -412,12 +502,12 @@ Copy this for each release:
 - [ ] Version bumped (pyproject.toml, setup.py, __init__.py)
 - [ ] Git tag created
 - [ ] Changes pushed to GitHub
-- [ ] Container built and pushed
+- [ ] Container built and pushed (linux/amd64 and linux/arm64)
 - [ ] GitHub release created
 - [ ] Release notes published
 
 ### Post-Release
-- [ ] Container verified (docker pull)
+- [ ] Container verified (`docker buildx imagetools inspect` lists both platforms)
 - [ ] Version verified (python -c "import kato...")
 - [ ] Health check passes
 - [ ] Team notified

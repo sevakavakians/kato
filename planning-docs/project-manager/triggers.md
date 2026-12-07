@@ -1154,3 +1154,9 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-05: Milestone Completion - v8.0.4 PATCH released (PR #46 merged as 350daee; items 38, 46, DECISION-063/064); tag v8.0.4, image 8.0.4 pushed, GitHub release published; NOT deployed (:8000 runs 8.0.3); items 37, 40, 41 OPEN. Silent.
 
 - 2026-12-06: Milestone Completion - v8.0.4 DEPLOYED to :8000 (pin 8.0.3 -> 8.0.4, only kato recreated, healthy, smoke test passed with no concurrent-query errors); items 38, 46, DECISION-063/064 now deployed; released = deployed = 8.0.4; items 37, 40, 41 OPEN, next. Silent.
+
+- 2026-12-06: New Task + Architectural Decision - item 47 / DECISION-065: multi-platform (amd64 + arm64) image publishing via local buildx + QEMU, base digest pinned; uncommitted, nothing pushed, no release; awaiting verification and owner go. Silent.
+
+- 2026-12-06: Task Status Change - item 47 / DECISION-065 verification complete (response diff identical, Lesson 1 matches published run, suites pass except emulation timing test); awaiting owner go; nothing pushed. Silent.
+
+- 2026-12-07: Decision update (item 47 / DECISION-065 owner answers) -> docs updated.

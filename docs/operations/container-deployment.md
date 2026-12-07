@@ -100,16 +100,19 @@ The container-manager performs these steps automatically:
 - Pushes commit and tag to remote
 
 ### Step 3: Container Build
-- Builds Docker image with version metadata
-- Creates multiple tags:
+- Builds the image for linux/amd64 and linux/arm64 with Docker Buildx, with version metadata
+- Creates multiple tags, each one multi-platform tag:
   - `ghcr.io/sevakavakians/kato:X.Y.Z` (specific version)
   - `ghcr.io/sevakavakians/kato:X.Y` (minor version)
   - `ghcr.io/sevakavakians/kato:X` (major version)
   - `ghcr.io/sevakavakians/kato:latest` (latest stable)
 
 ### Step 4: Push to Registry
-- Pushes all image tags to GitHub Container Registry
-- Verifies image availability
+- Pushes all image tags to GitHub Container Registry (the build pushes them)
+- Verifies that every tag lists both platforms
+
+See [Container Platforms](../maintenance/releasing.md#container-platforms) for the
+builder, emulation, the pinned base image and build times.
 
 ### Step 5: Summary
 - Displays complete summary
@@ -290,11 +293,18 @@ Did any change break backward compatibility?
    git config --global user.email "your.email@example.com"
    ```
 
-3. **Docker Running:**
+3. **Docker Running, with Buildx and arm64 emulation:**
    ```bash
    # Verify Docker is running
    docker info
+
+   # Verify this machine can build every platform (the release runs this too)
+   ./build-and-push.sh --check
    ```
+
+   Docker Desktop and OrbStack include Buildx and arm64 emulation. On a Linux
+   host, install emulation once with
+   `docker run --privileged --rm tonistiigi/binfmt --install arm64`.
 
 4. **Clean Working Directory:**
    ```bash
@@ -337,14 +347,15 @@ Did any change break backward compatibility?
                   │
 ┌─────────────────▼───────────────────────────────────────┐
 │ 5. Agent builds container images                        │
+│    - linux/amd64 and linux/arm64, with Buildx           │
 │    - Builds with version metadata                       │
 │    - Creates multiple tags (X.Y.Z, X.Y, X, latest)      │
 └─────────────────┬───────────────────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────────────────┐
 │ 6. Agent pushes to ghcr.io                              │
-│    - Pushes all tags                                    │
-│    - Verifies availability                              │
+│    - Pushes all tags, each multi-platform               │
+│    - Verifies both platforms under every tag            │
 └─────────────────┬───────────────────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────────────────┐
@@ -557,12 +568,18 @@ git push origin --delete v2.0.1   # Delete remotely
 
 ### Problem: Image build fails
 
-**Cause:** Dockerfile errors or missing dependencies
+**Cause:** Dockerfile errors, missing dependencies, or no arm64 emulation
 
 **Solution:**
 ```bash
-# Test build manually first
+# Can this machine build every platform?
+./build-and-push.sh --check
+
+# Test build manually first (this machine's platform)
 docker build -t test-image .
+
+# Test the arm64 build (under emulation on an Intel/AMD machine)
+docker buildx build --builder kato-multiarch --platform linux/arm64 -t test-image-arm64 --load .
 
 # Check Docker logs
 docker logs <container-id>
@@ -577,7 +594,7 @@ docker logs <container-id>
 **Solution:**
 ```bash
 # Wait a few minutes, then verify manually (substitute the version you published):
-docker manifest inspect ghcr.io/sevakavakians/kato:<version>
+docker buildx imagetools inspect ghcr.io/sevakavakians/kato:<version>   # lists linux/amd64 and linux/arm64
 
 # If still not available, check GitHub Packages:
 # https://github.com/sevakavakians/kato/pkgs/container/kato

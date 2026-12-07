@@ -731,3 +731,5 @@ Inferred from a commit title that did not mention GPU. Reality: CHANGELOG v6.1.0
 
 - 2026-12-06: Pattern (item 47): arm64 under QEMU is about 5x slower than native amd64 (build 634 s vs 134 s; 11,370-call probe 7,928 s vs 607 s; Lesson 1 4,845 s vs 1,088 s) and wall-clock assertions fail under it (test_many_concurrent_sessions 193 ms vs <50 ms; 5 ranking benchmarks hit the harness's 600 s cap, pass without it). Response content stays identical, so judge arm64 on exact response diffs, not timing tests.
 - 2026-12-06: Assumption -> Reality: 'a response diff between platforms must show zero differences' -> clocks, random unique_id and one time_ms differ between two amd64 runs as well; the baseline is amd64-vs-amd64, not zero. Discovery trigger: control run on the published amd64 image.
+
+- 2026-12-07: Pattern (deploy): a local `docker run --platform linux/arm64` verification repoints the local tag at the arm64 image, so the next `compose up` from that tag ran under QEMU. Fix: `docker pull --platform linux/amd64` then force-recreate; do this before deploying after any cross-platform verification. Caught by checking `uname -m` in the container.

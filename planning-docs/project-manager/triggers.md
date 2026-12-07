@@ -1162,3 +1162,5 @@ future_potentials fix implemented (DECISION-050 accepted, SPRINT_BACKLOG 11). Si
 - 2026-12-07: Decision update (item 47 / DECISION-065 owner answers) -> docs updated.
 
 - 2026-12-07: Milestone Completion - v8.1.0 released (item 47 / DECISION-065 done; not deployed) -> docs updated.
+
+- 2026-12-07: Milestone Completion - v8.1.0 deployed to :8000 (owner-approved) -> docs updated.

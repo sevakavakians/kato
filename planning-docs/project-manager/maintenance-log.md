@@ -3964,3 +3964,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-07 - v8.1.0 RELEASED (item 47 / DECISION-065 complete)
 - Recorded release (657 s, commits e1a8313/572df65/e6e2b8d, tag v8.1.0, index and per-platform digests, pull verification, not deployed). Updated SESSION_STATE.md, SPRINT_BACKLOG.md, DECISIONS.md, README.md, pending-updates.md, triggers.md.
+
+## 2026-12-07 ~12:24 EST - v8.1.0 DEPLOYED to :8000
+- Recorded deployment (override pin 8.0.4 -> 8.1.0, kato container only, QEMU arm64 incident and amd64 re-pull fix, verification). Updated SESSION_STATE.md, README.md, SPRINT_BACKLOG.md, pending-updates.md, triggers.md, patterns.md.

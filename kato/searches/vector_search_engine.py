@@ -705,7 +705,9 @@ class VectorSearchEngine:
         """
         if not vector_names:
             return []
-        if not await self.store.collection_exists(self.collection_name):
+        # Strict: an unanswered check read as "no collection" reported every
+        # vector as deleted while the points stayed in Qdrant.
+        if not await self.store.collection_exists(self.collection_name, strict=True):
             return []
         ids = [_vctr_name_to_qdrant_id(name) for name in vector_names]
         id_to_name = dict(zip(ids, vector_names))

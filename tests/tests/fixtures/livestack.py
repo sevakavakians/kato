@@ -410,3 +410,15 @@ def kato_variant(name: str, startup_timeout: float = 120.0, **env: str):
         yield base_url
     finally:
         subprocess.run([STACK_SH, "variant-rm", name], capture_output=True, text=True, timeout=60)
+
+
+def kato_exec(script: str, timeout: float = 120.0) -> subprocess.CompletedProcess:
+    """Run a Python script inside the live-test KATO container.
+
+    For KATO code with no HTTP route: the script runs the container's own build
+    (so it follows red/green image swaps) with its configuration, against the
+    live stores. Print a JSON line to hand results back.
+    """
+    require_livetest_container(KATO_CONTAINER)
+    return docker("exec", "-w", "/app", KATO_CONTAINER, "python", "-c", script,
+                  check=False, timeout=timeout)

@@ -239,14 +239,27 @@ class QdrantStore(VectorStore):
             logger.error(f"Failed to delete collection '{collection_name}': {e}")
             return False
 
-    async def collection_exists(self, collection_name: str) -> bool:
-        """Check if a collection exists"""
+    async def collection_exists(self, collection_name: str, *, strict: bool = False) -> bool:
+        """Check if a collection exists.
+
+        strict: raise StorageError when Qdrant cannot answer, instead of
+        returning False. Deletes must pass True: "absent" means "nothing to
+        delete", so an unanswered check read as absent reported a delete as
+        done while every point was still there.
+        """
         try:
             self._ensure_client()
             collections = await self._async_wrapper(self.client.get_collections)
             return any(c.name == collection_name for c in collections.collections)
         except Exception as e:
             logger.error(f"Failed to check collection existence: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="qdrant", operation="collection_exists", resource_id=collection_name,
+                    message=f"Could not check Qdrant collection {collection_name}: {e}",
+                ) from e
             return False
 
     async def add_vector(
@@ -473,7 +486,7 @@ class QdrantStore(VectorStore):
         """
         try:
             self._ensure_client()
-            if not await self.collection_exists(collection_name):
+            if not await self.collection_exists(collection_name, strict=True):
                 return True
             result = await self._async_wrapper(
                 self.client.delete,

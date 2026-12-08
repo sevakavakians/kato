@@ -66,8 +66,13 @@ class MetadataRouter:
         frequency lookup, which merge callers do not use.
 
         Returns {} when the pattern has no metadata row yet.
+
+        Raises:
+            StorageError: the read failed. A merge built on a failed read
+                would write empty history over the stored row.
         """
-        return self.clickhouse.get_pattern_metadata_batch([pattern_name]).get(pattern_name, {})
+        return self.clickhouse.get_pattern_metadata_batch(
+            [pattern_name], strict=True).get(pattern_name, {})
 
     # Columns carried through from the ClickHouse row in addition to
     # emotives/metadata. They cost nothing extra -- the query already selects
@@ -153,7 +158,8 @@ class MetadataRouter:
                 Passing it avoids a second identical SELECT on the re-learn path.
         """
         if prev is None:
-            prev = self.clickhouse.get_pattern_metadata_batch([pattern_name]).get(pattern_name, {})
+            prev = self.clickhouse.get_pattern_metadata_batch(
+                [pattern_name], strict=True).get(pattern_name, {})
         self.clickhouse.write_pattern_metadata(
             name=pattern_name,
             emotives=emotives if emotives is not None else [],
@@ -170,13 +176,18 @@ class MetadataRouter:
         """Batch-write precomputed entropy / tf metrics.
 
         Reads existing emotives/metadata to preserve them, then batch INSERTs
-        full rows.
+        full rows. Every chunk of the read must succeed before anything is
+        written: a chunk read as "no rows" would write empty emotives and
+        metadata over those patterns, history that cannot be recomputed.
+
+        Raises:
+            StorageError: the read failed; nothing was written.
         """
         if not metrics:
             return 0
 
         names = [m['pattern_name'] for m in metrics]
-        existing = self.clickhouse.get_pattern_metadata_batch(names)
+        existing = self.clickhouse.get_pattern_metadata_batch(names, strict=True)
         rows = []
         for m in metrics:
             name = m['pattern_name']

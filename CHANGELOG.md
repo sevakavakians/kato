@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A failed read is never written back as empty data.** Pattern metadata is
+  read, merged and written back as a full row, and the newest row wins every
+  column. The read turned any ClickHouse error into "no row", so a failure
+  wrote empty emotives and metadata, or NULL entropy and TF vectors, over good
+  data -- history that cannot be recomputed. Now every write path reads
+  strictly and fails before writing anything:
+  - a learn whose metadata read fails answers `503` and writes nothing (no
+    frequency increment, no row); retrying it is safe;
+  - finalize-training reads every chunk before writing; one failed chunk used
+    to wipe the emotives and metadata of up to 500 patterns. It also refuses
+    (`500 DATA_CONSISTENCY_ERROR`, nothing written) when Redis holds no symbol
+    statistics for the node's patterns, instead of storing
+    `global_normalized_entropy = 0` for every pattern;
+  - the purge's affinity estimate reads strictly; a failed read used to record
+    "contributed nothing", leaving the pattern's affinity behind forever. The
+    pattern stays retired and the purge can be re-run;
+  - a Qdrant that cannot answer no longer reads as "no collection": a purge
+    used to report its vectors deleted (and clear-all answered `200`) while
+    the points stayed in Qdrant. The purge now leaves the pattern resumable,
+    and clear-all answers `503` and can be repeated.
+  Two related fixes need no fault to show: a pattern learned again after its
+  Redis frequency was lost (a Redis loss before rehydration) keeps its stored
+  emotives and metadata instead of having them replaced; and
+  `KatoProcessor.update_pattern` keeps the pattern's metadata (it wrote `{}`),
+  stores emotives in the same shape learning does, and accepts `None` for an
+  unchanged frequency or emotives. Read-only paths (predictions) still degrade
+  instead of failing. `StorageError` and `DataConsistencyError` now pass
+  through the learn, observe and clear-all wrappers with their status codes.
 - **A session save that fails is reported instead of answered with success.**
   Saving a session swallowed every Redis error, and the endpoints ignored the
   result: the client got `200` while Redis still held the old state, so after a

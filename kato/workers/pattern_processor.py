@@ -4,7 +4,7 @@ from collections import Counter, OrderedDict, deque
 from itertools import chain
 from math import log2
 from os import environ
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Union
 
 from kato.config.session_config import SessionConfiguration
 from kato.exceptions import DataConsistencyError
@@ -483,11 +483,33 @@ class PatternProcessor:
                 'time_ms': round((time.perf_counter() - start) * 1000, 2)
             }
 
-        # Load corpus-level statistics needed for normalized entropy metrics
+        # Load corpus-level statistics needed for normalized entropy metrics.
+        # Read strictly: values computed from statistics Redis could not
+        # return would be stored as if they were real.
         all_symbols = self.superkb.redis_writer.get_all_symbols_batch()
         total_symbols = len(all_symbols)
-        global_metadata = self.superkb.redis_writer.get_global_metadata()
+        global_metadata = self.superkb.redis_writer.get_global_metadata(strict=True)
         total_unique_patterns = global_metadata.get('total_unique_patterns', 1)
+        if total_unique_patterns <= 0 or not all_symbols:
+            # ClickHouse holds patterns but Redis holds no statistics for them:
+            # the state after a Redis loss (or eviction) before rehydration.
+            # Computing now would store global_normalized_entropy = 0 for every
+            # pattern.
+            from kato.exceptions import DataConsistencyError
+
+            raise DataConsistencyError(
+                resource_id=self.superkb.id,
+                consistency_type="symbol_statistics_missing",
+                expected_value=f"statistics for {len(result.result_rows)} patterns",
+                actual_value={"total_unique_patterns": total_unique_patterns,
+                              "symbols": total_symbols},
+                message=(f"finalize-training: ClickHouse holds {len(result.result_rows)} patterns "
+                         f"for {self.superkb.id} but Redis holds no symbol statistics for them; "
+                         "nothing was written"),
+                context={"safe_recovery": [
+                    "Rehydrate the node's Redis statistics from ClickHouse "
+                    "(scripts/rehydrate_redis.py), then run finalize-training again"]},
+            )
 
         # Build symbol_probability_cache: P(symbol) = pattern_member_frequency / total_unique_patterns
         symbol_probability_cache = {}
@@ -582,33 +604,69 @@ class PatternProcessor:
         self.query_manager.invalidate_caches()
         return 'deleted'
 
-    def update_pattern(self, name: str, frequency: int, emotives: dict[str, list[float]]) -> Optional[dict[str, Any]]:
-        """Update a pattern's frequency and emotional values.
+    def update_pattern(
+        self,
+        name: str,
+        frequency: Optional[int] = None,
+        emotives: Optional[Union[dict[str, list[float]], list[dict[str, float]]]] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Admin update of a pattern's frequency and/or emotives window.
 
         Args:
             name: Pattern name to update.
-            frequency: New frequency value.
-            emotives: Dictionary of emotional values.
+            frequency: New frequency value; None leaves it unchanged.
+            emotives: New emotives window, either in the stored (learn) shape,
+                a list of {emotive: value} dicts oldest first, or as
+                {emotive: [values, oldest first]}, which is converted to the
+                stored shape. None leaves the stored window unchanged.
+
+        The pattern's stored row is read first, strictly: its metadata and
+        precomputed metrics are written back unchanged, and if the read fails
+        (StorageError) nothing is written. The update sets absolute values, so
+        it is safe to repeat.
 
         Returns:
-            Updated pattern document or None if not found.
+            {name, frequency, emotives (as given), stored_emotives}.
 
         Raises:
-            Exception: If emotive array exceeds persistence limit.
+            Exception: If an emotives window exceeds the persistence limit.
+            StorageError: The stored row could not be read; nothing changed.
         """
-        for emotive, values_list in emotives.items():
-            if len(values_list) > self.persistence:
-                raise Exception(f'{emotive} array length ({len(values_list)}) exceeds system persistence ({self.persistence})')
+        window = self._emotives_window(emotives)
+        prev = self.superkb.metadata_router.get_metadata_for_merge(name)
+
         # Admin override: explicitly set frequency in Redis (the only path that bypasses
-        # the SETNX/INCR atomic flow), then upsert emotives via the router.
-        # total_pattern_frequencies moves by the difference in the same step.
-        self.superkb.redis_writer.set_frequency(name, frequency)
+        # the SETNX/INCR atomic flow). total_pattern_frequencies moves by the
+        # difference in the same step.
+        if frequency is not None:
+            self.superkb.redis_writer.set_frequency(name, frequency)
+        stored_emotives = window if window is not None else prev.get('emotives', [])
         self.superkb.metadata_router.upsert_pattern_metadata(
             pattern_name=name,
-            emotives=emotives,
-            metadata=None,
+            emotives=stored_emotives,
+            metadata=prev.get('metadata', {}),
+            prev=prev,
         )
-        return {'name': name, 'frequency': frequency, 'emotives': emotives}
+        return {'name': name, 'frequency': frequency, 'emotives': emotives,
+                'stored_emotives': stored_emotives}
+
+    def _emotives_window(self, emotives) -> Optional[list[dict[str, float]]]:
+        """An emotives argument in the stored shape (list of dicts), validated."""
+        if emotives is None:
+            return None
+        if isinstance(emotives, dict):
+            for emotive, values_list in emotives.items():
+                if len(values_list) > self.persistence:
+                    raise Exception(f'{emotive} array length ({len(values_list)}) exceeds system persistence ({self.persistence})')
+            longest = max((len(v) for v in emotives.values()), default=0)
+            return [
+                {emotive: values[i] for emotive, values in emotives.items() if i < len(values)}
+                for i in range(longest)
+            ]
+        window = list(emotives)
+        if len(window) > self.persistence:
+            raise Exception(f'emotives window length ({len(window)}) exceeds system persistence ({self.persistence})')
+        return window
 
     async def predict_from(
         self,
@@ -1151,13 +1209,17 @@ class PatternProcessor:
         if ledger is not None:
             return ledger
 
-        metadata = clickhouse_writer.get_pattern_metadata_batch([name]).get(name, {})
+        # Both reads strict: a failed read taken as "no emotives" or "frequency
+        # 0" would record a contribution of nothing in the snapshot, and the
+        # pattern's affinity would never be reversed. Raising leaves the pattern
+        # retired, so the purge can be re-run once the store answers.
+        metadata = clickhouse_writer.get_pattern_metadata_batch([name], strict=True).get(name, {})
         emotives = metadata.get('emotives') or []
         if not emotives:
             return {}
 
         averaged = average_emotives(emotives)
-        frequency = redis_writer.get_frequency(name)
+        frequency = redis_writer.get_frequency(name, strict=True)
         exact = frequency == 1 and len(emotives) <= self.superkb.persistence
 
         if exact:

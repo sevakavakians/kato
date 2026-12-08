@@ -5,13 +5,15 @@ Extracted from KatoProcessor for better modularity.
 """
 
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from kato.exceptions import (
+    DataConsistencyError,
     LearningError,
     PatternProcessingError,
     ResourceNotFoundError,
     RetiredPatternError,
+    StorageError,
     ValidationError,
 )
 from kato.workers.pattern_processor import PredictionResult
@@ -76,10 +78,13 @@ class PatternOperations:
                 return f"PTRN|{name}"
             logger.debug(f"No pattern learned from {len(stm)} event(s)")
             return ""
-        except RetiredPatternError:
-            # Not a learning failure: the caller retired this pattern and can
-            # un-retire it. Wrapping it in LearningError would surface as a 500,
-            # because LearningError is absent from the handler's status map.
+        except (RetiredPatternError, StorageError, DataConsistencyError):
+            # Not learning failures to re-wrap: a retired pattern (409, the
+            # caller can un-retire it), a store that could not answer (503,
+            # nothing written, retry), a consistency problem (500 with its
+            # recovery). Wrapping them in LearningError would turn all three
+            # into a bare 500, because LearningError is absent from the
+            # handler's status map.
             raise
         except Exception as e:
             logger.error(f"Failed to learn pattern: {e}")
@@ -130,10 +135,13 @@ class PatternOperations:
             logger.debug("No pattern learned (STM empty or single event)")
             return ""
 
-        except RetiredPatternError:
-            # Not a learning failure: the caller retired this pattern and can
-            # un-retire it. Wrapping it in LearningError would surface as a 500,
-            # because LearningError is absent from the handler's status map.
+        except (RetiredPatternError, StorageError, DataConsistencyError):
+            # Not learning failures to re-wrap: a retired pattern (409, the
+            # caller can un-retire it), a store that could not answer (503,
+            # nothing written, retry), a consistency problem (500 with its
+            # recovery). Wrapping them in LearningError would turn all three
+            # into a bare 500, because LearningError is absent from the
+            # handler's status map.
             raise
         except Exception as e:
             stm_state = MemoryManager.get_stm_from_pattern_processor(self.pattern_processor)
@@ -236,7 +244,8 @@ class PatternOperations:
                 )
 
     def update_pattern(self, name: str, frequency: Optional[int] = None,
-                      emotives: Optional[dict[str, list[float]]] = None) -> dict[str, Any]:
+                      emotives: Optional[Union[dict[str, list[float]], list[dict[str, float]]]] = None
+                      ) -> dict[str, Any]:
         """
         Update the frequency and/or emotives of a pattern.
 
@@ -272,7 +281,7 @@ class PatternOperations:
                        f"emotives={len(emotives) if emotives else 0} dimensions)")
             return result
 
-        except ValidationError:
+        except (ValidationError, StorageError):
             raise
         except Exception as e:
             raise PatternProcessingError(

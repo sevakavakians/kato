@@ -12,7 +12,7 @@ from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
 )
-from kato.exceptions import ObservationError, RetiredPatternError, ValidationError
+from kato.exceptions import KatoV2Exception, ObservationError, RetiredPatternError, ValidationError
 
 logger = logging.getLogger('kato.workers.observation_processor')
 
@@ -558,10 +558,12 @@ class ObservationProcessor:
                 result['vector_search'] = vector_search
             return result
 
-        except (ValidationError, ObservationError, RetiredPatternError):
-            # Re-raise known exceptions. RetiredPatternError is caught by
-            # check_auto_learning today; should it ever escape, it must reach
-            # the handler as a 409 RETIRED_PATTERN, not be wrapped into a 500.
+        except (ValidationError, ObservationError, KatoV2Exception):
+            # Re-raise known exceptions. Typed KATO errors keep their status:
+            # RetiredPatternError (409; caught by check_auto_learning today),
+            # StorageError from an auto-learn whose metadata read failed (503,
+            # nothing written), DataConsistencyError (500 with its recovery).
+            # Wrapped into ObservationError they would all be a bare 500.
             raise
         except Exception as e:
             # Wrap unknown exceptions

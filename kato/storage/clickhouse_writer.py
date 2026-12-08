@@ -602,7 +602,7 @@ class ClickHouseWriter:
             logger.error(f"Failed to batch write {len(rows)} metadata rows: {e}")
             raise
 
-    def get_pattern_metadata_batch(self, names: list[str]) -> dict[str, dict]:
+    def get_pattern_metadata_batch(self, names: list[str], *, strict: bool = False) -> dict[str, dict]:
         """
         Batch fetch metadata for multiple patterns.
 
@@ -612,6 +612,16 @@ class ClickHouseWriter:
         time.time_ns() stamp, so same-second re-writes are ordered correctly
         (the prior DateTime `updated_at` version tied at 1-second resolution
         and could return a stale row).
+
+        Args:
+            names: Pattern names (plain hashes).
+            strict: Raise StorageError if any part of the read fails. Every
+                caller that writes rows built from this read must pass True:
+                a failed read returned as "no rows" makes it write empty
+                emotives/metadata or NULL metrics over good data, and argMax
+                then serves the newer, empty row. The default (False) suits
+                read-only callers (predictions), which degrade instead: a chunk
+                that fails is logged and left out of the result.
 
         Returns:
             Dict mapping pattern_name → {emotives, metadata, entropy,
@@ -625,70 +635,83 @@ class ClickHouseWriter:
         # Chunk here, at the point the IN list is built, rather than leaving it
         # to callers. The names are expanded into the statement text, and
         # ClickHouse rejects anything over max_query_size (262144 bytes) -- at
-        # ~42 bytes per quoted SHA1 that is roughly 6000 names. The failure is
-        # silent from a caller's point of view: the except below logs and returns
-        # {}, so predictions quietly fall back to frequency=1 and runtime
-        # entropy. Two call sites were passing unbounded lists.
-        if len(names) > METADATA_QUERY_CHUNK:
-            merged: dict[str, dict] = {}
-            for start in range(0, len(names), METADATA_QUERY_CHUNK):
-                merged.update(
-                    self.get_pattern_metadata_batch(names[start:start + METADATA_QUERY_CHUNK])
+        # ~42 bytes per quoted SHA1 that is roughly 6000 names.
+        merged: dict[str, dict] = {}
+        for start in range(0, len(names), METADATA_QUERY_CHUNK):
+            chunk = names[start:start + METADATA_QUERY_CHUNK]
+            try:
+                merged.update(self._query_metadata_chunk(chunk))
+            except Exception as e:
+                logger.error(
+                    f"Failed to batch get pattern metadata for {len(chunk)} patterns "
+                    f"(names {start}..{start + len(chunk) - 1} of {len(names)}): {e}"
                 )
-            return merged
+                if strict:
+                    from kato.exceptions import StorageError
 
-        try:
-            result = self.client.query(
-                """
-                SELECT
-                  name,
-                  argMax(emotives, version)                  AS emotives,
-                  argMax(metadata, version)                  AS metadata,
-                  argMax(entropy, version)                   AS entropy,
-                  argMax(normalized_entropy, version)        AS normalized_entropy,
-                  argMax(global_normalized_entropy, version) AS global_normalized_entropy,
-                  argMax(tf_vector, version)                 AS tf_vector
-                FROM kato.patterns_metadata
-                WHERE kb_id = %(kb_id)s AND name IN %(names)s
-                GROUP BY name
-                """,
-                parameters={'kb_id': self.kb_id, 'names': tuple(names)},
-            )
-            out: dict[str, dict] = {}
-            for row in result.result_rows:
-                (
-                    name,
-                    emotives_str,
-                    metadata_str,
-                    entropy,
-                    norm_entropy,
-                    global_norm_entropy,
-                    tf_str,
-                ) = row
-                entry: dict[str, Any] = {'name': name}
-                try:
-                    entry['emotives'] = json.loads(emotives_str) if emotives_str else []
-                except (json.JSONDecodeError, TypeError):
-                    entry['emotives'] = []
-                try:
-                    entry['metadata'] = json.loads(metadata_str) if metadata_str else {}
-                except (json.JSONDecodeError, TypeError):
-                    entry['metadata'] = {}
-                if entropy is not None:
-                    entry['entropy'] = float(entropy)
-                if norm_entropy is not None:
-                    entry['normalized_entropy'] = float(norm_entropy)
-                if global_norm_entropy is not None:
-                    entry['global_normalized_entropy'] = float(global_norm_entropy)
-                try:
-                    entry['tf_vector'] = json.loads(tf_str) if tf_str else {}
-                except (json.JSONDecodeError, TypeError):
-                    entry['tf_vector'] = {}
-                out[name] = entry
-            return out
-        except Exception as e:
-            logger.error(f"Failed to batch get pattern metadata for {len(names)} patterns: {e}")
-            return {}
+                    raise StorageError(
+                        storage_type="clickhouse",
+                        operation="read patterns_metadata",
+                        resource_id=self.kb_id,
+                        message=f"Could not read pattern metadata for {self.kb_id}: {e}",
+                        context={
+                            "names_requested": len(names),
+                            "failed_chunk_start": start,
+                            "failed_chunk_size": len(chunk),
+                        },
+                    ) from e
+        return merged
+
+    def _query_metadata_chunk(self, names: list[str]) -> dict[str, dict]:
+        """One metadata query for at most METADATA_QUERY_CHUNK names. Raises on failure."""
+        result = self.client.query(
+            """
+            SELECT
+              name,
+              argMax(emotives, version)                  AS emotives,
+              argMax(metadata, version)                  AS metadata,
+              argMax(entropy, version)                   AS entropy,
+              argMax(normalized_entropy, version)        AS normalized_entropy,
+              argMax(global_normalized_entropy, version) AS global_normalized_entropy,
+              argMax(tf_vector, version)                 AS tf_vector
+            FROM kato.patterns_metadata
+            WHERE kb_id = %(kb_id)s AND name IN %(names)s
+            GROUP BY name
+            """,
+            parameters={'kb_id': self.kb_id, 'names': tuple(names)},
+        )
+        out: dict[str, dict] = {}
+        for row in result.result_rows:
+            (
+                name,
+                emotives_str,
+                metadata_str,
+                entropy,
+                norm_entropy,
+                global_norm_entropy,
+                tf_str,
+            ) = row
+            entry: dict[str, Any] = {'name': name}
+            try:
+                entry['emotives'] = json.loads(emotives_str) if emotives_str else []
+            except (json.JSONDecodeError, TypeError):
+                entry['emotives'] = []
+            try:
+                entry['metadata'] = json.loads(metadata_str) if metadata_str else {}
+            except (json.JSONDecodeError, TypeError):
+                entry['metadata'] = {}
+            if entropy is not None:
+                entry['entropy'] = float(entropy)
+            if norm_entropy is not None:
+                entry['normalized_entropy'] = float(norm_entropy)
+            if global_norm_entropy is not None:
+                entry['global_normalized_entropy'] = float(global_norm_entropy)
+            try:
+                entry['tf_vector'] = json.loads(tf_str) if tf_str else {}
+            except (json.JSONDecodeError, TypeError):
+                entry['tf_vector'] = {}
+            out[name] = entry
+        return out
 
     def delete_pattern_metadata(self, name: str) -> bool:
         """Delete a single pattern's metadata row (async ALTER ... DELETE)."""

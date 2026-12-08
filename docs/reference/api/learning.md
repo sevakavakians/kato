@@ -194,7 +194,12 @@ POST /sessions/{session_id}/finalize-training
 **Errors**:
 
 - `404 Not Found`: Session not found or expired
-- `500 Internal Server Error`: ClickHouse unavailable
+- `503 Service Unavailable` (`STORAGE_ERROR`): a store could not be read;
+  nothing was written, so the request can be repeated
+- `500 Internal Server Error` (`DATA_CONSISTENCY_ERROR`): ClickHouse holds
+  patterns for the node but Redis holds no symbol statistics for them (after a
+  Redis loss); nothing was written. Rehydrate Redis from ClickHouse
+  (`scripts/rehydrate_redis.py`), then run finalize-training again
 
 **Example**:
 

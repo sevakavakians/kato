@@ -133,12 +133,15 @@ class VectorStore(ABC):
         pass
 
     @abstractmethod
-    async def collection_exists(self, collection_name: str) -> bool:
+    async def collection_exists(self, collection_name: str, *, strict: bool = False) -> bool:
         """
         Check if a collection exists.
 
         Args:
             collection_name: Name of the collection
+            strict: Raise StorageError when the store cannot answer, instead
+                of returning False. Callers that treat "absent" as "nothing to
+                do" (deletes) must pass True.
 
         Returns:
             True if collection exists, False otherwise

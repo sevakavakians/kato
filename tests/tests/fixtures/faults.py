@@ -114,16 +114,18 @@ class StackFaults:
 
     @staticmethod
     def complement_patterns(prefix: str) -> list[str]:
-        """ACL key globs that match every key not starting with `prefix`.
+        """ACL key selectors granting read+write on every key not starting with `prefix`.
 
         Redis ACLs only grant, so "everything except prefix*" is spelled as the
-        union of "differs from prefix at position i" for every i.
+        union of "differs from prefix at position i" for every i. Each grants
+        RW, not just W: a command that reads and writes one key (INCR, HINCRBY,
+        EXPIRE) needs a single pattern granting both.
         """
         patterns = []
         for i, ch in enumerate(prefix):
             head = re.sub(r"([*?\[\]\\])", r"\\\1", prefix[:i])
             ch_escaped = "\\" + ch if ch in "^]\\-" else ch
-            patterns.append(f"%W~{head}[^{ch_escaped}]*")
+            patterns.append(f"%RW~{head}[^{ch_escaped}]*")
         return patterns
 
     @contextmanager

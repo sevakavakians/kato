@@ -119,8 +119,13 @@ def test_redis_deny_writes_hits_only_the_prefix(live_stack, faults):
         assert app.get(session_key) == "before", "reads of the denied prefix must still work"
         for k in other_keys:
             assert app.set(k, "v"), f"write to {k} must still work"
+        counter = f"test_harness:{uuid.uuid4().hex}"
+        assert app.hincrby(counter, "f", 1) == 1, "read-modify-write commands on other keys must work"
+        assert app.incr(counter + ":n") == 1
+        with pytest.raises(redis.exceptions.NoPermissionError):
+            app.expire(session_key, 100)
     assert app.set(session_key, "after")
-    app.delete(session_key, *other_keys)
+    app.delete(session_key, counter, counter + ":n", *other_keys)
 
 
 @pytest.mark.parametrize("service", ["clickhouse", "redis", "qdrant"])

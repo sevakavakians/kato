@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Sessions in use are no longer deleted as expired.** A session's expiry is
+  now read from its Redis key's TTL, which every access extends. KATO used to
+  trust an `expires_at` stored in the session record, which only a save
+  rewrote, so a session that was only being read (polling `/stm` or
+  `/predictions`, the observe-sequence heartbeat) was deleted once its TTL had
+  passed since its last write, and deleting it recursed until Python's
+  recursion limit. `/exists` no longer deletes anything.
+- **`POST /sessions/{id}/extend` sets a TTL that lasts.** The new TTL, counted
+  from now, also becomes the session's sliding window; it used to be undone by
+  the next access. TTLs on create and extend must be 1 to 86400 seconds (422
+  otherwise): a negative TTL used to give a 500 on create, and 0 on extend
+  deleted the session while answering 200.
+- The create-session response reports the session's actual TTL; it said 3600
+  whenever no TTL was given, whatever `SESSION_TTL` was.
+- A save never brings back a session that expired or was deleted while the
+  request ran.
 - **A Redis that stops answering no longer holds requests forever.** No Redis
   client set a socket timeout, so while Redis was paused, partitioned or
   swapping, every request that touched it waited until Redis came back. Every

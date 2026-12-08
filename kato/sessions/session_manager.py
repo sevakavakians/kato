@@ -333,7 +333,9 @@ class SessionManager:
             return False
 
         session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
-        logger.info(f"Extended session {session_id} by {ttl_seconds}s")
+        # The new TTL is also the sliding window for later accesses.
+        session.ttl_seconds = ttl_seconds
+        logger.info(f"Extended session {session_id}: TTL {ttl_seconds}s from now")
         return True
 
     async def cleanup_expired_sessions(self) -> int:

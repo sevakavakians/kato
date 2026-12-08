@@ -9,7 +9,6 @@ import time
 
 import pytest
 import requests
-
 from fixtures.livestack import expect_fixed, new_node
 
 pytestmark = [pytest.mark.live, pytest.mark.bug("P3")]

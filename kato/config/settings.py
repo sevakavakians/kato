@@ -325,6 +325,10 @@ class PerformanceConfig(BaseSettings):
     model_config = ConfigDict(env_prefix='')
 
 
+# Longest session TTL a client may ask for (create, extend) or configure.
+SESSION_TTL_MAX = 86400
+
+
 class SessionConfig(BaseSettings):
     """Session management configuration."""
 
@@ -332,7 +336,7 @@ class SessionConfig(BaseSettings):
         3600,
         json_schema_extra={'env': 'SESSION_TTL'},
         ge=60,
-        le=86400,
+        le=SESSION_TTL_MAX,
         description="Session time-to-live in seconds"
     )
 

@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from kato.api.schemas import (
     CreateSessionRequest,
@@ -44,6 +44,7 @@ from kato.api.schemas.session_extra import (
     STMClearedResponse,
     TestResponse,
 )
+from kato.config.settings import SESSION_TTL_MAX
 from kato.exceptions import RetiredPatternError
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -116,7 +117,7 @@ async def create_session(request: CreateSessionRequest):
         node_id=session.node_id,
         created_at=session.created_at,
         expires_at=session.expires_at,
-        ttl_seconds=request.ttl_seconds or 3600,  # Use provided TTL or default
+        ttl_seconds=session.ttl_seconds,
         metadata=session.metadata,
         session_config=effective_config
     )
@@ -162,32 +163,20 @@ async def check_session_exists(session_id: str):
         if not app_state.session_manager._connected:
             await app_state.session_manager.initialize()
 
-        key = f"{app_state.session_manager.key_prefix}{session_id}"
-        exists = await app_state.session_manager.redis_client.exists(key)
+        manager = app_state.session_manager
+        key = f"{manager.key_prefix}{session_id}"
+        # A session key exists until its TTL runs out, so existing means live.
+        # Nothing here deletes or extends anything.
+        if await manager.redis_client.exists(key):
+            return {"exists": True, "expired": False, "session_id": session_id}
 
-        if not exists:
-            return {
-                "exists": False,
-                "expired": False,
-                "session_id": session_id
-            }
-
-        # Session exists in Redis, check if it's expired
-        session = await app_state.session_manager.get_session(session_id, check_only=True)
-        if not session:
-            # Exists but get_session returned None = expired (and now deleted)
-            return {
-                "exists": False,  # Was deleted
-                "expired": True,  # But it was expired
-                "session_id": session_id
-            }
-
-        # Session exists and is valid
-        return {
-            "exists": True,
-            "expired": False,
-            "session_id": session_id
-        }
+        # Gone. A session that is still in the active-sessions index was
+        # created and never explicitly deleted, so its TTL ran out. Tidy the
+        # index entry while here.
+        expired = bool(await manager.redis_client.sismember(manager.active_sessions_key, session_id))
+        if expired:
+            await manager.redis_client.srem(manager.active_sessions_key, session_id)
+        return {"exists": False, "expired": expired, "session_id": session_id}
 
     # Fallback for non-Redis session manager
     session = await app_state.session_manager.get_session(session_id, check_only=True)
@@ -347,8 +336,15 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
 
 
 @router.post("/{session_id}/extend", response_model=SessionExtendResponse)
-async def extend_session(session_id: str, ttl_seconds: int = 3600):
-    """Extend session expiration"""
+async def extend_session(
+    session_id: str,
+    ttl_seconds: int = Query(3600, ge=1, le=SESSION_TTL_MAX,
+                             description="New TTL in seconds, counted from now"),
+):
+    """Give a session a new TTL, counted from now.
+
+    The new TTL also becomes the session's sliding window for later accesses.
+    """
     from kato.services.kato_fastapi import app_state
 
     extended = await app_state.session_manager.extend_session(session_id, ttl_seconds)

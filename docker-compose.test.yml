@@ -38,7 +38,10 @@ services:
       - ./config/clickhouse/logging.xml:/etc/clickhouse-server/config.d/logging.xml:ro
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
-    mem_limit: 3g
+    # Same cap as the deployment. ClickHouse sizes its background pool from
+    # it: under 3g it chose 3 slots, fewer than the 20 free slots a mutation
+    # waits for, so ALTER ... DELETE never ran. A limit, not a reservation.
+    mem_limit: 8g
     networks: [livetest]
     healthcheck:
       # Connect through the container IP: during init the entrypoint's temporary

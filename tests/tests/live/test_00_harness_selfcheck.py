@@ -55,6 +55,25 @@ def test_kato_app_can_run_every_statement_kato_issues(live_stack, faults):
         assert resp.status_code == 200, f"kato_app cannot run {sql[:60]!r}: {resp.text[:300]}"
 
 
+def test_clickhouse_mutations_actually_apply(live_stack):
+    """KATO's purges and clears are ALTER ... DELETE mutations; they must run here as in production."""
+    import time
+
+    kb = f"test_harness_{uuid.uuid4().hex[:8]}"
+    clickhouse_http(
+        f"INSERT INTO kato.patterns_metadata (kb_id, name, version) VALUES ('{kb}', 'probe', 1)")
+    clickhouse_http(f"ALTER TABLE kato.patterns_metadata DELETE WHERE kb_id = '{kb}'")
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if clickhouse_http(
+                f"SELECT count() FROM kato.patterns_metadata WHERE kb_id = '{kb}'").strip() == "0":
+            return
+        time.sleep(0.5)
+    pending = clickhouse_http(
+        "SELECT count() FROM system.mutations WHERE database = 'kato' AND is_done = 0").strip()
+    pytest.fail(f"an ALTER ... DELETE did not apply within 30 s ({pending} mutations pending)")
+
+
 def test_clickhouse_revoke_reaches_the_next_query_and_only_that_privilege(live_stack, faults):
     assert _ch_as_app("SELECT count() FROM kato.patterns_metadata").status_code == 200
     with faults.clickhouse_revoke("SELECT", "kato.patterns_metadata"):

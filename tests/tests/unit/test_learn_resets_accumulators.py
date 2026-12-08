@@ -105,6 +105,14 @@ async def test_learn_endpoint_resets_accumulators(monkeypatch):
                           list(state.metadata_accumulator)))
             return True
 
+        # The learn receipt that makes a retried learn safe (session manager
+        # interface); this test does not retry, so no receipt is ever found.
+        async def get_learn_receipt(self, session_id):
+            return None
+
+        async def put_learn_receipt(self, session_id, receipt, ttl_seconds):
+            return True
+
     class FakeProcessorManager:
         async def get_processor(self, node_id, config):
             return FakeProcessor()

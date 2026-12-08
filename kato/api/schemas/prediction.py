@@ -14,6 +14,13 @@ class LearnResult(BaseModel):
     session_id: Optional[str] = Field(None, description="Session ID")
     processor_id: Optional[str] = Field(None, description="Processor ID for v1 compatibility")
     message: Optional[str] = Field(None, description="Human-readable message")
+    replayed: bool = Field(
+        False,
+        description=(
+            "True when this request finished an earlier learn of the same STM whose "
+            "session save had failed; the pattern was not learned a second time"
+        ),
+    )
 
 
 class FinalizeTrainingResult(BaseModel):

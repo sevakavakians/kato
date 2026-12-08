@@ -8,6 +8,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A session save that fails is reported instead of answered with success.**
+  Saving a session swallowed every Redis error, and the endpoints ignored the
+  result: the client got `200` while Redis still held the old state, so after a
+  learn the STM was never cleared and the next learn counted the same events
+  again. Now:
+  - when nothing durable happened (config update, clear-stm, observe without
+    auto-learn), or the operation is safe to repeat (retire, purge), the
+    response is `503 STORAGE_ERROR`, which clients retry;
+  - `learn` writes a receipt before saving, so its `503` is safe to retry: the
+    retry does not learn the pattern again and answers `"replayed": true`;
+  - when a pattern was already learned and the client must not blindly re-send
+    (observe that auto-learned, observe-sequence that learned), the response is
+    `500 DATA_CONSISTENCY_ERROR` with the learned patterns in
+    `context.persisted` and `context.safe_recovery`;
+  - clear-stm and clear-all no longer report a failed save as `404`, and
+    clear-all now clears the session's STM before the node's memory, so a
+    failed save no longer leaves the memory wiped;
+  - a Redis read error is a `503`, no longer a `404` that made clients
+    recreate a session that still existed;
+  - observe-sequence that fails part way after learning saves the session as
+    far as it got and reports where to resume.
+  `StorageError` and `DataConsistencyError` responses carry recovery
+  suggestions saying whether to retry. A KATO error raised in the session
+  middleware is answered with its structured response, no longer a bare 500.
 - **Sessions in use are no longer deleted as expired.** A session's expiry is
   now read from its Redis key's TTL, which every access extends. KATO used to
   trust an `expires_at` stored in the session record, which only a save

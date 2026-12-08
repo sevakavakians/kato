@@ -55,6 +55,11 @@ class SessionState:
     max_emotives_size: int = 1000
     max_metadata_size: int = 1000
 
+    # Bumped by every successful save. A learn receipt records the revision it
+    # was taken at, so a retried learn can tell "my save failed, the STM is
+    # the one I already learned" from "this STM was observed again later".
+    revision: int = 0
+
     def is_expired(self) -> bool:
         """Check if session has expired"""
         return datetime.now(timezone.utc) > self.expires_at
@@ -123,6 +128,7 @@ class SessionManager:
         """
         import traceback
         self.sessions: dict[str, SessionState] = {}
+        self.learn_receipts: dict[str, dict[str, Any]] = {}
         self.default_ttl = default_ttl_seconds
         self.session_locks: dict[str, asyncio.Lock] = {}
         self._cleanup_task = None
@@ -291,7 +297,17 @@ class SessionManager:
         # Enforce limits before saving
         session.enforce_limits()
 
+        session.revision += 1
         self.sessions[session.session_id] = session
+        return True
+
+    async def get_learn_receipt(self, session_id: str) -> Optional[dict[str, Any]]:
+        """The receipt of this session's last learn, if one was recorded."""
+        return self.learn_receipts.get(session_id)
+
+    async def put_learn_receipt(self, session_id: str, receipt: dict[str, Any], ttl_seconds: int) -> bool:
+        """Record a learn that happened (in memory, so it lives as long as the session)."""
+        self.learn_receipts[session_id] = receipt
         return True
 
     async def delete_session(self, session_id: str) -> bool:
@@ -309,6 +325,7 @@ class SessionManager:
 
         # Remove session
         del self.sessions[session_id]
+        self.learn_receipts.pop(session_id, None)
 
         # Remove lock
         if session_id in self.session_locks:

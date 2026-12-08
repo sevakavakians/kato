@@ -345,6 +345,31 @@ def get_recovery_suggestions(exc: KatoV2Exception) -> dict[str, Any]:
             "retry_delay_seconds": 5.0
         }
 
+    elif isinstance(exc, StorageError):
+        # Raised only where nothing durable happened or a retry is safe.
+        return {
+            "actions": [
+                "Retry the same request; it is safe to repeat",
+                "If it keeps failing, check the storage service named in context.storage_type"
+            ],
+            "retry_recommended": True,
+            "retry_delay_seconds": 1.0
+        }
+
+    elif isinstance(exc, DataConsistencyError):
+        # Part of the request took effect and part did not; a blind re-send
+        # would apply the durable part twice.
+        actions = ["Do not re-send the request unchanged; context.persisted lists what took effect"]
+        safe_recovery = exc.context.get("safe_recovery")
+        if isinstance(safe_recovery, list):
+            actions.extend(safe_recovery)
+        elif safe_recovery:
+            actions.append(safe_recovery)
+        return {
+            "actions": actions,
+            "retry_recommended": False
+        }
+
     return {}
 
 

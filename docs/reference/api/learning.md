@@ -37,14 +37,22 @@ the emotives and metadata of the observation that triggered it.
   "status": "learned",
   "pattern_name": "PTRN|abc123def456...",
   "session_id": "session-abc123...",
-  "message": "Learned pattern PTRN|abc123... from 5 events"
+  "message": "Learned pattern PTRN|abc123... from 5 events",
+  "replayed": false
 }
 ```
+
+**Safe to retry**: if the pattern is learned but the session cannot be saved
+afterwards, the response is `503 STORAGE_ERROR` with `context.replay_safe: true`
+and the STM is left as it was. Re-sending the request does not learn the
+pattern a second time: it finds the learn's receipt, finishes the save, and
+answers `200` with the same `pattern_name` and `"replayed": true`.
 
 **Errors**:
 
 - `404 Not Found`: Session not found or expired
 - `400 Bad Request`: Cannot learn from empty STM
+- `503 Service Unavailable`: a store could not complete the learn; retry
 
 **Example**:
 

@@ -12,6 +12,8 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from kato.exceptions import KatoV2Exception
+
 from .session_manager import SessionState
 
 logger = logging.getLogger('kato.sessions.middleware')
@@ -41,7 +43,20 @@ class SessionMiddleware(BaseHTTPMiddleware):
         self.session_manager = None
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        """Process request with session management"""
+        """Process request with session management.
+
+        A KATO error raised here (a store that cannot answer, for instance)
+        is turned into its structured response here. Exceptions raised inside
+        a BaseHTTPMiddleware never reach the app's exception handlers, so
+        without this they surfaced as a bare 500.
+        """
+        try:
+            return await self._dispatch(request, call_next)
+        except KatoV2Exception as exc:
+            from kato.exceptions.handlers import kato_v2_exception_handler
+            return await kato_v2_exception_handler(request, exc)
+
+    async def _dispatch(self, request: Request, call_next: Callable) -> Response:
 
         # Get session manager from app state if not set
         if self.session_manager is None:

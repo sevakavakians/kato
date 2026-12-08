@@ -12,17 +12,19 @@ import contextlib
 import json
 import logging
 import uuid
+from dataclasses import fields as dataclass_fields
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import redis.asyncio as redis
-from redis.exceptions import WatchError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ReadOnlyError, RedisError, WatchError
 
 # Import SessionManager as base class only when needed
 import kato.sessions.session_manager as session_manager_module
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import SESSION_TTL_MAX, redis_socket_options
-from kato.exceptions import ConcurrencyError, ValidationError
+from kato.exceptions import ConcurrencyError, StorageError, ValidationError
 
 # Import event broadcaster for WebSocket notifications
 from kato.websocket import get_event_broadcaster
@@ -146,7 +148,10 @@ class RedisSessionManager(session_manager_module.SessionManager):
         if 'predictions' not in session_dict:
             session_dict['predictions'] = []
 
-        return SessionState(**session_dict)
+        # Ignore fields this build does not know, so a record written by a
+        # newer build still loads.
+        known = {f.name for f in dataclass_fields(SessionState)}
+        return SessionState(**{k: v for k, v in session_dict.items() if k in known})
 
     async def initialize(self):
         """Initialize Redis connection with thread-safe locking"""
@@ -457,42 +462,102 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
             return session
 
+        except RedisError as e:
+            # Redis could not answer. That is not "no such session": reporting
+            # it as one made clients recreate a session that still existed.
+            logger.error(f"Redis error reading session {session_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="read_session", resource_id=session_id,
+                message=f"Could not read session {session_id} from Redis: {e}",
+            ) from e
         except Exception as e:
             logger.error(f"Error getting session {session_id}: {e}")
             return None
 
     async def update_session(self, session: SessionState) -> bool:
         """
-        Update session in Redis.
-
-        Args:
-            session: SessionState to update
+        Save a session's state to Redis.
 
         Returns:
-            True if updated successfully
+            True when saved; False when the session no longer exists (it
+            expired or was deleted while the request ran) -- it is never
+            brought back.
+
+        Raises:
+            StorageError: Redis did not take the write. Connection drops and
+                a replica in read-only mode are retried briefly first; other
+                failures (out of memory, permissions, a timeout that already
+                used its budget) are not.
         """
         if not self._connected:
             await self.initialize()
 
+        # Enforce limits before saving
+        session.enforce_limits()
+
+        # The record carries the revision it will have once saved; roll it back
+        # if the save does not happen.
+        session.revision += 1
+        delays = (0.05, 0.15)
         try:
-            # Enforce limits before saving
-            session.enforce_limits()
+            for attempt in range(len(delays) + 1):
+                try:
+                    # Overwrite only a session that still exists (SET XX): a
+                    # save must never bring back a session that expired or was
+                    # deleted while the request ran. With auto-extend the save
+                    # restarts the sliding window; without it the key keeps its
+                    # remaining TTL (KEEPTTL).
+                    if self.auto_extend:
+                        session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=session.ttl_seconds)
+                        saved = await self._write_existing_session(session, ttl_seconds=session.ttl_seconds)
+                    else:
+                        saved = await self._write_existing_session(session, ttl_seconds=None)
+                    break
+                except (RedisConnectionError, ReadOnlyError) as e:
+                    if attempt == len(delays):
+                        raise
+                    logger.warning(f"Retrying save of session {session.session_id} after: {e}")
+                    await asyncio.sleep(delays[attempt])
+        except RedisError as e:
+            session.revision -= 1
+            logger.error(f"Could not save session {session.session_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="save_session", resource_id=session.session_id,
+                message=f"Could not save session {session.session_id} to Redis: {e}",
+            ) from e
 
-            # Overwrite only a session that still exists (SET XX): a save must
-            # never bring back a session that expired or was deleted while the
-            # request ran. With auto-extend the save restarts the sliding
-            # window; without it the key keeps its remaining TTL (KEEPTTL).
-            if self.auto_extend:
-                session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=session.ttl_seconds)
-                saved = await self._write_existing_session(session, ttl_seconds=session.ttl_seconds)
-            else:
-                saved = await self._write_existing_session(session, ttl_seconds=None)
-            if not saved:
-                logger.info(f"Session {session.session_id} expired or was deleted before it could be saved")
-            return saved
+        if not saved:
+            session.revision -= 1
+            logger.info(f"Session {session.session_id} expired or was deleted before it could be saved")
+        return saved
 
-        except Exception as e:
-            logger.error(f"Error updating session {session.session_id}: {e}")
+    # ------------------------------------------------------------ learn receipts
+
+    def _learn_receipt_key(self, session_id: str) -> str:
+        return f"kato:learn_receipt:{session_id}"
+
+    async def get_learn_receipt(self, session_id: str) -> Optional[dict[str, Any]]:
+        """The receipt of this session's last learn, if one was written."""
+        try:
+            raw = await self.redis_client.get(self._learn_receipt_key(session_id))
+        except RedisError as e:
+            raise StorageError(storage_type="redis", operation="read_learn_receipt",
+                               resource_id=session_id) from e
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+
+    async def put_learn_receipt(self, session_id: str, receipt: dict[str, Any], ttl_seconds: int) -> bool:
+        """Record a learn that happened; True if the receipt was stored."""
+        try:
+            await self.redis_client.set(self._learn_receipt_key(session_id), json.dumps(receipt),
+                                        ex=max(1, int(ttl_seconds)))
+            return True
+        except RedisError as e:
+            logger.warning(f"Could not write the learn receipt for {session_id}: {e}")
             return False
 
     async def delete_session(self, session_id: str) -> bool:
@@ -509,7 +574,16 @@ class RedisSessionManager(session_manager_module.SessionManager):
             await self.initialize()
 
         key = f"{self.key_prefix}{session_id}"
+        try:
+            return await self._delete_session(session_id, key)
+        except RedisError as e:
+            logger.error(f"Redis error deleting session {session_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="delete_session", resource_id=session_id,
+                message=f"Could not delete session {session_id} from Redis: {e}",
+            ) from e
 
+    async def _delete_session(self, session_id: str, key: str) -> bool:
         # Read the raw record for its node_id. Not get_session(): that one
         # extends the TTL and, in older code, deleted expired sessions by
         # calling back into this method, which recursed without end.
@@ -521,8 +595,9 @@ class RedisSessionManager(session_manager_module.SessionManager):
             except (json.JSONDecodeError, AttributeError):
                 logger.warning(f"Session {session_id} record is not valid JSON; deleting it anyway")
 
-        # Delete session from Redis
+        # Delete session from Redis, with its learn receipt
         deleted = await self.redis_client.delete(key)
+        await self.redis_client.delete(self._learn_receipt_key(session_id))
 
         # Drop from active-sessions index regardless of whether the key was
         # found (handles cleanup after TTL expiry without a prior delete call).
@@ -691,7 +766,13 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
         key = f"{self.key_prefix}{session_id}"
         logger.debug(f"Calling Redis EXISTS for key: {key}")
-        session_exists = await self.redis_client.exists(key)
+        try:
+            session_exists = await self.redis_client.exists(key)
+        except RedisError as e:
+            raise StorageError(
+                storage_type="redis", operation="check_session", resource_id=session_id,
+                message=f"Could not check session {session_id} in Redis: {e}",
+            ) from e
         logger.debug(f"Redis EXISTS returned: {session_exists} for {key}")
         if not session_exists:
             logger.debug(f"Session {session_id} NOT FOUND - returning None")
@@ -809,6 +890,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
             'max_stm_size': session.max_stm_size,
             'max_emotives_size': session.max_emotives_size,
             'max_metadata_size': session.max_metadata_size,
+            'revision': session.revision,
             'session_config': self._serialize_session_config(session.session_config) if session.session_config else None
         }
         return json.dumps(session_dict)

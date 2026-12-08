@@ -275,6 +275,44 @@ See [../error-codes.md](../error-codes.md) for complete error reference.
 }
 ```
 
+**Storage unavailable (503), safe to retry**: a store (Redis, ClickHouse,
+Qdrant) could not complete the request, and nothing durable happened, or the
+operation is safe to repeat (`learn` keeps a receipt so its retry does not
+learn the pattern twice). Retry the same request.
+```json
+{
+  "error": {
+    "type": "StorageError",
+    "code": "STORAGE_ERROR",
+    "message": "Could not save session session-abc... to Redis: ...",
+    "recoverable": true,
+    "context": {"storage_type": "redis", "operation": "save_session", "resource_id": "session-abc..."},
+    "recovery_suggestions": {"actions": ["Retry the same request; it is safe to repeat", "..."],
+                             "retry_recommended": true, "retry_delay_seconds": 1.0}
+  }
+}
+```
+
+**Partly applied (500), do not re-send unchanged**: part of the request took
+effect and the rest did not, so a blind re-send would apply the durable part
+twice. `context.persisted` lists what took effect (for example
+`auto_learned_pattern` or `learned_patterns`) and `context.safe_recovery` says
+how to continue.
+```json
+{
+  "error": {
+    "type": "DataConsistencyError",
+    "code": "DATA_CONSISTENCY_ERROR",
+    "recoverable": false,
+    "context": {
+      "persisted": {"auto_learned_pattern": "PTRN|..."},
+      "safe_recovery": ["The session still holds the STM from before this observation", "..."]
+    },
+    "recovery_suggestions": {"actions": ["..."], "retry_recommended": false}
+  }
+}
+```
+
 ## Best Practices
 
 ### 1. Session Lifecycle Management
@@ -292,7 +330,9 @@ See [../error-codes.md](../error-codes.md) for complete error reference.
 
 - Check for 404 (session expired) and recreate if needed
 - Handle vector dimension errors gracefully
-- Implement retry logic for 500 errors
+- Retry 503 responses; they are safe to repeat
+- Do not blindly re-send a request that got `DATA_CONSISTENCY_ERROR`; follow
+  `error.context.safe_recovery`
 
 ### 4. Performance
 

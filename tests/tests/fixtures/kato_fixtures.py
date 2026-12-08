@@ -11,11 +11,19 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import pytest
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
+
+try:
+    from fixtures.endpoints import clickhouse_http
+    from fixtures.endpoints import redis_client as endpoints_redis_client
+except ImportError:  # imported as tests.fixtures.kato_fixtures
+    from tests.fixtures.endpoints import clickhouse_http
+    from tests.fixtures.endpoints import redis_client as endpoints_redis_client
 
 # Try to import docker, but don't fail if it's not available
 try:
@@ -213,7 +221,22 @@ class KATOFastAPIFixture:
                 # Fall back to using existing service
                 self.use_docker = False
 
-        if not self.use_docker:
+        if not self.use_docker and os.environ.get("KATO_BASE_URL"):
+            # An explicit target (e.g. the isolated live-test stack) wins over
+            # every discovery mechanism below.
+            self.base_url = os.environ["KATO_BASE_URL"].rstrip("/")
+            self.port = urlparse(self.base_url).port or 80
+            try:
+                response = self.requests_session.get(f"{self.base_url}/health", timeout=5)
+                self.services_available = response.status_code == 200
+            except requests.exceptions.RequestException:
+                self.services_available = False
+            if self.services_available:
+                print(f"Using KATO service at {self.base_url} (KATO_BASE_URL)")
+                self._ensure_session()
+            else:
+                print(f"KATO_BASE_URL={self.base_url} is not answering /health")
+        elif not self.use_docker:
             # Use existing KATO service (for local development)
             # First try to discover dynamic ports
             discovered_port = self._discover_dynamic_port()
@@ -669,41 +692,19 @@ class KATOFastAPIFixture:
         response.raise_for_status()
         return response.json()
 
-    def _get_actual_kb_id(self, node_id: str, base_id: str = "kato") -> str:
+    def _get_actual_kb_id(self, node_id: str, base_id: Optional[str] = None) -> str:
+        """The kb_id KATO stores this node's data under.
+
+        Calls the production derivation (ProcessorManager._get_processor_id), so
+        the fixtures can never drift from what KATO writes. base_id defaults to
+        SERVICE_NAME, as in kato_fastapi.
         """
-        Get the actual kb_id used by ProcessorManager after truncation.
+        from types import SimpleNamespace
 
-        This replicates the logic from ProcessorManager._get_processor_id() to ensure
-        that test fixtures query Redis with the same kb_id that was used for storage.
+        from kato.processors.processor_manager import ProcessorManager
 
-        Args:
-            node_id: The node identifier (usually self.processor_id)
-            base_id: Base processor ID (default: "kato")
-
-        Returns:
-            The actual kb_id after truncation (if needed)
-        """
-        import hashlib
-
-        # Clean node_id (remove unsafe characters)
-        safe_node_id = node_id
-        for char in ['/', '\\', '.', '"', '$', '*', '<', '>', ':', '|', '?', '-', ' ']:
-            safe_node_id = safe_node_id.replace(char, '_')
-
-        # Clean base_id
-        safe_base_id = base_id.replace('-', '_')
-
-        # Check if truncation is needed (60 char limit)
-        full_name = f"{safe_node_id}_{safe_base_id}"
-
-        if len(full_name) > 60:
-            # Truncate using same logic as ProcessorManager
-            node_hash = hashlib.md5(safe_node_id.encode(), usedforsecurity=False).hexdigest()[:8]
-            max_node_length = 60 - len(safe_base_id) - 1 - 8 - 1
-            truncated_node = safe_node_id[:max_node_length]
-            return f"{truncated_node}_{node_hash}_{safe_base_id}"
-
-        return full_name
+        base = base_id if base_id is not None else os.environ.get("SERVICE_NAME", "kato")
+        return ProcessorManager._get_processor_id(SimpleNamespace(base_processor_id=base), node_id)
 
     def _get_clickhouse_metadata_field(self, pattern_name: str, field: str) -> Optional[str]:
         """Read a single metadata field from the ClickHouse patterns_metadata sidecar.
@@ -718,14 +719,15 @@ class KATOFastAPIFixture:
         clean_name = pattern_name[5:] if pattern_name.startswith('PTRN|') else pattern_name
         kb_id = self._get_actual_kb_id(self.processor_id)
 
+        if field not in ("emotives", "metadata", "entropy", "normalized_entropy",
+                         "global_normalized_entropy", "tf_vector"):
+            raise ValueError(f"unknown patterns_metadata field {field!r}")
         query = (
             f"SELECT argMax({field}, version) FROM kato.patterns_metadata "
-            f"WHERE kb_id = '{kb_id}' AND name = '{clean_name}' "
-            f"GROUP BY name FORMAT TabSeparatedRaw"
+            "WHERE kb_id = {kb:String} AND name = {name:String} "
+            "GROUP BY name FORMAT TabSeparatedRaw"
         )
-        resp = requests.post("http://localhost:8123/", data=query.encode("utf-8"))
-        resp.raise_for_status()
-        value = resp.text.rstrip("\n")
+        value = clickhouse_http(query, {"kb": kb_id, "name": clean_name}).rstrip("\n")
         if value == "":
             return None
         return value
@@ -775,11 +777,9 @@ class KATOFastAPIFixture:
         assert the migration left no per-pattern metadata in Redis. Frequency
         keys are intentionally NOT checked here (frequency stays in Redis).
         """
-        import redis
-
         clean_name = pattern_name[5:] if pattern_name.startswith('PTRN|') else pattern_name
         kb_id = self._get_actual_kb_id(self.processor_id)
-        redis_client = redis.Redis(host='localhost', port=6379, decode_responses=True)
+        redis_client = endpoints_redis_client()
         return any(
             redis_client.exists(f"{kb_id}:{key_type}:{clean_name}")
             for key_type in ('emotives', 'metadata')
@@ -797,8 +797,6 @@ class KATOFastAPIFixture:
         Returns:
             Frequency count (0 if key doesn't exist)
         """
-        import redis
-
         # Strip PTRN| prefix if present
         clean_name = pattern_name[5:] if pattern_name.startswith('PTRN|') else pattern_name
 
@@ -806,7 +804,7 @@ class KATOFastAPIFixture:
         kb_id = self._get_actual_kb_id(self.processor_id)
 
         # Connect to Redis
-        redis_client = redis.Redis(host='localhost', port=6379, decode_responses=True)
+        redis_client = endpoints_redis_client()
 
         # Query frequency key
         freq_key = f"{kb_id}:frequency:{clean_name}"

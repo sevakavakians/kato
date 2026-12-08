@@ -9,12 +9,14 @@ These tests validate:
 5. Affinity accumulation on pattern re-learning
 """
 
+import os
+
 import redis
 
 
 def _get_symbol_affinity(kato_fixture, symbol: str) -> dict:
     """Get affinity directly from Redis for a symbol."""
-    r = redis.Redis(host='localhost', port=6379, decode_responses=True)
+    r = redis.Redis.from_url(os.environ.get("KATO_TEST_REDIS_URL", "redis://localhost:6379/0"), decode_responses=True)
     kb_id = kato_fixture._get_actual_kb_id(kato_fixture.processor_id)
     affinity_key = f"{kb_id}:affinity:{symbol}"
     raw = r.hgetall(affinity_key)

@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **An isolated live-test stack and fault-injection harness.**
+  `docker-compose.test.yml` now defines compose project `kato-livetest`: its
+  own ClickHouse, Redis, Qdrant and a 4-worker KATO built from the working tree
+  or any git ref, on 127.0.0.1 ports 18000/18123/16379/16333 and its own
+  network and volumes. `tests/livestack/stack.sh` drives it and refuses any
+  configuration that names, binds or overlaps the deployment stack.
+  `tests/tests/live/` holds tests that read the real stores after real API
+  calls; `tests/tests/fixtures/faults.py` injects real store faults (a revoked
+  ClickHouse privilege, Redis OOM or a write-denied key prefix, a paused or
+  stopped store). `tests/livestack/red_green.sh` shows a live test fails on
+  the unfixed build and passes on the fix. See docs/developers/testing.md.
+
+### Changed
+- **`run_tests.sh` touches no containers by default.** It used to start and
+  stop the root compose stack and run `FLUSHALL` on the container named
+  `kato-redis`, which on a host running the deployment stack is the
+  deployment's Redis. It now runs pytest against the configured target, never
+  flushes anything, and passes every argument to pytest (it used to run only
+  the last test path it was given). `--stack up|reuse` runs against the
+  isolated live-test stack. `--no-start`/`--no-stop` are accepted and are the
+  default.
+- **`start.sh` refuses `start`, `stop`, `restart`, `clean`, `clean-data` and
+  `clean-all` while the deployment stack's containers or volumes exist,** because
+  the root `docker-compose.yml` resolves to the same container and volume names.
+  `clean-all` removes only volumes labelled as belonging to the root project.
+- **ClickHouse is pinned** to 26.11.13.2 by digest in `docker-compose.yml` and
+  `deployment/docker-compose.yml`, the build `:latest` resolved to when the
+  deployment was last started. The next `kato-manager.sh update` recreates the
+  ClickHouse container once (same image, same volumes). CI now tests the same
+  ClickHouse and Qdrant (v1.17.1) versions the compose files run.
+- Test helpers read one set of variables for the server and stores
+  (`KATO_BASE_URL`, `KATO_TEST_REDIS_URL`, `KATO_TEST_CLICKHOUSE_URL`,
+  `QDRANT_URL`; see `tests/tests/fixtures/endpoints.py`), and the fixtures
+  compute kb_ids with KATO's own function instead of a copy that had drifted.
+  The worker-topology tests skip instead of cloning the deployment's KATO
+  container unless `KATO_TOPOLOGY_ALLOW_DEPLOYMENT=1`.
+
 ## [8.1.0] - 2026-12-07
 
 ### Added

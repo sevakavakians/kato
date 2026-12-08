@@ -7,9 +7,13 @@ actual session persistence behavior.
 """
 
 
+import os
+
 import pytest
 
 from kato.sessions.redis_session_manager import RedisSessionManager
+
+TEST_REDIS_URL = os.environ.get("KATO_TEST_REDIS_URL", "redis://localhost:6379")
 
 
 @pytest.mark.asyncio
@@ -20,7 +24,7 @@ class TestRedisSessionManagerIntegration:
         """Test creating and retrieving a session from real Redis."""
         manager = RedisSessionManager(
             default_ttl_seconds=60,
-            redis_url="redis://localhost:6379"
+            redis_url=TEST_REDIS_URL
         )
 
         try:
@@ -52,7 +56,7 @@ class TestRedisSessionManagerIntegration:
         """Test deleting a session from real Redis."""
         manager = RedisSessionManager(
             default_ttl_seconds=60,
-            redis_url="redis://localhost:6379"
+            redis_url=TEST_REDIS_URL
         )
 
         try:
@@ -73,7 +77,7 @@ class TestRedisSessionManagerIntegration:
         """Test extending a session TTL in real Redis."""
         manager = RedisSessionManager(
             default_ttl_seconds=60,
-            redis_url="redis://localhost:6379"
+            redis_url=TEST_REDIS_URL
         )
 
         try:
@@ -99,7 +103,7 @@ class TestRedisSessionManagerIntegration:
         """Test that session updates persist to Redis."""
         manager = RedisSessionManager(
             default_ttl_seconds=60,
-            redis_url="redis://localhost:6379"
+            redis_url=TEST_REDIS_URL
         )
 
         try:

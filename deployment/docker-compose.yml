@@ -1,7 +1,7 @@
 services:
   # ClickHouse for pattern data storage
   clickhouse:
-    image: clickhouse/clickhouse-server:latest
+    image: clickhouse/clickhouse-server:26.11.13.2@sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0
     container_name: kato-clickhouse
     ports:
       # Loopback only: these stores have no authentication by default, so

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A Redis that stops answering no longer holds requests forever.** No Redis
+  client set a socket timeout, so while Redis was paused, partitioned or
+  swapping, every request that touched it waited until Redis came back. Every
+  client now fails a command after `REDIS_SOCKET_TIMEOUT` seconds (default 30)
+  and a connection attempt after `REDIS_SOCKET_CONNECT_TIMEOUT` (default 10).
+
 ### Added
 - **An isolated live-test stack and fault-injection harness.**
   `docker-compose.test.yml` now defines compose project `kato-livetest`: its

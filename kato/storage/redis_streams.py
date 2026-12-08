@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Optional
 
+from kato.config.settings import redis_socket_options
+
 try:
     import redis.asyncio as redis
     REDIS_AVAILABLE = True
@@ -128,7 +130,8 @@ class DistributedSTMManager:
                 self.redis_url,
                 max_connections=20,
                 retry_on_timeout=True,
-                health_check_interval=30
+                health_check_interval=30,
+                **redis_socket_options(),
             )
 
             # Test connection

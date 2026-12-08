@@ -20,6 +20,7 @@ import redis.asyncio as redis
 # Import SessionManager as base class only when needed
 import kato.sessions.session_manager as session_manager_module
 from kato.config.session_config import SessionConfiguration
+from kato.config.settings import redis_socket_options
 from kato.exceptions import ValidationError
 
 # Import event broadcaster for WebSocket notifications
@@ -151,7 +152,8 @@ class RedisSessionManager(session_manager_module.SessionManager):
                     self.redis_url,
                     encoding="utf-8",
                     decode_responses=True,
-                    max_connections=50
+                    max_connections=50,
+                    **redis_socket_options(),
                 )
 
                 # Test connection

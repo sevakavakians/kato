@@ -69,6 +69,8 @@ Collection names are not configurable: KATO always uses
 | `REDIS_PORT` | integer | `6379` | Redis port (deprecated) |
 | `REDIS_ENABLED` | boolean | `false` | Enable Redis caching |
 | `REDIS_TLS` | boolean | `false` | Use TLS for Redis (upgrades redis:// to rediss://) |
+| `REDIS_SOCKET_TIMEOUT` | float | `30.0` | Seconds to wait for a Redis reply before the command fails. Without a limit, a Redis that stops answering holds every request that touches it until it recovers. |
+| `REDIS_SOCKET_CONNECT_TIMEOUT` | float | `10.0` | Seconds to wait for a new Redis connection before failing |
 
 ## Learning Configuration
 

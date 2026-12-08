@@ -30,7 +30,7 @@ except ImportError:
     clickhouse_connect = None
     CLICKHOUSE_AVAILABLE = False
 
-from kato.config.settings import get_settings
+from kato.config.settings import get_settings, redis_socket_options
 
 logger = logging.getLogger('kato.storage.connection-manager')
 
@@ -180,7 +180,8 @@ class OptimizedConnectionManager:
                     socket_keepalive_options={},
                     health_check_interval=30,
                     decode_responses=True,
-                    encoding='utf-8'
+                    encoding='utf-8',
+                    **redis_socket_options(),
                 )
             elif self.settings.database.redis_host:
                 # Fall back to host/port configuration

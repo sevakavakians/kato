@@ -1,4 +1,5 @@
 # DAILY_BACKLOG.md - Today's Priorities
+> **SUPERSEDED as of 2026-12-08:** this file is from 2025-11-25 and is obsolete (the Phase 1.11 stateless refactor it describes finished long ago). Current work is tracked in `SPRINT_BACKLOG.md`. Kept for history.
 *Last Updated: 2025-11-25*
 
 ## Today's Focus: Stateless Processor Refactor - Phase 1.11 (Complete Stateless Pattern) 🎯

@@ -50,4 +50,4 @@ This document contains future feature ideas and aspirational enhancements for KA
 
 ## Pre-major-release removals
 
-- **Remove affinity-weighted matching** - BLOCKER for the next major release (DECISION-053, SPRINT_BACKLOG item 26). Scope: `affinity_emotive`, `weighted_similarity`/`weighted_evidence`/`weighted_confidence`/`weighted_snr`, and those four as `rank_sort_algo` values. Breaking change, so it waits for a major.
+- **CANCELLED 2026-12-02 (DECISION-057; recorded 2026-12-08): Remove affinity-weighted matching** - affinity-weighted matching is KEPT and item 37 makes its metrics correct; this is no longer a blocker for any release. Original text: BLOCKER for the next major release (DECISION-053, SPRINT_BACKLOG item 26). Scope: `affinity_emotive`, `weighted_similarity`/`weighted_evidence`/`weighted_confidence`/`weighted_snr`, and those four as `rank_sort_algo` values. Breaking change, so it waits for a major.

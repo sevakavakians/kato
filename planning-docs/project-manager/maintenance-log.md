@@ -3967,3 +3967,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-07 ~12:24 EST - v8.1.0 DEPLOYED to :8000
 - Recorded deployment (override pin 8.0.4 -> 8.1.0, kato container only, QEMU arm64 incident and amd64 re-pull fix, verification). Updated SESSION_STATE.md, README.md, SPRINT_BACKLOG.md, pending-updates.md, triggers.md, patterns.md.
+
+## 2026-12-08 - Code review findings filed, stale entries closed
+- Added SPRINT_BACKLOG items 48-82 ("Code review findings (2026-12-08; none started)"; P1 48-53). Closed or rewrote in place: Phase 5 MongoDB Removal, benchmark_hybrid_architecture.py, conditional_probability_cached (both entries), REDIS_PASSWORD, per-request searcher race, sync clients blocking the loop, test_bayesian flakiness (hedged: DECISION-041 says "likely"), single-symbol first-token note, PSMP, sort_symbols (consolidated). Updated item 23, 37, 40 and the VectorObject candidate (raised to P2). FUTURE_FEATURES affinity entry marked CANCELLED; DAILY_BACKLOG marked superseded; README "Current System State" rewritten; SESSION_STATE got a short note. No code touched, nothing committed.

@@ -128,3 +128,9 @@ Affinity-weighted matching is kept. The 7.2.0 CHANGELOG deprecation entry and th
 
 ## 2026-12-07 - v8.1.0 released, not deployed
 - **CLOSED 2026-12-07 ~12:24 EST**: owner approved; 8.1.0 deployed to :8000 (see SESSION_STATE.md). Item 47 closed.
+
+## 2026-12-08 - Owner decisions from the code review (SPRINT_BACKLOG items 48-82)
+- Locks in the request path vs CLAUDE.md "no locks" (item 60): change the code or the wording.
+- Affinity "Deprecated. Do not use." notes still in 12 docs files and the 7.2.0 CHANGELOG (item 69): withdraw now?
+- Redis URL leak (item 52) must be fixed before `REDIS_PASSWORD` is enabled; node_id collisions (item 53) and VectorObject naming (determinism item 3) need migrations.
+- Git clean-up list and planning-doc archiving (items 81-82) await per-item approval; nothing was deleted.

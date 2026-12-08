@@ -2,11 +2,13 @@
 # Prove a live test measures a bug: it must FAIL on the unfixed build (red) and
 # PASS on the fix (green), on the same isolated stack.
 #
-#   tests/livestack/red_green.sh [--base SPEC] [--bug ID] NODEID...
+#   tests/livestack/red_green.sh [--base SPEC] [--fix SPEC] [--bug ID] NODEID...
 #
 #   --base SPEC  the unfixed build: base=GIT_REF (default: base=<merge-base of
 #                HEAD and main>), or a local image such as
 #                ghcr.io/sevakavakians/kato:8.1.0
+#   --fix SPEC   the fixed build: wt (default, the working tree) or
+#                base=GIT_REF, to prove a committed fix on its own
 #   --bug ID     label for the evidence directory (default: "run")
 #   NODEID       pytest node ids or files under tests/tests/live/
 #
@@ -27,11 +29,13 @@ STACK_SH="$ROOT/tests/livestack/stack.sh"
 SELFCHECK="tests/tests/live/test_00_harness_selfcheck.py"
 
 BASE=""
+FIX="wt"
 BUG="run"
 NODES=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) BASE="$2"; shift 2 ;;
+    --fix) FIX="$2"; shift 2 ;;
     --bug) BUG="$2"; shift 2 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) NODES+=("$1"); shift ;;
@@ -135,10 +139,10 @@ run_phase red "$BASE" || { echo "red phase could not run" >&2; exit 1; }
 RED_ID=$(image_id)
 verdict red "$EVID/red.xml"; RED_OK=$?
 
-run_phase green wt || { echo "green phase could not run" >&2; exit 1; }
+run_phase green "$FIX" || { echo "green phase could not run" >&2; exit 1; }
 GREEN_ID=$(image_id)
 if [ "$RED_ID" = "$GREEN_ID" ]; then
-  echo "red_green.sh: base and working tree built the same image; nothing was fixed" >&2
+  echo "red_green.sh: base and fix built the same image; nothing was fixed" >&2
   exit 1
 fi
 verdict green "$EVID/green.xml"; GREEN_OK=$?

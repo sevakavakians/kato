@@ -16,7 +16,7 @@
 #
 # SPEC is one of:
 #   wt              the working tree (tag kato-livetest:wt)
-#   base[=REF]      a git ref via `git archive` (tag kato-livetest:base; REF defaults to HEAD)
+#   base[=REF]      a git ref via `git archive` (tag kato-livetest:ref-<sha12>; REF defaults to HEAD)
 #   IMAGE           an existing local image, e.g. ghcr.io/sevakavakians/kato:8.1.0
 #
 # Safety: every compose call passes -p kato-livetest and this directory's env
@@ -97,7 +97,7 @@ tree_fingerprint() {
 }
 
 build_image() {
-  local spec="$1" ref sha
+  local spec="$1" ref sha tag
   case "$spec" in
     wt)
       note "building kato-livetest:wt from the working tree"
@@ -112,13 +112,18 @@ build_image() {
     base|base=*)
       ref="${spec#base}"; ref="${ref#=}"; ref="${ref:-HEAD}"
       sha=$(cd "$ROOT" && git rev-parse --verify "$ref^{commit}") || die "unknown git ref $ref"
-      note "building kato-livetest:base from $ref ($sha)"
-      (cd "$ROOT" && git archive --format=tar "$sha") | \
-        docker build -q -t kato-livetest:base \
-          --label com.kato.livetest=true \
-          --label kato.livetest.source="base:$sha" \
-          --build-arg GIT_COMMIT="$sha" - >&2 || die "build of $ref failed"
-      echo kato-livetest:base
+      tag="kato-livetest:ref-${sha:0:12}"
+      if docker image inspect "$tag" >/dev/null 2>&1; then
+        note "reusing $tag ($ref)"
+      else
+        note "building $tag from $ref ($sha)"
+        (cd "$ROOT" && git archive --format=tar "$sha") | \
+          docker build -q -t "$tag" \
+            --label com.kato.livetest=true \
+            --label kato.livetest.source="ref:$sha" \
+            --build-arg GIT_COMMIT="$sha" - >&2 || die "build of $ref failed"
+      fi
+      echo "$tag"
       ;;
     *)
       docker image inspect "$spec" >/dev/null 2>&1 || die "image $spec is not present locally"

@@ -186,8 +186,12 @@ def test_redis_down_is_a_503_not_session_not_found(live_stack, faults):
     assert s.observe(["a"]).status_code == 200
 
     with faults.paused("redis"):
-        resp = requests.get(s.url("/stm"), timeout=25)
+        try:
+            resp = requests.get(s.url("/stm"), timeout=25)
+        except requests.exceptions.ReadTimeout:
+            resp = None  # a build without Redis socket timeouts (P3) hangs here
 
+    expect_fixed("B3", resp is not None, "GET /stm with Redis unreachable had no answer within 25 s")
     expect_fixed("B3", resp.status_code == 503,
                  f"GET /stm with Redis unreachable answered {resp.status_code}: {resp.text[:200]}")
     assert s.stm().json()["stm"] == [["a"]], "the session must survive the outage"

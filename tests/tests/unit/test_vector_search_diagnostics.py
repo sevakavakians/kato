@@ -48,6 +48,8 @@ def make_vector_processor(search_results=None):
     processor = VectorProcessor.__new__(VectorProcessor)
     processor.indexer_type = 'VI'
     processor.vector_indexer = Mock()
+    # A node without vectors yet: no dimension to check against (B13).
+    processor.vector_indexer.expected_dimension.return_value = None
     processor.vector_indexer.engine = SimpleNamespace(
         config=SimpleNamespace(similarity_metric='euclidean')
     )

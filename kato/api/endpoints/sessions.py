@@ -44,6 +44,7 @@ from kato.api.schemas.session_extra import (
     STMClearedResponse,
     TestResponse,
 )
+from kato.config.session_config import SessionConfiguration
 from kato.config.settings import SESSION_TTL_MAX
 from kato.exceptions import DataConsistencyError, RetiredPatternError, StorageError
 
@@ -195,7 +196,8 @@ async def create_session(request: CreateSessionRequest):
         expires_at=session.expires_at,
         ttl_seconds=session.ttl_seconds,
         metadata=session.metadata,
-        session_config=effective_config
+        session_config=effective_config,
+        ignored_config_keys=SessionConfiguration.ignored_keys(request.config or {}),
     )
 
 
@@ -354,6 +356,8 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
     # Extract config from request - it comes as {"config": {...}}
     config = request_data.get('config', request_data)
     logger.info(f"Extracted config: {config}")
+    # Keys that are not configuration fields are never applied; say which.
+    ignored_keys = SessionConfiguration.ignored_keys(config) if isinstance(config, dict) else []
 
     # Validate configuration using ConfigurationService
     config_service = get_configuration_service()
@@ -409,7 +413,8 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
     # The updated config will be used on the next observe/prediction call.
     # No need to update existing processor instances.
 
-    return {"status": "okay", "message": "Configuration updated", "session_id": session_id}
+    return {"status": "okay", "message": "Configuration updated", "session_id": session_id,
+            "ignored_keys": ignored_keys}
 
 
 @router.post("/{session_id}/extend", response_model=SessionExtendResponse)

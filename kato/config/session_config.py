@@ -51,6 +51,23 @@ VALID_VECTOR_EVENT_MODES = frozenset({
 })
 
 
+# The configuration fields a client may set on a session (config update and
+# create). Identity and bookkeeping fields (session_id, node_id, created_at,
+# updated_at, version) are not among them.
+CONFIG_FIELDS = frozenset({
+    'max_pattern_length', 'persistence', 'recall_threshold', 'stm_mode',
+    'indexer_type', 'vector_event_mode', 'vector_search_limit',
+    'return_vector_search_results', 'max_predictions',
+    'sort_symbols', 'process_predictions',
+    'use_token_matching', 'fuzzy_token_threshold', 'rank_sort_algo', 'affinity_emotive',
+    # Filter pipeline fields
+    'filter_pipeline',
+    'jaccard_threshold', 'jaccard_min_overlap',
+    'minhash_threshold', 'minhash_bands', 'minhash_rows', 'minhash_num_hashes',
+    'bloom_false_positive_rate', 'max_candidates_per_stage', 'enable_filter_metrics',
+})
+
+
 @dataclass
 class SessionConfiguration:
     """
@@ -233,9 +250,20 @@ class SessionConfiguration:
             logger.error(f"Validation error: {e}")
             return False
 
+    @staticmethod
+    def ignored_keys(updates: dict[str, Any]) -> list[str]:
+        """The keys of `updates` that update() does not apply (not configuration
+        fields: typos, identity fields, method or attribute names), sorted."""
+        return sorted(k for k in updates if k not in CONFIG_FIELDS)
+
     def update(self, updates: dict[str, Any]) -> bool:
         """
         Update configuration with new values.
+
+        Only configuration fields (CONFIG_FIELDS) are applied; any other key
+        is ignored -- see ignored_keys(). Applying any attribute name let a
+        request overwrite methods (to_dict) or the instance dict (__dict__),
+        which broke the session.
 
         Args:
             updates: Dictionary of parameter updates
@@ -248,7 +276,7 @@ class SessionConfiguration:
 
         try:
             for key, value in updates.items():
-                if hasattr(self, key) and key not in ['session_id', 'node_id', 'created_at', 'updated_at', 'version']:
+                if key in CONFIG_FIELDS:
                     original_values[key] = getattr(self, key)
                     setattr(self, key, value)
 
@@ -318,19 +346,7 @@ class SessionConfiguration:
             SessionConfiguration instance
         """
         # Filter only valid fields
-        valid_fields = {
-            'max_pattern_length', 'persistence', 'recall_threshold', 'stm_mode',
-            'indexer_type', 'vector_event_mode', 'vector_search_limit',
-            'return_vector_search_results', 'max_predictions',
-            'sort_symbols', 'process_predictions',
-            'use_token_matching', 'fuzzy_token_threshold', 'rank_sort_algo', 'affinity_emotive',
-            'session_id', 'node_id', 'version',
-            # Filter pipeline fields
-            'filter_pipeline',
-            'jaccard_threshold', 'jaccard_min_overlap',
-            'minhash_threshold', 'minhash_bands', 'minhash_rows', 'minhash_num_hashes',
-            'bloom_false_positive_rate', 'max_candidates_per_stage', 'enable_filter_metrics'
-        }
+        valid_fields = CONFIG_FIELDS | {'session_id', 'node_id', 'version'}
 
         filtered_data = {k: v for k, v in data.items() if k in valid_fields}
 

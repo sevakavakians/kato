@@ -34,6 +34,9 @@ class SessionConfigUpdateResponse(BaseModel):
     status: str
     message: str
     session_id: str
+    # Keys of the request that are not configuration fields (typos, identity
+    # fields, anything else); they were not applied.
+    ignored_keys: list[str] = []
 
 
 class SessionExtendResponse(BaseModel):

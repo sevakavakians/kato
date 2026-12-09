@@ -173,6 +173,7 @@ class ObservationProcessor:
         vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
         staging_ttl: Optional[int] = None,
+        sort: Optional[bool] = None,
     ) -> list[str]:
         """
         Process vectors through vector processor to get symbolic representations.
@@ -201,8 +202,8 @@ class ObservationProcessor:
                 staging_ttl=staging_ttl,
             )
 
-            # Sort if configured
-            if symbols and self.sort_symbols:
+            # Sort if configured (this request's setting, else the processor's)
+            if symbols and (self.sort_symbols if sort is None else sort):
                 symbols.sort()
 
             logger.debug(f"Processed {len(vector_data)} vectors into {len(symbols)} symbols")
@@ -222,6 +223,7 @@ class ObservationProcessor:
         vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
         staging_ttl: Optional[int] = None,
+        sort: Optional[bool] = None,
     ) -> tuple[list[str], dict[str, Any]]:
         """Process vectors while returning request-local search diagnostics."""
         try:
@@ -235,7 +237,7 @@ class ObservationProcessor:
                 staging_ttl=staging_ttl,
             )
 
-            if symbols and self.sort_symbols:
+            if symbols and (self.sort_symbols if sort is None else sort):
                 symbols.sort()
 
             logger.debug(
@@ -253,12 +255,14 @@ class ObservationProcessor:
                 observation_data={"vector_count": len(vector_data)}
             )
 
-    def process_strings(self, string_data: list[str]) -> list[str]:
+    def process_strings(self, string_data: list[str], sort: Optional[bool] = None) -> list[str]:
         """
         Process string symbols.
 
         Args:
             string_data: List of string symbols
+            sort: Sort them; None uses the processor's default. Passed per
+                request, because one processor serves every session of a node.
 
         Returns:
             Processed list of string symbols (possibly sorted)
@@ -270,7 +274,7 @@ class ObservationProcessor:
         symbols = string_data[:]
 
         # Sort if configured
-        if symbols and self.sort_symbols:
+        if symbols and (self.sort_symbols if sort is None else sort):
             symbols.sort()
 
         logger.debug(f"Processed {len(string_data)} string symbols")
@@ -440,13 +444,11 @@ class ObservationProcessor:
             max_pattern_length = config.max_pattern_length if config and config.max_pattern_length is not None else self.max_pattern_length
             process_predictions = config.process_predictions if config and config.process_predictions is not None else self.process_predictions
             stm_mode = config.stm_mode if config and config.stm_mode is not None else getattr(self.pattern_processor, 'stm_mode', 'CLEAR')
-            # KNOWN BUG (not fixed here -- changes pattern hashes, so it needs
-            # its own change): this resolves the session's sort_symbols but
-            # nothing reads it. The actual sorting at lines ~181/~210 uses
-            # self.sort_symbols, the processor's construction-time default, so a
-            # per-session sort_symbols / use_token_matching override does not
-            # take effect for sessions after the first on a given node.
-            sort_symbols = config.sort_symbols if config and config.sort_symbols is not None else self.sort_symbols  # noqa: F841
+            # The session's sort_symbols (set directly, or derived from
+            # use_token_matching), else the processor's default. Passed to the
+            # symbol processing below as an argument: one processor serves every
+            # session of a node, so it must not be stored on the processor.
+            sort_symbols = config.sort_symbols if config and config.sort_symbols is not None else self.sort_symbols
 
             configured_vector_event_mode = getattr(config, 'vector_event_mode', None)
             vector_event_mode = (
@@ -496,6 +498,7 @@ class ObservationProcessor:
                     vector_event_mode=vector_event_mode,
                     vector_search_limit=vector_search_limit,
                     staging_ttl=vector_staging_ttl,
+                    sort=sort_symbols,
                 )
             elif vector_data:
                 v_identified = self.process_vectors(
@@ -503,12 +506,13 @@ class ObservationProcessor:
                     vector_event_mode=vector_event_mode,
                     vector_search_limit=vector_search_limit,
                     staging_ttl=vector_staging_ttl,
+                    sort=sort_symbols,
                 )
             else:
                 v_identified = []
             # The STM's earlier vectors wait in staging too; keep them alive.
             self.vector_processor.refresh_staged(working_stm, vector_staging_ttl)
-            symbols = self.process_strings(string_data) if string_data else []
+            symbols = self.process_strings(string_data, sort=sort_symbols) if string_data else []
 
             if emotives_data:
                 self.process_emotives(emotives_data)  # Deprecated, just logs

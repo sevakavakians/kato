@@ -27,8 +27,8 @@ KATO provides **persistent long-term memory** that survives across sessions and 
 Your `node_id` determines which database namespace and Qdrant collection store your trained data:
 
 ```python
-# Formula
-processor_id = sanitize(node_id) + "_" + SERVICE_NAME
+# Formula (kato.storage.identifiers.build_kb_id)
+processor_id = encode(node_id) + "_" + encode(SERVICE_NAME)
 
 # Database namespace
 database_namespace = processor_id
@@ -43,35 +43,38 @@ collection_name = "vectors_" + processor_id
 # Default SERVICE_NAME='kato'
 node_id: "alice"
 → processor_id: "alice_kato"
-→ Database namespace: "alice_kato"
 → Qdrant collection: "vectors_alice_kato"
 
 node_id: "project-x"
-→ processor_id: "project_x_kato"  # Hyphens replaced with underscores
-→ Database namespace: "project_x_kato"
-→ Qdrant collection: "vectors_project_x_kato"
+→ processor_id: "project__2dx_kato"   # '-' is code point 0x2d
+→ Qdrant collection: "vectors_project__2dx_kato"
 
 node_id: "user/123"
-→ processor_id: "user_123_kato"  # Special characters sanitized
-→ Database namespace: "user_123_kato"
-→ Qdrant collection: "vectors_user_123_kato"
+→ processor_id: "user__2f123_kato"    # '/' is code point 0x2f
 ```
 
-### Character Sanitization
+### How node ids are encoded
 
-The following characters are replaced with underscores for database compatibility:
-- Forward slash: `/` → `_`
-- Backslash: `\` → `_`
-- Period: `.` → `_`
-- Quote: `"` → `_`
-- Dollar: `$` → `_`
-- Asterisk: `*` → `_`
-- Angle brackets: `<`, `>` → `_`
-- Colon: `:` → `_`
-- Pipe: `|` → `_`
-- Question mark: `?` → `_`
-- Hyphen: `-` → `_`
-- Space: ` ` → `_`
+Every distinct `node_id` gets its own `processor_id`, so two nodes never share
+memory. The encoding keeps ASCII letters, digits and single underscores, and
+writes every other character as an escape:
+
+- `__` + 2 hex digits for code points below 0x100 (`-` → `__2d`, `.` → `__2e`)
+- `__u` + 4 hex digits below 0x10000 (`日` → `__u65e5`)
+- `__U` + 6 hex digits otherwise
+- an underscore followed by another underscore (or by an escaped character)
+  is escaped too (`a__b` → `a__5f_b`)
+
+So ids made of letters, digits and single underscores (`alice`, `node0`,
+`team_alpha_2`) are used as they are. A `processor_id` longer than 60
+characters is shortened to 60: the start of the encoded id, `__h` and 16 hex
+digits of a SHA-256 hash of the whole id, then the service name.
+
+Before 9.0, every other character became `_`, so `project-x`, `project.x` and
+`project_x` all shared `project_x_kato`. A node whose id contains such
+characters, a double underscore, or is long enough to be shortened has a new
+`processor_id` in 9.0; move its data with `scripts/migrate_kb_id_encoding.py`
+(see the 9.0.0 upgrade notes in CHANGELOG.md).
 
 ## Reconnecting to Trained Data
 

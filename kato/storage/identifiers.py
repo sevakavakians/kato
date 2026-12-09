@@ -59,3 +59,113 @@ def is_valid_kb_id(kb_id: str) -> bool:
 def is_valid_pattern_name(name: str) -> bool:
     """Non-raising form of :func:`validate_pattern_name`."""
     return isinstance(name, str) and bool(PATTERN_NAME_RE.match(name))
+
+
+# ---------------------------------------------------------------------------
+# node_id -> kb_id
+#
+# A node's kb_id names its ClickHouse partitions, its Redis keys and its Qdrant
+# collection, so two node_ids must never share one: node_id is the tenant
+# boundary. The encoding below is injective and its output is allowlist-clean
+# (KB_ID_RE). Ids made of letters, digits and single underscores -- node0,
+# test_abc_123 -- encode to themselves.
+
+KB_ID_MAX_LENGTH = 60
+_ESCAPE = "__"
+_HASH_MARKER = "__h"   # never produced by encode_id_component (h is not hex)
+
+
+def _is_plain(ch: str) -> bool:
+    return ("a" <= ch <= "z") or ("A" <= ch <= "Z") or ("0" <= ch <= "9")
+
+
+def encode_id_component(value: str) -> str:
+    """Encode an id component onto [A-Za-z0-9_], injectively.
+
+    - ASCII letters and digits are kept.
+    - '_' is kept when the next character is kept as a letter or digit, or
+      when it is the last character.
+    - Every other character, including a '_' that is followed by '_' or by a
+      character that gets escaped, becomes an escape: '__' + 2 lowercase hex
+      digits (code point < 0x100), '__u' + 4 (< 0x10000), '__U' + 6 otherwise.
+
+    So '__' appears in the output only as the start of an escape, and
+    decode_id_component(encode_id_component(x)) == x.
+    """
+    out = []
+    n = len(value)
+    for i, ch in enumerate(value):
+        if _is_plain(ch) or (ch == "_" and (i == n - 1 or _is_plain(value[i + 1]))):
+            out.append(ch)
+        else:
+            cp = ord(ch)
+            if cp < 0x100:
+                out.append(f"{_ESCAPE}{cp:02x}")
+            elif cp < 0x10000:
+                out.append(f"{_ESCAPE}u{cp:04x}")
+            else:
+                out.append(f"{_ESCAPE}U{cp:06x}")
+    return "".join(out)
+
+
+def decode_id_component(encoded: str) -> str:
+    """Invert encode_id_component."""
+    out = []
+    i = 0
+    while i < len(encoded):
+        if encoded.startswith(_ESCAPE, i):
+            kind = encoded[i + 2:i + 3]
+            if kind == "u":
+                out.append(chr(int(encoded[i + 3:i + 7], 16)))
+                i += 7
+            elif kind == "U":
+                out.append(chr(int(encoded[i + 3:i + 9], 16)))
+                i += 9
+            else:
+                out.append(chr(int(encoded[i + 2:i + 4], 16)))
+                i += 4
+        else:
+            out.append(encoded[i])
+            i += 1
+    return "".join(out)
+
+
+def build_kb_id(node_id: str, base_id: str) -> str:
+    """The kb_id for `node_id` under service base `base_id` (SERVICE_NAME).
+
+    `<E(node_id)>_<E(base_id)>` when that fits in 60 characters; otherwise
+    `<E(node_id)[:k]>__h<sha256 of the full id, 16 hex>_<E(base_id)>`, exactly
+    60 characters. The '__h' marker never occurs in an untruncated id, so a
+    short id and a truncated one can never be equal; the hash (64 bits) covers
+    the full encoded id.
+
+    Raises:
+        ValueError: base_id is too long to leave room for a node id.
+    """
+    import hashlib
+
+    base = encode_id_component(base_id)
+    full = f"{encode_id_component(node_id)}_{base}"
+    if len(full) <= KB_ID_MAX_LENGTH:
+        return validate_kb_id(full)
+    keep = KB_ID_MAX_LENGTH - len(base) - len(_HASH_MARKER) - 16 - 1
+    if keep < 8:
+        raise ValueError(f"service name {base_id!r} is too long for kb_ids of {KB_ID_MAX_LENGTH} characters")
+    digest = hashlib.sha256(full.encode("utf-8")).hexdigest()[:16]
+    return validate_kb_id(f"{encode_id_component(node_id)[:keep]}{_HASH_MARKER}{digest}_{base}")
+
+
+def legacy_kb_id(node_id: str, base_id: str) -> str:
+    """The kb_id KATO 8.x derived (lossy: every character outside [A-Za-z0-9_]
+    became '_'). Kept only so the migration script can find old data."""
+    import hashlib
+
+    unsafe = re.compile(r'[^A-Za-z0-9_]')
+    safe_node = unsafe.sub('_', node_id)
+    safe_base = unsafe.sub('_', base_id)
+    full = f"{safe_node}_{safe_base}"
+    if len(full) > KB_ID_MAX_LENGTH:
+        node_hash = hashlib.md5(safe_node.encode(), usedforsecurity=False).hexdigest()[:8]
+        max_node_length = KB_ID_MAX_LENGTH - len(safe_base) - 1 - 8 - 1
+        full = f"{safe_node[:max_node_length]}_{node_hash}_{safe_base}"
+    return full

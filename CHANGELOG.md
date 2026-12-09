@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+- **Distinct node ids never share a memory.** A node's storage id (kb_id: its
+  ClickHouse partitions, Redis keys and Qdrant collection) was derived by
+  turning every character outside `[A-Za-z0-9_]` into `_`, so `team-a`,
+  `team.a` and `team_a` shared one memory. Node ids are now encoded
+  injectively: letters, digits and single underscores are kept, every other
+  character becomes an escape (`-` → `__2d`), and ids over 60 characters are
+  shortened with a SHA-256 of the whole id.
+- **A vector's name identifies exactly that vector.** `VCTR|` names were the
+  SHA1 of numpy's printed form, which keeps 8 significant digits and
+  abbreviates vectors over 1000 values, so distinct vectors shared a name and
+  one Qdrant point, while the int and float forms of one vector did not. Names
+  now hash the vector's shape and exact float64 values.
+- **A session's `sort_symbols` takes effect.** It was stored but never read:
+  every session's events were sorted. Sessions with `sort_symbols: false`
+  (including character-level sessions, `use_token_matching: false`) now keep
+  the observed order.
+
+### Upgrade notes (9.0.0)
+- **Node ids**: a node whose id contains characters other than letters,
+  digits and single underscores, contains `__`, or is long enough to be
+  shortened has a new storage id; until its data is moved, 9.0 sees the node
+  as empty. Stop KATO and run
+  `scripts/migrate_kb_id_encoding.py --node-id <id> ...` (or `--discover` to
+  take the node ids from live sessions): without `--apply` it prints the plan,
+  with it it moves ClickHouse, Redis and Qdrant data and can be re-run if
+  interrupted. Node ids whose old data was already merged (`a-b` and `a.b`)
+  are refused unless `--assign-collided <id>` names the one that keeps it.
+  `node0`-style ids need nothing.
+- **Vectors**: patterns learned before 9.0 keep their old vector names.
+  Matching through nearest neighbours still finds them; a self-only match
+  does not, and re-learning such a pattern creates a new one.
+- **`sort_symbols: false` sessions**: the same events now learn under a new
+  pattern name (unsorted), so frequencies of patterns those sessions learned
+  before the upgrade do not continue.
+
 ### Fixed
 - **The bloom filter stage filters, and a failing stage no longer empties a
   prediction.** The `bloom` stage raised on every pattern (it treated the

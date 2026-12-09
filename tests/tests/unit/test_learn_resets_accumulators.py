@@ -84,6 +84,10 @@ async def test_learn_endpoint_resets_accumulators(monkeypatch):
         async def learn(self, *, session_state):
             return 'PTRN|abc'
 
+        async def publish_learned(self, **_):
+            # The distributed STM log entry written after the save (processor interface).
+            pass
+
     class FakeLock:
         async def __aenter__(self):
             return self

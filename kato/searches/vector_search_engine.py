@@ -24,13 +24,12 @@ except (ImportError, AttributeError):
         @staticmethod
         def linalg_norm(x):
             return sum(i**2 for i in x) ** 0.5
-import hashlib
 import time
 from dataclasses import dataclass
 
 from ..config.session_config import DEFAULT_VECTOR_SEARCH_LIMIT
 from ..config.vectordb_config import VectorDBConfig, get_vector_db_config
-from ..representations.vector_object import VectorObject
+from ..representations.vector_object import VectorObject, vector_name
 from ..storage import VectorBatch, VectorSearchResult, get_vector_store
 
 logger = logging.getLogger('kato.searches.vector_engine')
@@ -293,9 +292,8 @@ class VectorSearchEngine:
         else:
             vector_array = vector
             if vector_id is None:
-                # Generate ID from vector hash
-                vector_hash = hashlib.sha1(str(vector_array).encode(), usedforsecurity=False).hexdigest()
-                vector_id = f"VCTR|{vector_hash}"
+                # The same content-addressed name VectorObject uses.
+                vector_id = vector_name(vector_array)
 
         # Convert VCTR|hash to deterministic UUID for Qdrant and store original in payload
         original_name = vector_id
@@ -365,8 +363,7 @@ class VectorSearchEngine:
                 if isinstance(v, VectorObject):
                     vector_ids.append(v.name)
                 else:
-                    vector_hash = hashlib.sha1(str(v).encode(), usedforsecurity=False).hexdigest()
-                    vector_ids.append(f"VCTR|{vector_hash}")
+                    vector_ids.append(vector_name(v))
 
         # Convert VCTR|hash names to deterministic UUIDs, store originals in payload
         original_names = list(vector_ids)

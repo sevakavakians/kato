@@ -43,9 +43,9 @@ def vector_names_in(stm: Iterable[Iterable[str]]) -> list[str]:
 
 
 def _encode(vector) -> str:
-    # .npy keeps dtype and shape. Both matter: a vector's name is the SHA1 of
-    # str(array), and [1, 0] as int64 and as float64 print differently. The
-    # Redis client decodes responses as UTF-8, hence base64.
+    # .npy keeps dtype and shape exactly, so the decoded vector has the same
+    # content-addressed name (VectorObject / vector_name). The Redis client
+    # decodes responses as UTF-8, hence base64.
     buffer = io.BytesIO()
     np.save(buffer, np.asarray(vector), allow_pickle=False)
     return base64.b64encode(buffer.getvalue()).decode('ascii')

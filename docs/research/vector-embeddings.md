@@ -69,32 +69,18 @@ def vector_to_symbol(vector):
     """
     Convert 768-dim vector to deterministic symbol name.
 
-    Process:
-    1. Normalize vector (L2)
-    2. Round to reduce float precision issues
-    3. Generate SHA-1 hash
-    4. Format as VCTR|hash
+    The name is the SHA-1 of the vector's shape and its exact values as
+    little-endian float64 (kato/representations/vector_object.py: vector_name).
     """
-    import numpy as np
     import hashlib
 
-    # Step 1: Normalize
-    vector = np.array(vector, dtype=np.float32)
-    norm = np.linalg.norm(vector)
-    if norm > 0:
-        normalized = vector / norm
-    else:
-        normalized = vector
+    import numpy as np
 
-    # Step 2: Round for consistency
-    rounded = np.round(normalized, decimals=6)
-
-    # Step 3: Hash
-    vector_bytes = rounded.tobytes()
-    hash_value = hashlib.sha1(vector_bytes).hexdigest()
-
-    # Step 4: Format
-    return f"VCTR|{hash_value[:12]}"
+    array = np.asarray(vector, dtype='<f8')          # exact values, little-endian float64
+    digest = hashlib.sha1()
+    digest.update(repr(tuple(array.shape)).encode('ascii'))
+    digest.update(array.tobytes())
+    return f"VCTR|{digest.hexdigest()}"
 ```
 
 ### Properties

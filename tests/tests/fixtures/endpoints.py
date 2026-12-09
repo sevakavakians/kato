@@ -125,6 +125,18 @@ def clickhouse_client(**kwargs: Any):
     )
 
 
+def _param_text(value: Any) -> Any:
+    """A query parameter in ClickHouse's text format: lists become array
+    literals (['a','b']); other values pass through."""
+    if isinstance(value, (list, tuple)):
+        def quote(item: Any) -> str:
+            if isinstance(item, str):
+                return "'" + item.replace("\\", "\\\\").replace("'", "\\'") + "'"
+            return str(item)
+        return "[" + ",".join(quote(item) for item in value) + "]"
+    return value
+
+
 def clickhouse_http(sql: str, params: dict | None = None, timeout: float = 30.0) -> str:
     """Run SQL over ClickHouse's HTTP interface and return the response body.
 
@@ -134,7 +146,7 @@ def clickhouse_http(sql: str, params: dict | None = None, timeout: float = 30.0)
     import requests
 
     ep = get_endpoints()
-    query_params = {f"param_{k}": v for k, v in (params or {}).items()}
+    query_params = {f"param_{k}": _param_text(v) for k, v in (params or {}).items()}
     resp = requests.post(
         ep.clickhouse_base + "/",
         params=query_params,

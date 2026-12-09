@@ -170,9 +170,11 @@ def move_clickhouse(ch, old: str, new: str) -> dict:
         old_n = clickhouse_counts(ch, old)[t]
         new_n = clickhouse_counts(ch, new)[t]
         if old_n and new_n == 0:
+            # Filter in a subquery: in a single SELECT, WHERE kb_id would
+            # resolve to the REPLACE alias (the new id) and match nothing.
             ch.command(
                 f"INSERT INTO kato.{t} SELECT * REPLACE ({{new:String}} AS kb_id) "
-                f"FROM kato.{t} WHERE kb_id = {{old:String}}",
+                f"FROM (SELECT * FROM kato.{t} WHERE kb_id = {{old:String}})",
                 parameters={"new": new, "old": old})
             new_n = clickhouse_counts(ch, new)[t]
         if old_n and new_n != old_n:

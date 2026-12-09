@@ -46,6 +46,12 @@ class LoggingConfig(BaseSettings):
         description="Log output destination (stdout, stderr, or file path)"
     )
 
+    @field_validator('log_level', mode='before')
+    @classmethod
+    def _log_level_any_case(cls, value):
+        """Accept level names in any case (info, Info, INFO)."""
+        return value.strip().upper() if isinstance(value, str) else value
+
     model_config = ConfigDict(env_prefix='')
 
 

@@ -10,9 +10,17 @@ load_env_file()
 
 logger = logging.getLogger('kato')
 
-# Set up logging if LOG_LEVEL is defined
+# Set up logging if LOG_LEVEL is defined. Level names are matched in any case
+# (info, Info, INFO); an unknown name falls back to INFO with a warning, rather
+# than failing the import of every kato module.
 if 'LOG_LEVEL' in environ:
-    logger.setLevel(getattr(logging, environ['LOG_LEVEL']))
+    _level_name = environ['LOG_LEVEL'].strip().upper()
+    _level = logging.getLevelName(_level_name)
+    if not isinstance(_level, int):
+        logging.getLogger('kato').warning(
+            "LOG_LEVEL=%r is not a logging level; using INFO", environ['LOG_LEVEL'])
+        _level = logging.INFO
+    logger.setLevel(_level)
     logger.info('logging initiated')
     formatter = '[%(asctime)s.%(msecs)06d] [%(relativeCreated)6d] [pid|%(process)d] [tid|%(thread)d] [%(levelname)s] [%(name)s] [%(filename)s] [%(funcName)s] [line|%(lineno)d] %(message)s'
     logging.basicConfig(

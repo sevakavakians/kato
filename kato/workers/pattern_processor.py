@@ -1487,11 +1487,17 @@ class PatternProcessor:
             """,
             parameters={'kb_id': self.superkb.id, 'symbol': symbol},
         )
-        candidate_patterns = [
-            {'name': name, 'pattern_data': pattern_data, 'length': length}
-            for name, pattern_data, length in result.result_rows
-            if pattern_data
-        ]
+        # One candidate per pattern name. patterns_data is a plain MergeTree, so
+        # a pattern can have more than one row (a re-learn after Redis lost its
+        # frequency key wrote a second one); without this the pattern was
+        # predicted twice. The multi-symbol path collects names into a set.
+        candidate_patterns = []
+        seen_names: set[str] = set()
+        for name, pattern_data, length in result.result_rows:
+            if not pattern_data or name in seen_names:
+                continue
+            seen_names.add(name)
+            candidate_patterns.append({'name': name, 'pattern_data': pattern_data, 'length': length})
         if not candidate_patterns:
             logger.debug(f"No patterns found containing symbol '{symbol}'")
             return []

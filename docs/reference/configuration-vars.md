@@ -26,7 +26,7 @@ that spelling directly from the environment.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `LOG_LEVEL` | string | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL) |
+| `LOG_LEVEL` | string | `INFO` | Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL), in any case |
 | `LOG_FORMAT` | string | `human` | Log output format: `json` or `human`. `json` emits structured records including `trace_id` and `duration_ms` |
 | `LOG_OUTPUT` | string | `stdout` | Log destination: `stdout`, `stderr`, or a file path |
 

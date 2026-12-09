@@ -44,13 +44,22 @@ POST /sessions/{session_id}/config
 {
   "status": "okay",
   "message": "Configuration updated",
-  "session_id": "session-abc123..."
+  "session_id": "session-abc123...",
+  "ignored_keys": []
 }
 ```
+
+Only configuration fields are applied. Any other key in the request (a typo, an
+identity field such as `node_id`, anything else) is ignored and listed in
+`ignored_keys`, so `{"recal_threshold": 0.5}` answers `200` with
+`"ignored_keys": ["recal_threshold"]`. Session creation reports the same as
+`ignored_config_keys`.
 
 **Errors**:
 
 - `404 Not Found`: Session not found
+- `400 Bad Request`: a configuration value outside its permitted range
+- `503 Service Unavailable`: the session could not be saved; retry
 
 **Example**:
 

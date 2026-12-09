@@ -152,9 +152,8 @@ config = SessionConfiguration(
 ### Python-side Filters
 
 #### 3. BloomFilterStage
-**Type**: Python-side
-**Complexity**: O(1) per pattern
-**Purpose**: Fast token presence checking
+**Type**: Database-side in token mode (a pass-through in character mode)
+**Purpose**: Drop patterns that share no token with the STM
 
 ```python
 config = SessionConfiguration(
@@ -163,12 +162,21 @@ config = SessionConfiguration(
 )
 ```
 
-**When to use:**
-- After database filters (operates on candidates in memory)
-- Quick elimination of patterns with zero token overlap
-- When memory allows (requires pre-built Bloom filter)
+**How it works:** keeps the patterns whose `token_set` has any token of the
+STM (`hasAny`). `token_set` carries the `idx_token_bloom` skip index, a bloom
+filter per granule, so ClickHouse skips most granules without reading them.
+The test is exact: no pattern sharing a token is dropped. As the first stage it
+selects candidates; after another stage it refines that stage's candidates.
 
-**Note**: Requires Bloom filter instance to be built and passed to executor.
+**When to use:**
+- First, or after other stages, to drop patterns with zero token overlap. In
+  token mode such a pattern scores 0, so dropping it never changes predictions.
+- In character mode (`use_token_matching=false`) it keeps every candidate,
+  because a pattern can score above zero there without sharing a whole token.
+
+**Note:** any stage that fails filters nothing: the pipeline keeps the previous
+stage's candidates (or every candidate, if it was the first stage) and logs the
+error. A Python-side stage listed first starts from every candidate.
 
 ---
 
@@ -218,6 +226,13 @@ Where:
 
 Constraint: b × r = num_hashes (total signature size)
 ```
+
+Every pattern stores a 100-hash signature (and its band hashes for the default
+20 × 5 layout). Any layout is matched against that stored signature: the
+default layout through the stored band hashes, any other band by band. So a
+layout can use at most 100 hashes: if b × r is larger, b is reduced to fit, and
+with `minhash_num_hashes` above 100 the Jaccard check compares the first 100
+hashes (MinHash signatures are prefix-compatible).
 
 #### What This Means
 

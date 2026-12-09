@@ -8,6 +8,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The bloom filter stage filters, and a failing stage no longer empties a
+  prediction.** The `bloom` stage raised on every pattern (it treated the
+  event-structured pattern as a flat token list), the error was swallowed, and
+  it never filtered; listed first it raised before doing anything and the
+  prediction came back empty, as did any Python-side stage listed first
+  (`['rapidfuzz']`). The stage now keeps the patterns that share a token with
+  the STM, in ClickHouse on `token_set` (whose `idx_token_bloom` skip index is
+  the bloom filter), first or after other stages; in character mode it keeps
+  every candidate. A stage that fails now filters nothing, and a Python stage
+  listed first starts from every candidate, as an empty pipeline does.
+- **MinHash works with every documented layout.** Patterns store a 100-hash
+  signature and band hashes for 20 bands x 5 rows. A session with other
+  `minhash_rows`/`minhash_bands` compared band hashes built for a different
+  layout and matched nothing (zero predictions); with `minhash_num_hashes`
+  other than 100 the Jaccard check raised and was silently skipped. Other
+  layouts are now matched band by band on the stored signature, and the
+  Jaccard check compares the signatures' common prefix.
+- **The `rapidfuzz` stage uses the recall threshold the scorer uses.** It read
+  the session's raw `recall_threshold`, None unless the session set it, and
+  fell back to 0.1, dropping patterns the scorer keeps on a node whose
+  `RECALL_THRESHOLD` is lower.
+- **A vector of the wrong dimension gets the documented 400.** Nothing checked
+  dimensions at observe: a vector of another dimension was observed with no
+  neighbour symbols and then failed to index on every learn, and vectors of
+  different dimensions in one observation gave a 500. Both are now
+  `400 VectorDimensionError` with the expected and actual dimensions, and
+  nothing is staged.
+- **Session config updates apply only configuration fields.** Any attribute
+  name was applied: `"to_dict"` replaced the method and broke every later save
+  of the session, `"__dict__"` wiped it. Other keys are now ignored and listed
+  in the response (`ignored_keys`; `ignored_config_keys` on create).
+- **Error responses carry CORS headers.** `CORSMiddleware` was the innermost
+  middleware, so the 404 for an unknown session, the answer to an OPTIONS
+  preflight on a session route, and every unhandled 500 had no CORS headers;
+  browsers reported a CORS failure instead of the error. It is now outermost,
+  and unhandled 500s also carry CORS headers and the request's `X-Trace-ID`.
+- **A WebSocket client gets its state snapshot before any event.** An event
+  broadcast while a new connection's snapshot was being built reached the
+  client first; such events now follow the snapshot, in order.
+- **Collecting CPU metrics no longer blocks the event loop.**
+  `psutil.cpu_percent(interval=0.1)`, called twice per collection, stalled
+  each worker for about 200 ms every 10 s; it is now non-blocking.
+- **`/metrics/{name}?minutes=N` returns N minutes of history**, not N seconds.
+- **`LOG_LEVEL` is accepted in any case.** `LOG_LEVEL=info` made `import
+  kato` raise, so KATO could not start.
+- **The Redis password no longer appears in logs or in `/status`.** The Redis
+  URL, password included, was logged at INFO and returned by the
+  unauthenticated `GET /status`; it is now shown as `redis://user:***@host`.
+- A one-symbol prediction no longer lists a pattern twice when its
+  `patterns_data` row is duplicated.
 - **The distributed STM event log is bounded, per node, and complete.** Every
   observation was appended to `stm:events:<id>` and `stm:global` with no
   length limit, so both grew until Redis ran out of memory (under

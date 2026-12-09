@@ -188,6 +188,8 @@ class VectorProcessor:
                 not 1 <= vector_search_limit <= MAX_VECTOR_SEARCH_LIMIT):
             raise ValueError(f"Invalid vector_search_limit: {vector_search_limit}")
 
+        self._check_dimensions(vector_data)
+
         logger.debug(vector_data)
         # Convert list of lists to numpy arrays
         vector_data = [array(v) for v in vector_data]
@@ -244,6 +246,35 @@ class VectorProcessor:
             return symbols, diagnostics
 
         return None, None
+
+    def _check_dimensions(self, vector_data) -> None:
+        """Reject vectors whose dimension cannot be used, before anything is staged.
+
+        The vectors of one observation are summed into one percept vector, so
+        they must have one dimension; and it must be the node's collection
+        dimension. Unchecked, a mixed observation failed on numpy broadcasting
+        (500), and a wrong dimension was observed without neighbour symbols and
+        then failed to index on every learn.
+
+        Raises:
+            VectorDimensionError: mapped to 400 by the observe endpoints.
+        """
+        from kato.exceptions import VectorDimensionError
+
+        dims = sorted({len(v) for v in vector_data})
+        if len(dims) > 1:
+            raise VectorDimensionError(
+                message=(f"Vectors in one observation must have one dimension; "
+                         f"got dimensions {dims}"),
+                expected_dim=dims[0], actual_dim=dims[-1])
+        if not dims or self.indexer_type != "VI":
+            return
+        expected = self.vector_indexer.expected_dimension()
+        if expected is not None and dims[0] != expected:
+            raise VectorDimensionError(
+                message=(f"Vector dimension mismatch: this node's vectors have {expected} "
+                         f"dimensions, got {dims[0]}"),
+                expected_dim=expected, actual_dim=dims[0])
 
     def _build_diagnostics(
         self,

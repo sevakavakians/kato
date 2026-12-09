@@ -231,12 +231,23 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
     """
     logger.error(f"Unexpected error in {request.url.path}: {str(exc)}", exc_info=True)
 
-    return create_error_response(
+    response = create_error_response(
         error_code="INTERNAL_ERROR",
         message="An unexpected error occurred",
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         context={"exception_type": exc.__class__.__name__}
     )
+    # This handler runs in Starlette's ServerErrorMiddleware, outside every user
+    # middleware, so neither CORSMiddleware nor the trace middleware touches
+    # its response. Add their headers here, or a browser sees a CORS failure
+    # instead of the 500 and the trace id is lost.
+    from kato.api.cors import cors_headers_for
+
+    response.headers.update(cors_headers_for(request))
+    trace_id = getattr(request.state, "trace_id", None) or request.headers.get("X-Trace-ID")
+    if trace_id:
+        response.headers["X-Trace-ID"] = trace_id
+    return response
 
 
 def get_recovery_suggestions(exc: KatoV2Exception) -> dict[str, Any]:

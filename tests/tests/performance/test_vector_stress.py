@@ -53,14 +53,15 @@ def test_vector_performance(kato_fixture):
     print("\n1. PERFORMANCE TEST")
     print("=" * 50)
 
-    # Clear memory
-    kato_fixture.clear_all_memory()
-
     # Test different vector sizes
     vector_sizes = [4, 16, 64, 128, 256]
 
     for size in vector_sizes:
         print(f"\nTesting {size}-dimensional vectors...")
+        # A fresh node per size: a node's vectors share one dimension (its
+        # Qdrant collection is created with the first one), and a vector of
+        # another dimension is rejected with 400.
+        kato_fixture.clear_all_memory()
 
         observe_times = []
         num_vectors = 50

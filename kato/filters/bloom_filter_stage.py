@@ -33,64 +33,82 @@ class BloomFilterStage(PatternFilter):
     Note: The Bloom filter instance must be provided during initialization.
     """
 
-    def __init__(self, config: Any, state: list[str], bloom_filter: Optional[Any] = None):
+    def __init__(self, config: Any, state: list[str], bloom_filter: Optional[Any] = None,
+                 use_token_matching: Optional[bool] = None):
         """
         Initialize Bloom filter stage.
 
         Args:
             config: SessionConfiguration with bloom_false_positive_rate
             state: Current STM state (flattened token list)
-            bloom_filter: Pre-built PatternBloomFilter instance (optional)
+            bloom_filter: Accepted for compatibility; the overlap test runs in
+                ClickHouse on token_set, whose idx_token_bloom skip index is
+                the bloom filter, so no in-process filter is needed.
+            use_token_matching: The RESOLVED matching mode (from the executor).
+                In character mode a pattern can score above zero without
+                sharing a whole token with the STM, so nothing is dropped.
         """
         super().__init__(config, state)
 
-        # Get configuration
         self.false_positive_rate = getattr(config, 'bloom_false_positive_rate', None) or 0.01
-
-        # Store bloom filter reference
         self.bloom_filter = bloom_filter
-
-        if self.bloom_filter is None:
-            logger.warning("BloomFilterStage initialized without Bloom filter instance - will pass all candidates")
+        if use_token_matching is None:
+            use_token_matching = getattr(config, 'use_token_matching', None)
+        self.use_token_matching = True if use_token_matching is None else use_token_matching
 
         logger.debug(
             f"BloomFilterStage initialized: STM tokens={len(self.stm_tokens)}, "
-            f"false_positive_rate={self.false_positive_rate}, "
-            f"has_filter={self.bloom_filter is not None}"
+            f"token_matching={self.use_token_matching}"
         )
 
     def get_db_query(self) -> Optional[str]:
         """
-        This is a Python-side filter - no database query.
+        Patterns that share at least one token with the STM.
+
+        Runs in ClickHouse on token_set, which carries the idx_token_bloom
+        skip index (a bloom filter per granule), so most granules are skipped
+        without reading them. Exact: no pattern sharing a token is dropped.
+        As the first stage it selects candidates; after another stage it
+        refines that stage's candidates. In token mode a pattern sharing no
+        token with the STM scores 0, below any recall_threshold, so dropping it
+        cannot change predictions.
 
         Returns:
-            None (Python-side filter)
+            The query in token mode; None (a pass-through Python stage) in
+            character mode.
         """
-        return None
+        if not self.use_token_matching:
+            return None
+        return """
+        SELECT name, pattern_data, length
+        FROM patterns_data
+        WHERE hasAny(token_set, %(stm_tokens)s)
+        """
+
+    def get_query_parameters(self) -> Dict[str, Any]:
+        return {'stm_tokens': sorted(self.stm_tokens)}
 
     def filter_python(self, candidates: Set[str], patterns_cache: Dict[str, Any]) -> Set[str]:
         """
-        Python-side filtering using Bloom filter for token overlap checking.
+        Python-side token-overlap check.
 
-        Filters out patterns whose tokens have NO overlap with observed tokens.
+        Character mode passes every candidate through (see __init__). In token
+        mode the database stage does the work; this keeps the same rule for a
+        caller that runs the stage in Python: drop candidates whose flattened
+        pattern shares no token with the STM.
 
         Args:
             candidates: Set of pattern names to filter
-            patterns_cache: Dict mapping pattern names to pattern data
-                Expected key: 'pattern_data' (flattened list of tokens)
+            patterns_cache: Dict mapping pattern names to cached rows; uses
+                'pattern_data_flat' (the events flattened into one token list)
 
         Returns:
-            Filtered set of patterns that might match observed symbols
+            Candidates that share at least one token with the STM
         """
         if not candidates:
             return set()
-
-        # If no Bloom filter, pass all candidates
-        if self.bloom_filter is None:
-            logger.debug("No Bloom filter available, passing all candidates")
-            return candidates
-
-        # If no observed tokens, no patterns can match
+        if not self.use_token_matching:
+            return set(candidates)
         if not self.stm_tokens:
             return set()
 
@@ -98,22 +116,16 @@ class BloomFilterStage(PatternFilter):
         observed_set = self.stm_tokens
 
         for pattern_name in candidates:
-            pattern_data_dict = patterns_cache.get(pattern_name)
-            if not pattern_data_dict:
-                logger.warning(f"Pattern '{pattern_name}' not in cache, skipping")
+            entry = patterns_cache.get(pattern_name) or {}
+            tokens = entry.get('pattern_data_flat')
+            if tokens is None and entry.get('pattern_data'):
+                # pattern_data is event-structured (a list of lists).
+                tokens = [t for event in entry['pattern_data'] for t in event]
+            if not tokens:
+                logger.warning(f"Pattern '{pattern_name}' has no cached tokens, keeping it")
+                filtered.add(pattern_name)
                 continue
-
-            # Extract pattern_data (flattened list of tokens)
-            pattern_data = pattern_data_dict.get('pattern_data')
-            if not pattern_data:
-                logger.warning(f"Pattern '{pattern_name}' missing pattern_data, skipping")
-                continue
-
-            # Get unique tokens in pattern
-            pattern_tokens = set(pattern_data)
-
-            # Fast check: do observed tokens overlap with pattern tokens?
-            if observed_set & pattern_tokens:  # Set intersection - very fast
+            if observed_set.intersection(tokens):
                 filtered.add(pattern_name)
 
         # Calculate reduction ratio

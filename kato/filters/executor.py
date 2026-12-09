@@ -265,15 +265,15 @@ class FilterPipelineExecutor:
                 # - Pure Python filters (bloom, rapidfuzz without DB stage)
                 # - Hybrid filters (minhash - DB stage + Python verification)
                 if not is_db_filter or is_hybrid:
-                    # Ensure we have candidates from database stage
+                    # A Python stage needs candidates to work on. Listed first,
+                    # it starts from the full candidate set -- what an empty
+                    # pipeline queries. (It used to raise, the raise was
+                    # swallowed below, and the prediction came back empty.)
                     if candidates is None:
-                        logger.error(
-                            f"Python-side filter '{filter_name}' called before database filters. "
-                            f"Pipeline must start with database filter!"
+                        logger.info(
+                            f"Python-side filter '{filter_name}' is first; starting from all candidates"
                         )
-                        raise ValueError(
-                            f"Pipeline must start with database filter, not '{filter_name}'"
-                        )
+                        candidates = self._get_all_patterns()
 
                     # Run Python-side filtering
                     candidates_before_python = len(candidates)
@@ -286,8 +286,18 @@ class FilterPipelineExecutor:
                     )
 
             except Exception as e:
-                logger.error(f"Filter '{filter_name}' failed with error: {e}")
-                # Continue with next filter rather than failing entire pipeline
+                # A stage that fails filters nothing: keep the previous stage's
+                # candidates, or the full candidate set if it was the first.
+                # Never an empty set -- that silently returned no predictions.
+                logger.error(f"Filter '{filter_name}' failed with error: {e}; "
+                             "continuing without it")
+                self.stage_metrics.append({
+                    "filter": filter_name,
+                    "error": str(e)[:300],
+                    "time_ms": round((time.time() - stage_start) * 1000, 2),
+                })
+                if candidates is None:
+                    candidates = self._get_all_patterns()
                 continue
 
             # Record metrics
@@ -319,6 +329,10 @@ class FilterPipelineExecutor:
                 logger.info("No candidates remaining, stopping pipeline early")
                 break
 
+        if candidates is None:
+            # No stage ran (every name unknown or unbuildable): same as [].
+            candidates = self._get_all_patterns()
+
         # Log total pipeline time
         pipeline_time = (time.time() - pipeline_start) * 1000
         final_count = len(candidates) if candidates else 0
@@ -347,7 +361,8 @@ class FilterPipelineExecutor:
 
             # Bloom filter needs bloom_filter instance
             elif filter_name == 'bloom':
-                return filter_class(self.config, self.state, self.bloom_filter)
+                return filter_class(self.config, self.state, self.bloom_filter,
+                                    use_token_matching=self.use_token_matching)
 
             # RapidFuzz filter needs extractor
             elif filter_name == 'rapidfuzz':
@@ -460,8 +475,13 @@ class FilterPipelineExecutor:
             # Safe to log: the query is now a parameterised template, so it
             # carries placeholders rather than user-supplied values.
             logger.error(f"Query was: {query}")
-            # Return existing candidates on error to allow pipeline to continue
-            return existing_candidates if existing_candidates else set()
+            if existing_candidates is None:
+                # First stage: there is nothing to fall back on here. Raise, so
+                # the pipeline starts from the full candidate set instead of
+                # an empty one.
+                raise
+            # Keep the previous stage's candidates so the pipeline can continue
+            return existing_candidates
 
     def _cache_result_rows(self, result) -> Set[str]:
         """Populate ``patterns_cache`` from a query result and return the names.

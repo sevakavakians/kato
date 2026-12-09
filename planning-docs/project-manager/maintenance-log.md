@@ -3970,3 +3970,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-08 - Code review findings filed, stale entries closed
 - Added SPRINT_BACKLOG items 48-82 ("Code review findings (2026-12-08; none started)"; P1 48-53). Closed or rewrote in place: Phase 5 MongoDB Removal, benchmark_hybrid_architecture.py, conditional_probability_cached (both entries), REDIS_PASSWORD, per-request searcher race, sync clients blocking the loop, test_bayesian flakiness (hedged: DECISION-041 says "likely"), single-symbol first-token note, PSMP, sort_symbols (consolidated). Updated item 23, 37, 40 and the VectorObject candidate (raised to P2). FUTURE_FEATURES affinity entry marked CANCELLED; DAILY_BACKLOG marked superseded; README "Current System State" rewritten; SESSION_STATE got a short note. No code touched, nothing committed.
+
+## 2026-12-09 - Bug-fix programme: all four waves code complete (PRs #47-#50)
+- Updated SPRINT_BACKLOG.md (programme section, items 40, 48-58, 62-65, 68, 78, sort_symbols, VectorObject item, B20/B21, two follow-ups) and SESSION_STATE.md (current task, Last Updated). Nothing merged, released or deployed; code untouched.

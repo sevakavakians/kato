@@ -351,7 +351,9 @@ class FilterPipelineExecutor:
 
             # RapidFuzz filter needs extractor
             elif filter_name == 'rapidfuzz':
-                return filter_class(self.config, self.state, self.extractor)
+                # The resolved threshold, as the scorer uses it (see __init__).
+                return filter_class(self.config, self.state, self.extractor,
+                                    recall_threshold=self.recall_threshold)
 
             # Unknown filter - try basic initialization
             else:

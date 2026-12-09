@@ -126,17 +126,36 @@ GET /distributed-stm/stats
   "status": "active",
   "distributed_stm_enabled": true,
   "performance_stats": {
-    "avg_read_latency_ms": 1.2,
-    "avg_write_latency_ms": 2.5,
-    "total_operations": 10000
+    "streams": [
+      {
+        "processor_id": "user_alice_kato",
+        "node_id": "user_alice",
+        "stream_key": "stm:events:user_alice_kato",
+        "stream_length": 412,
+        "maxlen": 1000,
+        "events_published": 37,
+        "publish_failures": 0,
+        "events_consumed": 0,
+        "sync_operations": 0
+      }
+    ],
+    "global_stream": {"stream_key": "stm:global", "length": 1000, "maxlen": 1000},
+    "config": {"maxlen": 1000, "global_maxlen": 1000},
+    "worker_pid": 8
   },
   "processor_info": {
-    "sample_processor_id": "user_alice",
-    "total_active_processors": 5
+    "total_active_processors": 1,
+    "processors_with_streams": 1
   },
   "timestamp": "2025-11-13T12:00:00Z"
 }
 ```
+
+`streams` lists the nodes this worker process has served. The counters
+(`events_published`, `publish_failures`, ...) count this worker's activity;
+`stream_length` and the global length are read from Redis, so every worker
+reports the same values. `status` is `idle` before the worker has served a
+node, and `disabled` when `KATO_DISTRIBUTED_STM_ENABLED=false`.
 
 ---
 

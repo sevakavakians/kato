@@ -71,6 +71,9 @@ Collection names are not configurable: KATO always uses
 | `REDIS_TLS` | boolean | `false` | Use TLS for Redis (upgrades redis:// to rediss://) |
 | `REDIS_SOCKET_TIMEOUT` | float | `30.0` | Seconds to wait for a Redis reply before the command fails. Without a limit, a Redis that stops answering holds every request that touches it until it recovers. |
 | `REDIS_SOCKET_CONNECT_TIMEOUT` | float | `10.0` | Seconds to wait for a new Redis connection before failing |
+| `KATO_DISTRIBUTED_STM_ENABLED` | boolean | `true` | Keep the distributed STM event log (per-node Redis streams of STM operations) |
+| `KATO_DISTRIBUTED_STM_MAXLEN` | integer | `1000` | Approximate cap on each node's `stm:events:{kb_id}` stream |
+| `KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN` | integer | `1000` | Approximate cap on `stm:global` |
 
 ## Learning Configuration
 

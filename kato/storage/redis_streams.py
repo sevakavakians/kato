@@ -1,20 +1,21 @@
 """
-Redis Streams implementation for distributed STM operations.
+Distributed STM event log on Redis Streams.
 
-This module provides distributed Short-Term Memory (STM) capabilities using Redis Streams,
-allowing multiple KATO instances to coordinate STM operations efficiently.
+Each node (kb_id) has an ordered, bounded log of the STM operations applied to
+its sessions -- observations, learns, auto-learns, clears -- at
+``stm:events:<kb_id>``, and every node's events also go to ``stm:global`` for
+one global order. Any KATO instance or worker can read them: replay a node's
+recent STM history (``get_distributed_stm_state``), or consume them through the
+node's consumer group (``consume_stm_events``).
 
-Key Features:
-- Distributed STM state synchronization across instances
-- Event-driven STM updates with ordering guarantees
-- Efficient batch operations for STM sequence processing
-- Consumer group-based load distribution
-- Automatic failover and recovery
+Session STM itself lives in the session record, which every worker shares; this
+log is a record of what happened to it, not the source of truth. Events are
+published only after the session save they describe has succeeded.
 
-Performance Benefits:
-- 50-70% reduction in STM coordination overhead
-- Near real-time distributed state consistency
-- Horizontal scaling support for multiple KATO instances
+Bounded: both streams are trimmed on every write (``XADD MAXLEN ~``) to
+``KATO_DISTRIBUTED_STM_MAXLEN`` (per node) and
+``KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN`` (global) entries, default 1000 each.
+Set ``KATO_DISTRIBUTED_STM_ENABLED=false`` to turn the log off.
 """
 
 import json
@@ -35,6 +36,43 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+GLOBAL_STM_STREAM = "stm:global"
+DEFAULT_MAXLEN = 1000
+
+
+def stm_stream_key(processor_id: str) -> str:
+    """The per-node STM event stream."""
+    return f"stm:events:{processor_id}"
+
+
+def _int_env(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning(f"{name}={raw!r} is not an integer; using {default}")
+        return default
+    if value < 1:
+        logger.warning(f"{name}={value} must be at least 1; using {default}")
+        return default
+    return value
+
+
+def stream_maxlen() -> int:
+    """Approximate cap on each node's stream (KATO_DISTRIBUTED_STM_MAXLEN)."""
+    return _int_env("KATO_DISTRIBUTED_STM_MAXLEN", DEFAULT_MAXLEN)
+
+
+def global_stream_maxlen() -> int:
+    """Approximate cap on stm:global (KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN)."""
+    return _int_env("KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN", DEFAULT_MAXLEN)
+
+
+def distributed_stm_enabled() -> bool:
+    return os.environ.get("KATO_DISTRIBUTED_STM_ENABLED", "true").lower() not in {"false", "0", "no"}
+
 
 class STMEventType(Enum):
     """Types of STM events for Redis Streams."""
@@ -42,6 +80,8 @@ class STMEventType(Enum):
     CLEAR = "clear"
     LEARN = "learn"
     AUTOLEARN = "autolearn"
+    # Reserved. Events are published only after the session save they describe,
+    # so there is nothing to roll back today.
     ROLLBACK = "rollback"
 
 
@@ -77,65 +117,52 @@ class STMEvent:
 
 
 class DistributedSTMManager:
-    """Manages distributed STM operations using Redis Streams."""
+    """The STM event log of one node (processor_id = kb_id)."""
 
-    def __init__(self, processor_id: str, redis_url: str = "redis://localhost:6379"):
+    def __init__(self, processor_id: str, redis_url: str = "redis://localhost:6379",
+                 client: Any = None):
         """
-        Initialize distributed STM manager.
-
         Args:
-            processor_id: Unique identifier for this KATO processor
-            redis_url: Redis connection URL
+            processor_id: The node's kb_id.
+            redis_url: Redis connection URL (used only when no client is given).
+            client: A shared redis.asyncio client. Managers in one process share
+                one client and its connection pool.
         """
         self.processor_id = processor_id
         self.redis_url = redis_url
-        self.redis = None
+        self.redis = client
+        self._owns_client = client is None
 
         # Stream configuration
-        self.stm_stream_key = f"stm:events:{processor_id}"
-        self.global_stm_stream = "stm:global"
+        self.stm_stream_key = stm_stream_key(processor_id)
+        self.global_stm_stream = GLOBAL_STM_STREAM
         self.consumer_group = f"stm_group_{processor_id}"
-        self.consumer_name = f"consumer_{processor_id}_{int(time.time())}"
+        self.consumer_name = f"consumer_{processor_id}_{os.getpid()}_{int(time.time())}"
 
-        # Local STM state cache
-        self._local_stm_cache: list[list[str]] = []
-        self._last_processed_id = "0-0"
-
-        # Performance tracking
+        # Counters for this worker process.
         self.stats = {
             "events_published": 0,
+            "publish_failures": 0,
             "events_consumed": 0,
-            "cache_hits": 0,
-            "cache_misses": 0,
-            "sync_operations": 0
+            "sync_operations": 0,
         }
 
     async def initialize(self) -> bool:
-        """Initialize Redis connection and streams."""
+        """Connect (unless given a shared client) and create the consumer group."""
         if not REDIS_AVAILABLE:
             logger.warning("redis.asyncio not available, distributed STM disabled")
             return False
 
         try:
-            # Use optimized connection manager
-            from kato.storage.connection_manager import get_connection_manager
-            connection_manager = get_connection_manager()
-
-            if not connection_manager.redis:
-                logger.warning("Redis not available - distributed STM disabled")
-                return False
-
-            # Create async Redis client
-            self.redis = await redis.from_url(
-                self.redis_url,
-                max_connections=20,
-                retry_on_timeout=True,
-                health_check_interval=30,
-                **redis_socket_options(),
-            )
-
-            # Test connection
-            await self.redis.ping()
+            if self.redis is None:
+                self.redis = await redis.from_url(
+                    self.redis_url,
+                    max_connections=20,
+                    retry_on_timeout=True,
+                    health_check_interval=30,
+                    **redis_socket_options(),
+                )
+                await self.redis.ping()
 
             # Create consumer group if it doesn't exist
             try:
@@ -158,14 +185,17 @@ class DistributedSTMManager:
             return False
 
     async def publish_stm_event(self, event_type: STMEventType, data: dict[str, Any],
-                              sequence_id: Optional[str] = None) -> bool:
+                                sequence_id: Optional[str] = None,
+                                global_only: bool = False) -> bool:
         """
-        Publish STM event to Redis Stream.
+        Append an event to this node's stream and to stm:global, trimming both.
 
         Args:
             event_type: Type of STM event
             data: Event data
             sequence_id: Optional sequence identifier for grouping
+            global_only: Write only to stm:global (e.g. the CLEAR that follows
+                deleting this node's stream).
 
         Returns:
             True if event published successfully
@@ -181,60 +211,88 @@ class DistributedSTMManager:
                 data=data,
                 sequence_id=sequence_id
             )
-
-            # Publish to both processor-specific and global streams
-            await self.redis.xadd(self.stm_stream_key, event.to_dict())
-            await self.redis.xadd(self.global_stm_stream, event.to_dict())
+            fields = event.to_dict()
+            async with self.redis.pipeline(transaction=False) as pipe:
+                if not global_only:
+                    pipe.xadd(self.stm_stream_key, fields, maxlen=stream_maxlen(), approximate=True)
+                pipe.xadd(self.global_stm_stream, fields, maxlen=global_stream_maxlen(), approximate=True)
+                await pipe.execute()
 
             self.stats["events_published"] += 1
             logger.debug(f"Published STM event: {event_type.value}")
             return True
 
         except Exception as e:
+            self.stats["publish_failures"] += 1
             logger.warning(f"Failed to publish STM event: {e}")
             return False
 
-    async def observe_distributed(self, observation: dict[str, Any]) -> bool:
+    async def observe_distributed(self, observation: dict[str, Any], *,
+                                  session_id: Optional[str] = None,
+                                  unique_id: Optional[str] = None,
+                                  symbols: Optional[list[str]] = None) -> bool:
         """
-        Add observation to distributed STM.
+        Record an observation that was added to a session's STM.
 
         Args:
             observation: Observation data with strings, vectors, emotives
+            session_id: The session whose STM it went into.
+            unique_id: The observation's id, as returned to the client.
+            symbols: The event appended to the STM (including VCTR| names).
 
         Returns:
-            True if observation added successfully
+            True if the event was published
         """
         event_data = {
             "strings": observation.get("strings", []),
             "vectors": observation.get("vectors", []),
             "emotives": observation.get("emotives", {}),
-            "timestamp": time.time()
+            "timestamp": time.time(),
         }
+        if session_id is not None:
+            event_data["session_id"] = session_id
+        if unique_id is not None:
+            event_data["unique_id"] = unique_id
+        if symbols is not None:
+            event_data["symbols"] = symbols
+        return await self.publish_stm_event(STMEventType.OBSERVE, event_data)
 
-        success = await self.publish_stm_event(STMEventType.OBSERVE, event_data)
+    async def clear_stm_distributed(self, *, session_id: Optional[str] = None,
+                                    scope: str = "stm", global_only: bool = False) -> bool:
+        """Record that a session's STM was cleared (scope 'all': the node's memory too)."""
+        event_data: dict[str, Any] = {"scope": scope}
+        if session_id is not None:
+            event_data["session_id"] = session_id
+        return await self.publish_stm_event(STMEventType.CLEAR, event_data, global_only=global_only)
 
-        if success and event_data["strings"]:
-            # Update local cache immediately for performance
-            self._local_stm_cache.append(event_data["strings"])
+    async def learn_distributed(self, *, pattern_name: Optional[str], events_learned: int,
+                                session_id: Optional[str] = None) -> bool:
+        """Record a learn from a session's STM (which empties it)."""
+        event_data: dict[str, Any] = {"pattern_name": pattern_name, "events_learned": events_learned}
+        if session_id is not None:
+            event_data["session_id"] = session_id
+        return await self.publish_stm_event(STMEventType.LEARN, event_data)
 
-        return success
+    async def trigger_autolearn_distributed(self, pattern_data: Optional[list[list[str]]] = None, *,
+                                            pattern_name: Optional[str] = None,
+                                            session_id: Optional[str] = None,
+                                            stm_mode: Optional[str] = None,
+                                            kept_events: Optional[int] = None) -> bool:
+        """Record an auto-learn triggered by an observation.
 
-    async def clear_stm_distributed(self) -> bool:
-        """Clear distributed STM state."""
-        success = await self.publish_stm_event(STMEventType.CLEAR, {})
-
-        if success:
-            self._local_stm_cache.clear()
-
-        return success
-
-    async def trigger_autolearn_distributed(self, pattern_data: list[list[str]]) -> bool:
-        """Trigger distributed auto-learning."""
-        event_data = {
-            "pattern_data": pattern_data,
-            "max_pattern_length": len(pattern_data)
+        kept_events: how many events the STM kept afterwards (ROLLING mode);
+        0 or None means the STM was cleared.
+        """
+        event_data: dict[str, Any] = {
+            "pattern_name": pattern_name,
+            "stm_mode": stm_mode,
+            "kept_events": kept_events or 0,
         }
-
+        if pattern_data is not None:
+            event_data["pattern_data"] = pattern_data
+            event_data["max_pattern_length"] = len(pattern_data)
+        if session_id is not None:
+            event_data["session_id"] = session_id
         return await self.publish_stm_event(STMEventType.AUTOLEARN, event_data)
 
     async def consume_stm_events(self, count: int = 10, block: int = 1000) -> list[STMEvent]:
@@ -286,70 +344,56 @@ class DistributedSTMManager:
             logger.warning(f"Failed to consume STM events: {e}")
             return []
 
-    async def get_distributed_stm_state(self) -> list[list[str]]:
+    async def get_distributed_stm_state(self, session_id: Optional[str] = None) -> list[list[str]]:
         """
-        Get current distributed STM state by consuming recent events.
+        Rebuild an STM from this node's recent events.
+
+        Replays the bounded stream: an observation appends its event, a learn
+        or clear empties the STM, an auto-learn empties it or keeps its last
+        `kept_events` events. With session_id, only that session's events are
+        replayed; without, every session on the node is replayed as one STM.
 
         Returns:
-            Current STM state as list of events
+            STM as a list of events (each a list of symbols)
         """
-        # Return cached state if available
-        if self._local_stm_cache:
-            self.stats["cache_hits"] += 1
-            return self._local_stm_cache.copy()
-
-        self.stats["cache_misses"] += 1
-
-        # Consume recent events to rebuild state
+        if not self.redis:
+            return []
         try:
-            # Read last 100 events from stream
-            streams = await self.redis.xrange(self.stm_stream_key, count=100)
-
-            stm_state = []
-            for msg_id, fields in streams:
-                try:
-                    event = STMEvent.from_dict(fields)
-
-                    if event.event_type == STMEventType.OBSERVE:
-                        strings = event.data.get("strings", [])
-                        if strings:
-                            stm_state.append(strings)
-                    elif event.event_type == STMEventType.CLEAR:
-                        stm_state.clear()
-
-                except Exception as e:
-                    logger.warning(f"Failed to process event {msg_id}: {e}")
-
-            # Update cache
-            self._local_stm_cache = stm_state
-            return stm_state.copy()
-
+            entries = await self.redis.xrange(self.stm_stream_key, count=stream_maxlen())
         except Exception as e:
-            logger.warning(f"Failed to get distributed STM state: {e}")
+            logger.warning(f"Failed to read distributed STM events: {e}")
             return []
 
-    async def sync_with_distributed_stm(self) -> bool:
-        """
-        Synchronize local STM with distributed state.
+        stm_state: list[list[str]] = []
+        for msg_id, fields in entries:
+            try:
+                event = STMEvent.from_dict(fields)
+            except Exception as e:
+                logger.warning(f"Failed to process event {msg_id}: {e}")
+                continue
+            if session_id is not None and event.data.get("session_id") not in (None, session_id):
+                continue
+            if event.event_type == STMEventType.OBSERVE:
+                symbols = event.data.get("symbols") or event.data.get("strings", [])
+                if symbols:
+                    stm_state.append(list(symbols))
+            elif event.event_type in (STMEventType.CLEAR, STMEventType.LEARN):
+                stm_state.clear()
+            elif event.event_type == STMEventType.AUTOLEARN:
+                kept = int(event.data.get("kept_events") or 0)
+                stm_state = stm_state[-kept:] if kept > 0 else []
+        return stm_state
 
-        Returns:
-            True if synchronization successful
-        """
-        try:
-            distributed_state = await self.get_distributed_stm_state()
-            self._local_stm_cache = distributed_state
-
-            self.stats["sync_operations"] += 1
-            logger.debug(f"Synchronized STM with {len(distributed_state)} events")
-            return True
-
-        except Exception as e:
-            logger.warning(f"Failed to sync with distributed STM: {e}")
-            return False
+    async def sync_with_distributed_stm(self, session_id: Optional[str] = None) -> list[list[str]]:
+        """Rebuild the STM from the log (see get_distributed_stm_state) and count the sync."""
+        state = await self.get_distributed_stm_state(session_id)
+        self.stats["sync_operations"] += 1
+        logger.debug(f"Synchronized STM with {len(state)} events")
+        return state
 
     async def cleanup_old_events(self, max_age_seconds: int = 3600) -> int:
         """
-        Clean up old events from Redis Stream.
+        Drop events older than max_age_seconds from this node's stream.
 
         Args:
             max_age_seconds: Maximum age of events to keep
@@ -361,13 +405,8 @@ class DistributedSTMManager:
             return 0
 
         try:
-            # Calculate cutoff timestamp
             cutoff_time = int((time.time() - max_age_seconds) * 1000)
-            cutoff_id = f"{cutoff_time}-0"
-
-            # Trim stream
-            removed = await self.redis.xtrim(self.stm_stream_key, minid=cutoff_id)
-
+            removed = await self.redis.xtrim(self.stm_stream_key, minid=f"{cutoff_time}-0")
             logger.debug(f"Cleaned up {removed} old STM events")
             return removed
 
@@ -375,69 +414,107 @@ class DistributedSTMManager:
             logger.warning(f"Failed to cleanup old events: {e}")
             return 0
 
+    async def stream_length(self) -> Optional[int]:
+        """XLEN of this node's stream, or None if Redis cannot answer."""
+        if not self.redis:
+            return None
+        try:
+            return int(await self.redis.xlen(self.stm_stream_key))
+        except Exception as e:
+            logger.debug(f"Could not read the length of {self.stm_stream_key}: {e}")
+            return None
+
     async def get_performance_stats(self) -> dict[str, Any]:
-        """Get performance statistics for distributed STM."""
-        stats = self.stats.copy()
-
-        # Add hit rate calculation
-        total_cache_requests = stats["cache_hits"] + stats["cache_misses"]
-        stats["cache_hit_rate"] = (
-            stats["cache_hits"] / total_cache_requests
-            if total_cache_requests > 0 else 0.0
-        )
-
-        # Add stream info if available
-        if self.redis:
-            try:
-                stream_info = await self.redis.xinfo_stream(self.stm_stream_key)
-                stats["stream_length"] = stream_info.get("length", 0)
-                stats["consumer_groups"] = stream_info.get("groups", 0)
-
-            except Exception as e:
-                # Stats are best-effort: a missing stream or a Redis hiccup
-                # must not fail the caller, but it should not vanish either.
-                logger.debug("Could not read stream info for %s: %s",
-                             self.stm_stream_key, e)
-
+        """This worker's counters for the node, plus the stream's length."""
+        stats: dict[str, Any] = dict(self.stats)
+        stats["processor_id"] = self.processor_id
+        stats["stream_key"] = self.stm_stream_key
+        stats["stream_length"] = await self.stream_length()
+        stats["maxlen"] = stream_maxlen()
         return stats
 
     async def close(self):
-        """Close Redis connection and cleanup.
+        """Close the client if this manager owns it (a shared client is closed
+        by cleanup_distributed_stm).
 
         aclose(), not close(): redis-py deprecated the async close() in 5.0.1.
         """
-        if self.redis:
+        if self.redis and self._owns_client:
             await self.redis.aclose()
+        self.redis = None
 
 
-# Global distributed STM manager instance
-_distributed_stm_manager = None
+# One manager per node in this process, sharing one client.
+_managers: dict[str, DistributedSTMManager] = {}
+_shared_client: Any = None
+
+
+async def _get_shared_client() -> Any:
+    global _shared_client
+    if _shared_client is None:
+        redis_url = os.environ.get('REDIS_URL', 'redis://localhost:6379')
+        client = redis.from_url(
+            redis_url,
+            max_connections=20,
+            retry_on_timeout=True,
+            health_check_interval=30,
+            client_name='kato-dstm',
+            **redis_socket_options(),
+        )
+        await client.ping()
+        _shared_client = client
+    return _shared_client
 
 
 async def get_distributed_stm_manager(processor_id: str) -> Optional[DistributedSTMManager]:
-    """Get or create global distributed STM manager instance."""
-    global _distributed_stm_manager
-
-    # This optional event mirror is not session STM or learned pattern storage.
-    # Single-worker deployments can opt out to avoid an unconsumed vector log.
-    if os.environ.get("KATO_DISTRIBUTED_STM_ENABLED", "true").lower() in {"false", "0", "no"}:
+    """The STM event log of node `processor_id`, or None when disabled or unavailable."""
+    if not distributed_stm_enabled() or not REDIS_AVAILABLE:
         return None
 
-    if _distributed_stm_manager is None:
-        redis_url = os.environ.get('REDIS_URL', 'redis://localhost:6379')
-        _distributed_stm_manager = DistributedSTMManager(processor_id, redis_url)
+    manager = _managers.get(processor_id)
+    if manager is not None:
+        return manager
 
-        if not await _distributed_stm_manager.initialize():
-            _distributed_stm_manager = None
-            logger.error("Failed to initialize distributed STM manager")
+    try:
+        client = await _get_shared_client()
+    except Exception as e:
+        logger.error(f"Failed to connect the distributed STM log to Redis: {e}")
+        return None
 
-    return _distributed_stm_manager
+    # Two coroutines racing here may both build a manager; the second wins the
+    # dict slot and the first is discarded. Harmless: creating the consumer
+    # group twice is already tolerated (BUSYGROUP). No lock.
+    manager = DistributedSTMManager(processor_id, client=client)
+    if not await manager.initialize():
+        logger.error("Failed to initialize distributed STM manager")
+        return None
+    return _managers.setdefault(processor_id, manager)
+
+
+def release_distributed_stm_manager(processor_id: str) -> None:
+    """Forget a node's manager (its processor left this worker's cache). The
+    stream itself is kept: other workers may still be using the node."""
+    _managers.pop(processor_id, None)
+
+
+def distributed_stm_managers() -> dict[str, DistributedSTMManager]:
+    """This process's managers, by processor_id."""
+    return dict(_managers)
+
+
+async def get_global_stream_length() -> Optional[int]:
+    if _shared_client is None:
+        return None
+    try:
+        return int(await _shared_client.xlen(GLOBAL_STM_STREAM))
+    except Exception:
+        return None
 
 
 async def cleanup_distributed_stm():
-    """Cleanup global distributed STM manager."""
-    global _distributed_stm_manager
-
-    if _distributed_stm_manager:
-        await _distributed_stm_manager.close()
-        _distributed_stm_manager = None
+    """Drop every manager and close the shared client (process shutdown)."""
+    global _shared_client
+    _managers.clear()
+    client, _shared_client = _shared_client, None
+    if client is not None:
+        await client.aclose()

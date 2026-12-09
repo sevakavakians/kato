@@ -185,67 +185,67 @@ async def invalidate_cache(session_id: Optional[str] = None):
 
 @router.get("/distributed-stm/stats", response_model=DistributedSTMStatsResponse)
 async def get_distributed_stm_stats():
-    """Get distributed STM performance statistics and health"""
+    """Distributed STM event log: every node stream this worker writes, and stm:global.
+
+    Counters (events_published, publish_failures, ...) are per worker process;
+    stream lengths are read from Redis and are the same from every worker.
+    """
     from kato.services.kato_fastapi import app_state
+    from kato.storage.redis_streams import (
+        GLOBAL_STM_STREAM,
+        distributed_stm_enabled,
+        distributed_stm_managers,
+        get_global_stream_length,
+        global_stream_maxlen,
+        stream_maxlen,
+    )
 
     try:
-        # Get a sample processor to check distributed STM status
-        if not hasattr(app_state, 'processor_manager') or not app_state.processor_manager:
-            return {
-                "status": "unavailable",
-                "reason": "Processor manager not available",
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-
-        # Get sample processor stats
-        processor_stats = app_state.processor_manager.get_stats()
-        sample_processor = None
-
-        # Try to get a sample processor to check distributed STM
-        if 'total_processors' in processor_stats and processor_stats['total_processors'] > 0:
-            # Get first available processor
-            for _processor_id, processor_info in app_state.processor_manager.processors.items():
-                processor = processor_info['processor']
-                if hasattr(processor, 'distributed_stm_manager') and processor.distributed_stm_manager:
-                    sample_processor = processor
-                    break
-
-        if sample_processor and sample_processor.distributed_stm_manager:
-            # Get distributed STM performance stats
-            stm_stats = await sample_processor.distributed_stm_manager.get_performance_stats()
-
-            return {
-                "status": "active",
-                "distributed_stm_enabled": True,
-                "performance_stats": stm_stats,
-                "processor_info": {
-                    "sample_processor_id": sample_processor.id,
-                    "total_active_processors": processor_stats.get('total_processors', 0)
-                },
-                "expected_improvements": {
-                    "stm_coordination_overhead_reduction": "50-70%",
-                    "distributed_state_consistency": "near real-time",
-                    "horizontal_scaling_support": "enabled"
-                },
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        else:
+        if not distributed_stm_enabled():
             return {
                 "status": "disabled",
                 "distributed_stm_enabled": False,
-                "reason": "No processors with distributed STM available",
-                "processor_info": {
-                    "total_active_processors": processor_stats.get('total_processors', 0)
-                },
-                "timestamp": datetime.now(timezone.utc).isoformat()
+                "reason": "KATO_DISTRIBUTED_STM_ENABLED is false",
+                "timestamp": datetime.now(timezone.utc).isoformat(),
             }
+
+        nodes = {}
+        if getattr(app_state, 'processor_manager', None):
+            nodes = {pid: info.get('node_id')
+                     for pid, info in app_state.processor_manager.processors.items()}
+
+        streams = []
+        for processor_id, manager in sorted(distributed_stm_managers().items()):
+            stats = await manager.get_performance_stats()
+            stats["node_id"] = nodes.get(processor_id)
+            streams.append(stats)
+
+        return {
+            "status": "active" if streams else "idle",
+            "distributed_stm_enabled": True,
+            "performance_stats": {
+                "streams": streams,
+                "global_stream": {
+                    "stream_key": GLOBAL_STM_STREAM,
+                    "length": await get_global_stream_length(),
+                    "maxlen": global_stream_maxlen(),
+                },
+                "config": {"maxlen": stream_maxlen(), "global_maxlen": global_stream_maxlen()},
+                "worker_pid": os.getpid(),
+            },
+            "processor_info": {
+                "total_active_processors": len(nodes),
+                "processors_with_streams": len(streams),
+            },
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
 
     except Exception as e:
         logger.error(f"Failed to get distributed STM stats: {e}")
         return {
             "status": "error",
             "error": str(e),
-            "timestamp": datetime.now(timezone.utc).isoformat()
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
 

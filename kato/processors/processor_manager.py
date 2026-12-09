@@ -20,6 +20,7 @@ from kato.config.configuration_service import get_configuration_service
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings
 from kato.storage.identifiers import validate_kb_id
+from kato.storage.redis_streams import release_distributed_stm_manager
 from kato.workers.kato_processor import KatoProcessor
 
 logger = logging.getLogger('kato.processors.manager')
@@ -213,6 +214,7 @@ class ProcessorManager:
 
         # OrderedDict pops first item (oldest)
         evicted_id, evicted_info = self.processors.popitem(last=False)
+        release_distributed_stm_manager(evicted_id)
 
         try:
             # Standard close (no-op but kept for compatibility)
@@ -241,6 +243,7 @@ class ProcessorManager:
             return False
 
         processor_info = self.processors.pop(processor_id)
+        release_distributed_stm_manager(processor_id)
 
         # Clean up the processor
         try:
@@ -268,6 +271,7 @@ class ProcessorManager:
 
         for processor_id in expired_ids:
             processor_info = self.processors.pop(processor_id)
+            release_distributed_stm_manager(processor_id)
 
             # Clean up the processor
             try:

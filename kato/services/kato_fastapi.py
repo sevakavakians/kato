@@ -392,6 +392,13 @@ async def _shutdown() -> None:
         except Exception as e:
             logger.error(f"Error shutting down processor manager: {e}")
 
+    # Close the distributed STM event log's shared Redis client.
+    try:
+        from kato.storage.redis_streams import cleanup_distributed_stm
+        await cleanup_distributed_stm()
+    except Exception as e:
+        logger.error(f"Error closing the distributed STM log: {e}")
+
     # Stop metrics collection
     if hasattr(app_state, 'metrics_collector') and app_state.metrics_collector:
         try:

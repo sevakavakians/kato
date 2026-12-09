@@ -208,14 +208,22 @@ Managed by `RedisSessionManager`. TTL-based (default 3600s, auto-extended on acc
 
 ### Distributed STM (Redis Streams)
 
-Event streams for distributed STM coordination.
+A bounded, ordered log of the STM operations applied to each node's sessions.
+Session STM itself lives in the session record; this is a record of what
+happened to it. An event is written only after the session save it describes
+succeeded.
 
 | Key pattern | Redis type | Entry fields | Description |
 |---|---|---|---|
-| `stm:events:{processor_id}` | STREAM | `event_type`, `processor_id`, `timestamp`, `data` (JSON), `sequence_id` | Processor-specific STM event stream |
-| `stm:global` | STREAM | *(same)* | Global ordering across all processors |
+| `stm:events:{kb_id}` | STREAM | `event_type`, `processor_id` (the kb_id), `timestamp`, `data` (JSON), `sequence_id` | One node's events; trimmed to about `KATO_DISTRIBUTED_STM_MAXLEN` (1000) entries. Deleted by clear-all. |
+| `stm:global` | STREAM | *(same)* | Every node's events in one order; trimmed to about `KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN` (1000) entries |
 
-`event_type` values: `observe`, `clear`, `learn`, `autolearn`, `rollback`
+`event_type` values and their `data`:
+- `observe`: `strings`, `vectors`, `emotives`, `session_id`, `unique_id`, `symbols` (the event added to the STM, including `VCTR|` names)
+- `learn`: `session_id`, `pattern_name`, `events_learned`
+- `autolearn`: `session_id`, `pattern_name`, `stm_mode`, `kept_events`
+- `clear`: `session_id`, `scope` (`stm`, or `all` for clear-all, written to `stm:global` only)
+- `rollback`: reserved
 
 Consumer group: `stm_group_{processor_id}`
 

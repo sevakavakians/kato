@@ -55,10 +55,11 @@ opted in.
 
 ## Process-level controls
 
-`KATO_DISTRIBUTED_STM_ENABLED=false` skips initialising the optional distributed
-STM mirror. The mirror is a cross-worker event log, not session STM and not
-learned pattern storage, so a single-worker deployment can disable it rather than
-accumulate a log nothing consumes. The default remains enabled.
+`KATO_DISTRIBUTED_STM_ENABLED=false` turns off the distributed STM event log, a
+bounded per-node record of STM operations (see the database schema reference).
+It is not session STM and not learned pattern storage. The default is enabled;
+`KATO_DISTRIBUTED_STM_MAXLEN` and `KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN` cap its
+streams (1000 entries each by default).
 
 ## Metric cache invalidation
 

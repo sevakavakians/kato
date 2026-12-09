@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The distributed STM event log is bounded, per node, and complete.** Every
+  observation was appended to `stm:events:<id>` and `stm:global` with no
+  length limit, so both grew until Redis ran out of memory (under
+  `allkeys-lru`, evicting real keys first). Each worker logged every node's
+  events into the stream of the first node it had served, labelled with that
+  node's id, and kept an unbounded in-memory copy of every observation. Only
+  observations were logged, and before the session save, so an observation
+  whose save failed was logged anyway. Now each node has its own stream,
+  trimmed to about `KATO_DISTRIBUTED_STM_MAXLEN` (1000) entries, and
+  `stm:global` to `KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN` (1000); learns,
+  auto-learns and clears are logged as well as observations, each after its
+  session save succeeds; clear-all deletes the node's stream; the in-memory
+  copy is gone (`get_distributed_stm_state` replays the stream); and
+  `GET /distributed-stm/stats` lists every stream the worker writes with its
+  real length, without the hard-coded "expected improvements".
 - **A failed read is never written back as empty data.** Pattern metadata is
   read, merged and written back as a full row, and the newest row wins every
   column. The read turned any ClickHouse error into "no row", so a failure

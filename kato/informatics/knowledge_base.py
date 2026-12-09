@@ -342,6 +342,12 @@ class SuperKnowledgeBase:
             deleted_count = self.redis_writer.delete_all_metadata()
             logger.info(f"Deleted {deleted_count} Redis keys for kb_id: {self.id}")
 
+            # The node's distributed STM event log (and its consumer group): it
+            # records STM operations on memory that no longer exists. Its key
+            # is not under the kb_id prefix, so delete_all_metadata misses it.
+            from kato.storage.redis_streams import stm_stream_key
+            self.redis_writer.client.delete(stm_stream_key(self.id))
+
         except Exception as e:
             logger.error(f"Error clearing memory for {self.id}: {e}")
             raise

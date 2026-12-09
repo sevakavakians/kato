@@ -103,6 +103,18 @@ async def _commit_session(
         raise HTTPException(404, detail=detail)
 
 
+async def _publish_sequence_events(processor, session, events: list[tuple]) -> None:
+    """Log an observe-sequence's STM operations, in order, after its save."""
+    stm_mode = getattr(session.session_config, 'stm_mode', None)
+    for kind, first, second in events:
+        if kind == "observe":
+            await processor.publish_observed(first, second, session_id=session.session_id,
+                                             stm_mode=stm_mode)
+        else:
+            await processor.publish_learned(session_id=session.session_id, pattern_name=first,
+                                            events_learned=second)
+
+
 def _stm_digest(session) -> str:
     """Fingerprint of what a learn consumes: the STM and its accumulators."""
     import hashlib
@@ -516,6 +528,9 @@ async def observe_in_session(
                 "POST /sessions/{id}/clear-stm, then continue with the next observation",
             ] if auto_learned else None,
         )
+        # Saved: record it in the node's distributed STM log.
+        await processor.publish_observed(observation, result, session_id=session_id,
+                                         stm_mode=getattr(session.session_config, 'stm_mode', None))
 
     return ObservationResult(
         status="okay",
@@ -623,6 +638,9 @@ async def learn_in_session(session_id: str):
             # The receipt makes a retry safe: it will not learn the pattern again.
             e.context.update({"pattern_name": pattern_name, "learned": True, "replay_safe": True})
             raise
+        # Saved: record it in the node's distributed STM log.
+        await processor.publish_learned(session_id=session_id, pattern_name=pattern_name,
+                                        events_learned=learned_event_count)
 
     return LearnResult(
         status="learned",
@@ -836,6 +854,9 @@ async def clear_session_stm(session_id: str):
     if not cleared:
         raise HTTPException(404, detail=f"Session {session_id} not found")
 
+    processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+    await processor.publish_cleared(session_id=session_id, scope="stm")
+
     return {"status": "cleared", "session_id": session_id}
 
 
@@ -860,6 +881,8 @@ async def clear_session_all_memory(session_id: str):
     # NO LOCK NEEDED - clear_all_memory is a database side-effect operation (clears LTM)
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
     processor.clear_all_memory()
+    # The node's own STM log went with its memory; record the clear globally.
+    await processor.publish_cleared(session_id=session_id, scope="all")
 
     return {"status": "cleared", "session_id": session_id, "scope": "all"}
 
@@ -964,6 +987,9 @@ async def observe_sequence_in_session(
         batch_error: Exception | None = None
         observations_done = 0
         final_learned_pattern = None
+        # STM operations to record in the node's distributed log, in order,
+        # once the session save they belong to has succeeded.
+        log_events: list[tuple] = []
 
         # Track current session state through sequence (stateless approach)
         current_state = session
@@ -1021,9 +1047,11 @@ async def observe_sequence_in_session(
                 current_state.metadata_accumulator = result['metadata_accumulator']
                 current_state.percept_data = result['percept_data']
                 current_state.predictions = result.get('predictions', [])
+                log_events.append(("observe", observation, result))
 
                 # Learn after each if requested
                 if data.learn_after_each and current_state.stm:
+                    events_in_stm = len(current_state.stm)
                     try:
                         pattern_name = await processor.learn(session_state=current_state)
                     except RetiredPatternError as e:
@@ -1040,6 +1068,7 @@ async def observe_sequence_in_session(
                         break
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(pattern_name)
+                    log_events.append(("learn", pattern_name, events_in_stm))
 
                 # Track auto-learned patterns from auto-learning
                 if result.get('auto_learned_pattern'):
@@ -1063,6 +1092,7 @@ async def observe_sequence_in_session(
             # propagates: a learn that did not happen must not be reported as
             # "completed" (the STM would then be joined to the next sequence).
             if refused_learn is None and batch_error is None and data.learn_at_end and current_state.stm:
+                events_in_stm = len(current_state.stm)
                 try:
                     final_learned_pattern = await processor.learn(session_state=current_state)
                 except RetiredPatternError as e:
@@ -1073,6 +1103,7 @@ async def observe_sequence_in_session(
                 else:
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(final_learned_pattern)
+                    log_events.append(("learn", final_learned_pattern, events_in_stm))
                     logger.info(f"Learned final pattern: {final_learned_pattern}")
 
             final_stm_length = len(current_state.stm)
@@ -1109,6 +1140,8 @@ async def observe_sequence_in_session(
                 saved = await app_state.session_manager.update_session(session)
             except StorageError:
                 saved = False
+            if saved:
+                await _publish_sequence_events(processor, session, log_events)
             cause = getattr(batch_error, 'message', None) or str(batch_error)
             raise DataConsistencyError(
                 resource_id=session_id,
@@ -1143,6 +1176,7 @@ async def observe_sequence_in_session(
             ],
             context={"observations_processed": observations_done},
         )
+        await _publish_sequence_events(processor, session, log_events)
 
         if refused_learn is not None:
             # Saved first on purpose: see where refused_learn is declared.

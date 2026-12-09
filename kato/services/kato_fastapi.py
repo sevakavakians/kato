@@ -274,7 +274,8 @@ class AppState:
             redis_url = os.environ.get('REDIS_URL')
             settings = get_settings()
             if redis_url:
-                logger.info(f"Using Redis session manager with URL: {redis_url}")
+                from kato.config.settings import redact_url
+                logger.info(f"Using Redis session manager with URL: {redact_url(redis_url)}")
                 logger.info(f"Session auto-extend: {settings.session.session_auto_extend}, TTL: {settings.session.session_ttl}s")
                 self._session_manager = get_redis_session_manager(
                     redis_url=redis_url,

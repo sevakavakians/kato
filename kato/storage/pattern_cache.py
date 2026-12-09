@@ -29,7 +29,7 @@ from typing import Any as Collection  # Was pymongo.Collection; now duck-typed i
 import redis.asyncio as redis
 from redis.asyncio import Redis
 
-from kato.config.settings import redis_socket_options
+from kato.config.settings import redact_url, redis_socket_options
 
 logger = logging.getLogger('kato.storage.pattern_cache')
 
@@ -589,7 +589,7 @@ class CacheManager:
             self.pattern_cache = PatternCache(self.redis_client, config)
 
             self._initialized = True
-            logger.info(f"CacheManager initialized with Redis at {self.redis_url}")
+            logger.info(f"CacheManager initialized with Redis at {redact_url(self.redis_url)}")
 
             return True
 

@@ -7,6 +7,7 @@ from os import environ
 from typing import Any, NamedTuple, Optional, Union
 
 from kato.config.session_config import SessionConfiguration
+from kato.config.settings import redact_url
 from kato.exceptions import DataConsistencyError
 from kato.informatics.knowledge_base import SuperKnowledgeBase
 from kato.informatics.metrics import (
@@ -227,7 +228,7 @@ class PatternProcessor:
         except Exception as redis_error:
             raise RuntimeError(
                 f"Redis connection test failed: {redis_error}\n"
-                f"  URL: {environ.get('REDIS_URL', 'redis://localhost:6379')}\n"
+                f"  URL: {redact_url(environ.get('REDIS_URL', 'redis://localhost:6379'))}\n"
                 f"Run: docker exec kato-redis redis-cli ping"
             ) from redis_error
 

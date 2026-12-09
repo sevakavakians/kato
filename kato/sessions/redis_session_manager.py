@@ -23,7 +23,7 @@ from redis.exceptions import ReadOnlyError, RedisError, WatchError
 # Import SessionManager as base class only when needed
 import kato.sessions.session_manager as session_manager_module
 from kato.config.session_config import SessionConfiguration
-from kato.config.settings import SESSION_TTL_MAX, redis_socket_options
+from kato.config.settings import SESSION_TTL_MAX, redact_url, redis_socket_options
 from kato.exceptions import ConcurrencyError, StorageError, ValidationError
 
 # Import event broadcaster for WebSocket notifications
@@ -85,7 +85,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
         # documented as an approximation, so this is acceptable.
         self.active_sessions_key = f"{self.key_prefix}_active_index"
 
-        logger.info(f"RedisSessionManager initialized with URL: {redis_url}, auto_extend: {auto_extend}")
+        logger.info(f"RedisSessionManager initialized with URL: {redact_url(redis_url)}, auto_extend: {auto_extend}")
 
     def _serialize_session_config(self, session_config: SessionConfiguration) -> dict[str, Any]:
         """
@@ -828,7 +828,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
             "active_sessions": len(self.session_locks),
             "expired_sessions": 0,  # Unknown in Redis mode
             "backend": "redis",
-            "redis_url": self.redis_url
+            "redis_url": redact_url(self.redis_url)
         }
 
     async def get_session_stats_async(self) -> dict[str, Any]:
@@ -849,7 +849,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
             "average_stm_size": sum(len(s.stm) for s in active_sessions) / max(len(active_sessions), 1),
             "total_stm_events": sum(len(s.stm) for s in active_sessions),
             "backend": "redis",
-            "redis_url": self.redis_url
+            "redis_url": redact_url(self.redis_url)
         }
 
     async def shutdown(self):

@@ -479,6 +479,32 @@ class Settings(BaseSettings):
 _settings: Optional[Settings] = None
 
 
+def redact_url(url: Optional[str]) -> Optional[str]:
+    """A connection URL safe to log or return: any password becomes ***.
+
+    redis://user:secret@host:6379/0 -> redis://user:***@host:6379/0. The
+    scheme, user, host, port and path are kept, so the value still says
+    which server and identity are configured.
+    """
+    if not url:
+        return url
+    from urllib.parse import urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "<unparseable URL>"
+    if parts.password is None:
+        return url
+    host = parts.hostname or ""
+    if ":" in host:  # IPv6 literal
+        host = f"[{host}]"
+    if parts.port is not None:
+        host = f"{host}:{parts.port}"
+    userinfo = f"{parts.username}:***" if parts.username else ":***"
+    return urlunsplit((parts.scheme, f"{userinfo}@{host}", parts.path, parts.query, parts.fragment))
+
+
 def redis_socket_options() -> dict[str, float]:
     """Socket timeouts for every Redis client KATO opens (REDIS_SOCKET_TIMEOUT,
     REDIS_SOCKET_CONNECT_TIMEOUT)."""

@@ -6,6 +6,7 @@ from math import log2
 from os import environ
 from typing import Any, NamedTuple, Optional, Union
 
+from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import redact_url
 from kato.exceptions import DataConsistencyError
@@ -38,7 +39,7 @@ from kato.storage.metrics_cache import CachedMetricsCalculator, get_metrics_cach
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
-logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
+logger.setLevel(resolve_log_level(environ.get('LOG_LEVEL', 'INFO')))
 
 
 # Most sessions a processor keeps a searcher for. A cached searcher holds only

@@ -6,6 +6,7 @@ from typing import Any
 
 from numpy import array
 
+from kato import resolve_log_level
 from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
@@ -21,7 +22,7 @@ from kato.storage.vector_staging import vector_names_in
 DEFAULT_STAGING_TTL_SECONDS = 3600
 
 logger = logging.getLogger('kato.vector_processor')
-logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
+logger.setLevel(resolve_log_level(environ.get('LOG_LEVEL', 'INFO')))
 logger.info('logging initiated')
 
 

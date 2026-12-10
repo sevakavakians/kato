@@ -29,6 +29,8 @@ from typing import Any as Collection  # Was pymongo.Collection; now duck-typed i
 import redis.asyncio as redis
 from redis.asyncio import Redis
 
+from kato.config.settings import redis_socket_options
+
 logger = logging.getLogger('kato.storage.pattern_cache')
 
 
@@ -576,7 +578,8 @@ class CacheManager:
                 decode_responses=True,
                 max_connections=20,  # Optimized connection pool
                 retry_on_timeout=True,
-                health_check_interval=30
+                health_check_interval=30,
+                **redis_socket_options(),
             )
 
             # Test connection

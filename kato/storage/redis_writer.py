@@ -733,12 +733,37 @@ class RedisWriter:
             logger.error(f"Failed to increment frequency for {pattern_name}: {e}")
             raise
 
-    def get_frequency(self, pattern_name: str) -> int:
+    # Delete KEYS[1] only while it still reads "1": the new-pattern claim made
+    # by SETNX, not yet counted by any re-learner.
+    _RELEASE_CLAIM = """
+if redis.call('GET', KEYS[1]) == '1' then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
+    def release_new_pattern_claim(self, pattern_name: str) -> bool:
+        """Undo a learn's new-pattern claim (SETNX frequency=1) when nothing else was written.
+
+        A concurrent re-learner that already incremented the counter keeps it.
+        Best effort: returns False (and logs) if Redis cannot be reached.
+        """
+        try:
+            freq_key = f"{self.kb_id}:frequency:{pattern_name}"
+            return bool(self.client.eval(self._RELEASE_CLAIM, 1, freq_key))
+        except Exception as e:
+            logger.error(f"Failed to release the new-pattern claim for {pattern_name}: {e}")
+            return False
+
+    def get_frequency(self, pattern_name: str, *, strict: bool = False) -> int:
         """
         Get pattern frequency.
 
         Args:
             pattern_name: Pattern name (hash)
+            strict: Raise StorageError when Redis cannot answer, instead of
+                returning 0. Callers that act on the value (subtracting it,
+                writing it back) must pass True: 0 is a real frequency.
 
         Returns:
             Pattern frequency (0 if not found)
@@ -750,6 +775,13 @@ class RedisWriter:
 
         except Exception as e:
             logger.error(f"Failed to get frequency for {pattern_name}: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="redis", operation="read frequency", resource_id=self.kb_id,
+                    message=f"Could not read the frequency of {pattern_name}: {e}",
+                ) from e
             return 0
 
     def pattern_exists(self, pattern_name: str) -> bool:
@@ -931,9 +963,13 @@ class RedisWriter:
             logger.error(f"Failed to count patterns for {self.kb_id}: {e}")
             return 0
 
-    def get_global_metadata(self) -> dict[str, int]:
+    def get_global_metadata(self, *, strict: bool = False) -> dict[str, int]:
         """
         Get global metadata totals for this kb_id.
+
+        strict: raise StorageError when Redis cannot answer, instead of
+        returning zeros. Callers that compute and store values from these
+        totals (finalize_training) must pass True.
 
         Also returns `stats_version`, the counter bumped by every write that
         changes these figures or the symbol table. Callers pass it to
@@ -964,6 +1000,13 @@ class RedisWriter:
 
         except Exception as e:
             logger.error(f"Failed to get global metadata for {self.kb_id}: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="redis", operation="read global statistics", resource_id=self.kb_id,
+                    message=f"Could not read global statistics for {self.kb_id}: {e}",
+                ) from e
             return {
                 'total_symbols_in_patterns_frequencies': 0,
                 'total_pattern_frequencies': 0,

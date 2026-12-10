@@ -2,7 +2,7 @@
 import logging
 import os
 from multiprocessing import cpu_count
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings
@@ -172,6 +172,50 @@ class KatoProcessor:
                 logger.warning(f"Failed to publish clear STM to distributed STM: {e}")
         return
 
+    # -- distributed STM event log ------------------------------------------
+    # Called by the endpoints only after the session save the event describes
+    # has succeeded. Best effort: the log is a record, not the session state,
+    # so a failed publish is logged and counted, never raised.
+
+    async def publish_observed(self, observation: dict, result: dict, *, session_id: str,
+                               stm_mode: Optional[str] = None) -> None:
+        """Log an observation (and the auto-learn it triggered, if any)."""
+        manager = self.distributed_stm_manager
+        if not manager:
+            return
+        try:
+            await manager.observe_distributed(
+                observation, session_id=session_id, unique_id=result.get('unique_id'),
+                symbols=result.get('symbols'))
+            if result.get('auto_learned_pattern'):
+                await manager.trigger_autolearn_distributed(
+                    pattern_name=result.get('auto_learned_pattern'), session_id=session_id,
+                    stm_mode=stm_mode, kept_events=len(result.get('stm') or []))
+        except Exception as e:
+            logger.warning(f"Failed to publish observation to distributed STM: {e}")
+
+    async def publish_learned(self, *, session_id: str, pattern_name: Optional[str],
+                              events_learned: int) -> None:
+        """Log a learn from a session's STM."""
+        if not self.distributed_stm_manager:
+            return
+        try:
+            await self.distributed_stm_manager.learn_distributed(
+                pattern_name=pattern_name, events_learned=events_learned, session_id=session_id)
+        except Exception as e:
+            logger.warning(f"Failed to publish learn to distributed STM: {e}")
+
+    async def publish_cleared(self, *, session_id: str, scope: str = "stm") -> None:
+        """Log a cleared STM. scope 'all' (clear-all) goes to stm:global only,
+        because clear-all has just deleted the node's own stream."""
+        if not self.distributed_stm_manager:
+            return
+        try:
+            await self.distributed_stm_manager.clear_stm_distributed(
+                session_id=session_id, scope=scope, global_only=(scope == "all"))
+        except Exception as e:
+            logger.warning(f"Failed to publish clear to distributed STM: {e}")
+
     def clear_all_memory(self):
         """Clear all memory - delegates to memory manager"""
         self.memory_manager.clear_all_memory(self.pattern_processor, self.vector_processor)
@@ -310,12 +354,9 @@ class KatoProcessor:
             metadata=observation.get('metadata', {})
         )
 
-        # Publish to distributed STM if available
-        if self.distributed_stm_manager and observation:
-            try:
-                await self.distributed_stm_manager.observe_distributed(observation)
-            except Exception as e:
-                logger.warning(f"Failed to publish observation to distributed STM: {e}")
+        # The distributed STM log is written by the caller, after the session
+        # save this observation belongs to has succeeded (publish_observed);
+        # publishing here logged observations whose save then failed.
 
         # Return new state (no mutation of inputs)
         new_state = {

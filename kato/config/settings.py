@@ -167,6 +167,21 @@ class DatabaseConfig(BaseSettings):
         description="Use TLS for Redis connection (upgrades redis:// to rediss:// scheme)"
     )
 
+    # Redis socket timeouts. Without them a Redis that stops answering (paused,
+    # partitioned, swapping) holds every request that touches it forever.
+    REDIS_SOCKET_TIMEOUT: float = Field(
+        30.0,
+        gt=0,
+        le=3600,
+        description="Seconds to wait for a Redis reply before failing the command"
+    )
+    REDIS_SOCKET_CONNECT_TIMEOUT: float = Field(
+        10.0,
+        gt=0,
+        le=3600,
+        description="Seconds to wait for a new Redis connection before failing"
+    )
+
     # Qdrant authentication
     QDRANT_API_KEY: Optional[str] = Field(
         None,
@@ -310,6 +325,10 @@ class PerformanceConfig(BaseSettings):
     model_config = ConfigDict(env_prefix='')
 
 
+# Longest session TTL a client may ask for (create, extend) or configure.
+SESSION_TTL_MAX = 86400
+
+
 class SessionConfig(BaseSettings):
     """Session management configuration."""
 
@@ -317,7 +336,7 @@ class SessionConfig(BaseSettings):
         3600,
         json_schema_extra={'env': 'SESSION_TTL'},
         ge=60,
-        le=86400,
+        le=SESSION_TTL_MAX,
         description="Session time-to-live in seconds"
     )
 
@@ -452,6 +471,16 @@ class Settings(BaseSettings):
 
 # Global settings instance
 _settings: Optional[Settings] = None
+
+
+def redis_socket_options() -> dict[str, float]:
+    """Socket timeouts for every Redis client KATO opens (REDIS_SOCKET_TIMEOUT,
+    REDIS_SOCKET_CONNECT_TIMEOUT)."""
+    database = get_settings().database
+    return {
+        "socket_timeout": database.REDIS_SOCKET_TIMEOUT,
+        "socket_connect_timeout": database.REDIS_SOCKET_CONNECT_TIMEOUT,
+    }
 
 
 def get_settings() -> Settings:

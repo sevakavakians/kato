@@ -3,7 +3,7 @@ from collections import Counter
 from itertools import chain
 
 from kato.config.settings import get_settings
-from kato.exceptions import RetiredPatternError
+from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
 
 logger = logging.getLogger('kato.informatics.knowledge-base')
@@ -342,6 +342,12 @@ class SuperKnowledgeBase:
             deleted_count = self.redis_writer.delete_all_metadata()
             logger.info(f"Deleted {deleted_count} Redis keys for kb_id: {self.id}")
 
+            # The node's distributed STM event log (and its consumer group): it
+            # records STM operations on memory that no longer exists. Its key
+            # is not under the kb_id prefix, so delete_all_metadata misses it.
+            from kato.storage.redis_streams import stm_stream_key
+            self.redis_writer.client.delete(stm_stream_key(self.id))
+
         except Exception as e:
             logger.error(f"Error clearing memory for {self.id}: {e}")
             raise
@@ -376,6 +382,43 @@ class SuperKnowledgeBase:
                 averaged_emotives=averaged,
                 pattern_name=pattern_name
             )
+
+    def _merge_learned_metadata(self, existing_meta, emotives, metadata):
+        """A stored row's emotives and metadata, with this learn's added.
+
+        Emotives append to the rolling window (trimmed to PERSISTENCE);
+        metadata values accumulate as sorted unique lists.
+        """
+        existing_meta = existing_meta or {}
+
+        updated_emotives = existing_meta.get('emotives', [])
+        if emotives:
+            if not isinstance(updated_emotives, list):
+                updated_emotives = []  # Reset if corrupted
+            else:
+                updated_emotives = list(updated_emotives)
+
+            if isinstance(emotives, list):
+                updated_emotives.extend(emotives)
+            else:
+                logger.warning(f"Received non-list emotives during re-learning: {type(emotives)}")
+                updated_emotives.append(emotives)
+
+            # Enforce PERSISTENCE rolling window
+            if len(updated_emotives) > self.persistence:
+                updated_emotives = updated_emotives[-self.persistence:]
+
+        updated_metadata = existing_meta.get('metadata', {})
+        if metadata:
+            merged_metadata = {}
+            all_keys = set(updated_metadata.keys()) | set(metadata.keys())
+            for key in all_keys:
+                existing_values = set(updated_metadata.get(key, []))
+                new_values = set(metadata.get(key, []))
+                merged_metadata[key] = sorted(list(existing_values | new_values))
+            updated_metadata = merged_metadata
+
+        return updated_emotives, updated_metadata
 
     def learnPattern(self, pattern_object, emotives=None, metadata=None):
         """
@@ -424,6 +467,18 @@ class SuperKnowledgeBase:
                             self.emotives_available.update(emotive_dict.keys())
                 # No filtering needed - store raw list as rolling window
 
+            # The pattern's stored metadata row, read BEFORE anything is
+            # written, whenever this learn has emotives or metadata to merge
+            # into it (both branches below need it then). The read is strict:
+            # if ClickHouse cannot answer, StorageError propagates with
+            # nothing written, and the learn can simply be retried. Reading it
+            # after the SETNX/INCR would leave a half-done learn behind, and
+            # treating a failed read as "no row" wrote empty history and NULL
+            # metrics over the stored row.
+            existing_meta = None
+            if emotives or metadata:
+                existing_meta = self.metadata_router.get_metadata_for_merge(pattern_object.name)
+
             # Atomic "is this a brand-new pattern?" claim via Redis SETNX.
             # Only one worker can succeed for a given pattern hash; all others
             # see the key already exists and take the re-learn branch.
@@ -435,6 +490,22 @@ class SuperKnowledgeBase:
             symbol_counts = Counter(all_symbols)
 
             if is_new:
+                # `is_new` comes from Redis, and Redis can be empty while
+                # ClickHouse still holds the pattern's metadata row -- exactly
+                # the state after a Redis loss + rehydrate-from-ClickHouse. The
+                # stored row must be read, never assumed absent, or every
+                # rehydrated pattern would lose its emotives, metadata and
+                # precomputed metrics on its next learn.
+                if existing_meta is None:
+                    try:
+                        existing_meta = self.metadata_router.get_metadata_for_merge(pattern_object.name)
+                    except StorageError:
+                        # Nothing else is written yet. Give back the claim --
+                        # unless a concurrent re-learner has already counted
+                        # it -- so a retry takes the same path.
+                        self.redis_writer.release_new_pattern_claim(pattern_object.name)
+                        raise
+
                 # Sole winner of the new-pattern race. Persist row + initial metadata.
                 self.clickhouse_writer.write_pattern(pattern_object)
                 # NOTE: write_pattern uses server-side async_insert with
@@ -442,28 +513,28 @@ class SuperKnowledgeBase:
                 # call by up to async_insert_busy_timeout_ms before it is
                 # queryable. (The metadata sidecar below uses wait=1.)
 
-                # Enforce persistence window for NEW patterns
-                trimmed_emotives = emotives if emotives else []
-                if isinstance(trimmed_emotives, list) and len(trimmed_emotives) > self.persistence:
-                    trimmed_emotives = trimmed_emotives[-self.persistence:]
-                    logger.debug(f"[HYBRID] Trimmed emotives from {len(emotives)} to {self.persistence} entries for NEW pattern {pattern_object.name}")
+                if existing_meta:
+                    # A rehydrated pattern: this learn adds to its stored
+                    # history, as a re-learn would.
+                    new_emotives, new_metadata = self._merge_learned_metadata(
+                        existing_meta, emotives, metadata)
+                else:
+                    # Enforce persistence window for NEW patterns
+                    new_emotives = emotives if emotives else []
+                    if isinstance(new_emotives, list) and len(new_emotives) > self.persistence:
+                        new_emotives = new_emotives[-self.persistence:]
+                        logger.debug(f"[HYBRID] Trimmed emotives from {len(emotives)} to {self.persistence} entries for NEW pattern {pattern_object.name}")
+                    new_metadata = metadata if metadata else {}
 
-                # Write emotives + metadata via the migration router.
-                # Frequency is owned by the SETNX above and never touched here
-                # (a SET would clobber concurrent INCRs from re-learners).
-                #
-                # No `prev=` here on purpose: upsert_pattern_metadata does its
-                # own read. It looks redundant (a genuinely new pattern has no
-                # metadata row) but `is_new` comes from the Redis SETNX above,
-                # and Redis can be empty while ClickHouse still holds the row -
-                # exactly the state after a Redis loss + rehydrate-from-
-                # ClickHouse. Skipping that read would silently destroy the
-                # retained emotives and precomputed metrics of every rehydrated
-                # pattern on its next learn.
+                # Write emotives + metadata via the migration router, keeping
+                # the stored row's precomputed metrics (prev). Frequency is
+                # owned by the SETNX above and never touched here (a SET would
+                # clobber concurrent INCRs from re-learners).
                 self.metadata_router.upsert_pattern_metadata(
                     pattern_name=pattern_object.name,
-                    emotives=trimmed_emotives,
-                    metadata=metadata if metadata else {},
+                    emotives=new_emotives,
+                    metadata=new_metadata,
+                    prev=existing_meta,
                 )
 
                 # Update symbol statistics for NEW pattern (increments global
@@ -486,40 +557,12 @@ class SuperKnowledgeBase:
             self.redis_writer.increment_frequency(pattern_object.name)
             logger.debug(f"[HYBRID] Incremented frequency for pattern {pattern_object.name}")
 
-            # Update/merge emotives and metadata if provided
+            # Update/merge emotives and metadata if provided. existing_meta was
+            # read before the INCR (strict), and is reused as `prev` so the
+            # upsert does not re-issue the same SELECT.
             if emotives or metadata:
-                # Full row (including the metric columns we must write back
-                # unchanged). Reused as `prev` below so the upsert does not
-                # re-issue this same SELECT.
-                existing_meta = self.metadata_router.get_metadata_for_merge(pattern_object.name)
-
-                # Process emotives: append to rolling window list
-                updated_emotives = existing_meta.get('emotives', [])
-                if emotives:
-                    if not isinstance(updated_emotives, list):
-                        updated_emotives = []  # Reset if corrupted
-
-                    if isinstance(emotives, list):
-                        updated_emotives.extend(emotives)
-                    else:
-                        logger.warning(f"Received non-list emotives during re-learning: {type(emotives)}")
-                        updated_emotives.append(emotives)
-
-                    # Enforce PERSISTENCE rolling window
-                    if len(updated_emotives) > self.persistence:
-                        updated_emotives = updated_emotives[-self.persistence:]
-                        logger.debug(f"Trimmed emotives to {self.persistence} entries for pattern {pattern_object.name}")
-
-                # Process metadata: accumulate unique values
-                updated_metadata = existing_meta.get('metadata', {})
-                if metadata:
-                    merged_metadata = {}
-                    all_keys = set(updated_metadata.keys()) | set(metadata.keys())
-                    for key in all_keys:
-                        existing_values = set(updated_metadata.get(key, []))
-                        new_values = set(metadata.get(key, []))
-                        merged_metadata[key] = sorted(list(existing_values | new_values))
-                    updated_metadata = merged_metadata
+                updated_emotives, updated_metadata = self._merge_learned_metadata(
+                    existing_meta, emotives, metadata)
 
                 # Write emotives + metadata via the migration router.
                 # Frequency is owned by INCR above and never touched here.
@@ -545,12 +588,12 @@ class SuperKnowledgeBase:
 
             return False  # Not a new pattern
 
-        except RetiredPatternError:
-            # Propagate unchanged. The bare `except Exception` below would
-            # re-raise it as a plain Exception, which upstream then wraps in
-            # LearningError, and the typed error that carries the 409 and the
-            # un-retire suggestion would be lost three frames from where it was
-            # raised.
+        except KatoV2Exception:
+            # Propagate unchanged (RetiredPatternError, StorageError, ...). The
+            # bare `except Exception` below would re-raise it as a plain
+            # Exception, which upstream then wraps in LearningError, and the
+            # typed error that carries its status code (409, 503) and recovery
+            # suggestions would be lost three frames from where it was raised.
             raise
         except Exception as e:
             logger.error(f"[HYBRID] Exception in learnPattern: {pattern_object.name}, {e}")

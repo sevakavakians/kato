@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from kato.api.schemas import (
     CreateSessionRequest,
@@ -44,10 +44,87 @@ from kato.api.schemas.session_extra import (
     STMClearedResponse,
     TestResponse,
 )
-from kato.exceptions import RetiredPatternError
+from kato.config.settings import SESSION_TTL_MAX
+from kato.exceptions import DataConsistencyError, RetiredPatternError, StorageError
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger('kato.api.sessions')
+
+
+async def _commit_session(
+    session,
+    *,
+    operation: str,
+    persisted: dict[str, Any] | None = None,
+    safe_recovery: list[str] | None = None,
+    context: dict[str, Any] | None = None,
+) -> None:
+    """Save a session, or fail with the error that tells the client what happened.
+
+    - Saved: returns.
+    - The session expired or was deleted during the request: 404, naming
+      anything durable the request already did.
+    - Redis would not take the write and nothing durable happened (or the
+      operation is safe to repeat): StorageError, a 503 the client may retry.
+    - Redis would not take the write after something durable happened (a
+      pattern was learned): DataConsistencyError, a 500 that is not retryable,
+      listing what took effect -- a blind re-send would learn it twice.
+    """
+    from kato.services.kato_fastapi import app_state
+
+    try:
+        saved = await app_state.session_manager.update_session(session)
+    except StorageError as e:
+        if persisted:
+            raise DataConsistencyError(
+                resource_id=session.session_id,
+                consistency_type="session_not_saved_after_durable_write",
+                message=(f"{operation}: the changes in context.persisted were made, "
+                         "but the session's new state could not be saved"),
+                context={
+                    "operation": operation,
+                    "persisted": persisted,
+                    "not_persisted": "the session's STM, accumulators and predictions",
+                    "safe_recovery": safe_recovery or [],
+                    "cause": e.message,
+                    **(context or {}),
+                },
+            ) from e
+        e.context.update({"operation": operation, **(context or {})})
+        raise
+    if not saved:
+        detail: dict[str, Any] = {
+            "code": "SESSION_NOT_FOUND",
+            "message": f"Session {session.session_id} expired or was deleted during the request",
+            "session_id": session.session_id,
+        }
+        if persisted:
+            detail["persisted"] = persisted
+        raise HTTPException(404, detail=detail)
+
+
+async def _publish_sequence_events(processor, session, events: list[tuple]) -> None:
+    """Log an observe-sequence's STM operations, in order, after its save."""
+    stm_mode = getattr(session.session_config, 'stm_mode', None)
+    for kind, first, second in events:
+        if kind == "observe":
+            await processor.publish_observed(first, second, session_id=session.session_id,
+                                             stm_mode=stm_mode)
+        else:
+            await processor.publish_learned(session_id=session.session_id, pattern_name=first,
+                                            events_learned=second)
+
+
+def _stm_digest(session) -> str:
+    """Fingerprint of what a learn consumes: the STM and its accumulators."""
+    import hashlib
+    import json
+
+    material = json.dumps(
+        [session.stm, session.emotives_accumulator, session.metadata_accumulator],
+        sort_keys=True, default=str,
+    )
+    return hashlib.sha1(material.encode(), usedforsecurity=False).hexdigest()
 
 # Per-process TTL cache for /sessions/count. Dashboard polls this every few
 # seconds; the underlying Redis lookup is cheap with the active-sessions
@@ -116,7 +193,7 @@ async def create_session(request: CreateSessionRequest):
         node_id=session.node_id,
         created_at=session.created_at,
         expires_at=session.expires_at,
-        ttl_seconds=request.ttl_seconds or 3600,  # Use provided TTL or default
+        ttl_seconds=session.ttl_seconds,
         metadata=session.metadata,
         session_config=effective_config
     )
@@ -162,32 +239,20 @@ async def check_session_exists(session_id: str):
         if not app_state.session_manager._connected:
             await app_state.session_manager.initialize()
 
-        key = f"{app_state.session_manager.key_prefix}{session_id}"
-        exists = await app_state.session_manager.redis_client.exists(key)
+        manager = app_state.session_manager
+        key = f"{manager.key_prefix}{session_id}"
+        # A session key exists until its TTL runs out, so existing means live.
+        # Nothing here deletes or extends anything.
+        if await manager.redis_client.exists(key):
+            return {"exists": True, "expired": False, "session_id": session_id}
 
-        if not exists:
-            return {
-                "exists": False,
-                "expired": False,
-                "session_id": session_id
-            }
-
-        # Session exists in Redis, check if it's expired
-        session = await app_state.session_manager.get_session(session_id, check_only=True)
-        if not session:
-            # Exists but get_session returned None = expired (and now deleted)
-            return {
-                "exists": False,  # Was deleted
-                "expired": True,  # But it was expired
-                "session_id": session_id
-            }
-
-        # Session exists and is valid
-        return {
-            "exists": True,
-            "expired": False,
-            "session_id": session_id
-        }
+        # Gone. A session that is still in the active-sessions index was
+        # created and never explicitly deleted, so its TTL ran out. Tidy the
+        # index entry while here.
+        expired = bool(await manager.redis_client.sismember(manager.active_sessions_key, session_id))
+        if expired:
+            await manager.redis_client.srem(manager.active_sessions_key, session_id)
+        return {"exists": False, "expired": expired, "session_id": session_id}
 
     # Fallback for non-Redis session manager
     session = await app_state.session_manager.get_session(session_id, check_only=True)
@@ -334,9 +399,10 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
             },
         )
 
-    # Save the updated session to Redis
+    # Save the updated session to Redis. Nothing durable happened yet, so a
+    # failure is a retryable 503.
     logger.info("Saving updated session to Redis")
-    await app_state.session_manager.update_session(session)
+    await _commit_session(session, operation="update_config")
     logger.info(f"Session saved successfully with config: {session.session_config.get_config_only()}")
 
     # Note: Processors are stateless and receive config as parameters.
@@ -347,8 +413,15 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
 
 
 @router.post("/{session_id}/extend", response_model=SessionExtendResponse)
-async def extend_session(session_id: str, ttl_seconds: int = 3600):
-    """Extend session expiration"""
+async def extend_session(
+    session_id: str,
+    ttl_seconds: int = Query(3600, ge=1, le=SESSION_TTL_MAX,
+                             description="New TTL in seconds, counted from now"),
+):
+    """Give a session a new TTL, counted from now.
+
+    The new TTL also becomes the session's sliding window for later accesses.
+    """
     from kato.services.kato_fastapi import app_state
 
     extended = await app_state.session_manager.extend_session(session_id, ttl_seconds)
@@ -441,9 +514,23 @@ async def observe_in_session(
         session.predictions = result.get('predictions', [])
         # Deliberately do not persist result['vector_search']; it is request-local.
 
-        # Save updated session (outside processor lock but inside session lock)
+        # Save updated session (outside processor lock but inside session lock).
+        # If auto-learn fired, a pattern is already learned; a failed save must
+        # say so instead of inviting a re-send that would learn it again.
         logger.debug(f"Saving session with STM: {session.stm}")
-        await app_state.session_manager.update_session(session)
+        auto_learned = result.get('auto_learned_pattern')
+        await _commit_session(
+            session,
+            operation="observe",
+            persisted={"auto_learned_pattern": auto_learned} if auto_learned else None,
+            safe_recovery=[
+                "The session still holds the STM from before this observation",
+                "POST /sessions/{id}/clear-stm, then continue with the next observation",
+            ] if auto_learned else None,
+        )
+        # Saved: record it in the node's distributed STM log.
+        await processor.publish_observed(observation, result, session_id=session_id,
+                                         stm_mode=getattr(session.session_config, 'stm_mode', None))
 
     return ObservationResult(
         status="okay",
@@ -484,43 +571,83 @@ async def get_session_stm(session_id: str):
 
 @router.post("/{session_id}/learn", response_model=LearnResult)
 async def learn_in_session(session_id: str):
-    """Learn a pattern from the session's current STM"""
+    """Learn a pattern from the session's current STM.
+
+    Safe to retry. Before the session is saved, the learn is recorded in a
+    receipt (the session's revision and a digest of the STM it consumed). If
+    the save then fails, the client gets a 503 and the STM is unchanged; the
+    retry finds the receipt, does not learn the pattern a second time, and
+    finishes the save (`replayed: true`).
+    """
     from kato.services.kato_fastapi import app_state
 
-    session = await app_state.session_manager.get_session(session_id)
-
-    if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
-
-    if not session.stm:
-        raise HTTPException(400, detail="Cannot learn from empty STM")
-
-    # Get node's processor (isolated per node) with session configuration
-    processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
-
-    lock = await app_state.session_manager.get_session_lock(session_id)
+    manager = app_state.session_manager
+    lock = await manager.get_session_lock(session_id)
     if not lock:
-        # Deleted or expired after the read above. Without this, async with None
-        # raises AttributeError and the client gets a 500 instead of a 404.
         raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
     async with lock:
-        # NO PROCESSOR LOCK NEEDED (stateless processor)
-        # Learn pattern - stateless call returns the pattern name
+        # Read inside the lock, so the STM learned is the STM saved over.
+        session = await manager.get_session(session_id)
+        if not session:
+            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        if not session.stm:
+            raise HTTPException(400, detail="Cannot learn from empty STM")
+
+        processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+
         # Count the events learned before the STM is emptied.
         learned_event_count = len(session.stm)
-        pattern_name = await processor.learn(session_state=session)
+        digest = _stm_digest(session)
+        receipt = await manager.get_learn_receipt(session_id)
+        replayed = bool(
+            receipt
+            and receipt.get("revision") == session.revision
+            and receipt.get("stm_digest") == digest
+        )
+        if replayed:
+            # A previous attempt learned this exact STM and could not save the
+            # session afterwards. Do not learn it again; finish the save.
+            pattern_name = receipt["pattern_name"]
+            receipt_written = True
+            logger.info(f"Learn retry for {session_id}: {pattern_name} was already learned")
+        else:
+            # NO PROCESSOR LOCK NEEDED (stateless processor)
+            pattern_name = await processor.learn(session_state=session)
+            receipt_written = await manager.put_learn_receipt(
+                session_id,
+                {"revision": session.revision, "stm_digest": digest,
+                 "pattern_name": pattern_name, "events": learned_event_count},
+                session.ttl_seconds,
+            )
 
         # Update session state: empties the STM and resets the accumulators
         session.apply_learn_result()
 
-        await app_state.session_manager.update_session(session)
+        try:
+            await _commit_session(
+                session,
+                operation="learn",
+                persisted=None if receipt_written else {"pattern_name": pattern_name},
+                safe_recovery=[
+                    "The pattern is learned but the session still holds the STM it was learned from",
+                    "POST /sessions/{id}/clear-stm before observing again",
+                ],
+            )
+        except StorageError as e:
+            # The receipt makes a retry safe: it will not learn the pattern again.
+            e.context.update({"pattern_name": pattern_name, "learned": True, "replay_safe": True})
+            raise
+        # Saved: record it in the node's distributed STM log.
+        await processor.publish_learned(session_id=session_id, pattern_name=pattern_name,
+                                        events_learned=learned_event_count)
 
     return LearnResult(
         status="learned",
         pattern_name=pattern_name,
         session_id=session_id,
-        message=f"Learned pattern {pattern_name} from {learned_event_count} events"
+        message=f"Learned pattern {pattern_name} from {learned_event_count} events",
+        replayed=replayed,
     )
 
 
@@ -597,7 +724,10 @@ async def retire_session_patterns(session_id: str, data: PatternBatchRequest):
         session.predictions = processor.pattern_processor.filter_retired_predictions(
             session.predictions
         )
-        await app_state.session_manager.update_session(session)
+        # Retirement is idempotent, so a failed save is a retryable 503; the
+        # result travels in the error so it is not lost.
+        await _commit_session(session, operation="retire_patterns",
+                              context={"retire_result": result})
 
     return RetirePatternsResponse(
         status="okay",
@@ -697,7 +827,10 @@ async def purge_session_patterns(session_id: str, data: PurgePatternsRequest):
         session.predictions = processor.pattern_processor.filter_retired_predictions(
             session.predictions
         )
-        await app_state.session_manager.update_session(session)
+        # A purge is resumable, so a failed save is a retryable 503; the report
+        # travels in the error so it is not lost.
+        await _commit_session(session, operation="purge_patterns",
+                              context={"purge_result": result})
 
     return PurgePatternsResponse(
         session_id=session_id,
@@ -721,6 +854,9 @@ async def clear_session_stm(session_id: str):
     if not cleared:
         raise HTTPException(404, detail=f"Session {session_id} not found")
 
+    processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+    await processor.publish_cleared(session_id=session_id, scope="stm")
+
     return {"status": "cleared", "session_id": session_id}
 
 
@@ -733,16 +869,20 @@ async def clear_session_all_memory(session_id: str):
     if not session:
         raise HTTPException(404, detail=f"Session {session_id} not found")
 
-    # Clear the processor's all memory (STM + learned patterns)
+    # Clear the session's STM first. If that save fails, nothing durable has
+    # happened yet and the client gets a retryable 503. The other order wiped
+    # the node's learned patterns and then reported the failed save as a 404.
+    cleared = await app_state.session_manager.clear_session_stm(session_id)
+    if not cleared:
+        raise HTTPException(404, detail=f"Session {session_id} not found")
+
+    # Clear the node's learned memory. Idempotent, so a failure here is safe to
+    # retry with the same request.
     # NO LOCK NEEDED - clear_all_memory is a database side-effect operation (clears LTM)
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
     processor.clear_all_memory()
-
-    # Clear session STM and emotives
-    cleared = await app_state.session_manager.clear_session_stm(session_id)
-
-    if not cleared:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+    # The node's own STM log went with its memory; record the clear globally.
+    await processor.publish_cleared(session_id=session_id, scope="all")
 
     return {"status": "cleared", "session_id": session_id, "scope": "all"}
 
@@ -774,9 +914,15 @@ async def observe_sequence_in_session(
         try:
             while True:
                 await asyncio.sleep(interval_seconds)
-                session = await app_state.session_manager.get_session(session_id)
+                try:
+                    session = await app_state.session_manager.get_session(session_id)
+                except StorageError as e:
+                    # Redis could not answer this time; try again next beat.
+                    logger.warning(f"Heartbeat: could not reach session {session_id}: {e.message}")
+                    continue
                 if session:
-                    # get_session() with auto_extend=True already extends and saves the session
+                    # get_session() with auto_extend=True extends the key's TTL
+                    # (EXPIRE); it does not save the record.
                     logger.debug(f"Heartbeat: extended session {session_id}")
                 else:
                     logger.warning(f"Heartbeat: session {session_id} no longer exists")
@@ -834,6 +980,16 @@ async def observe_sequence_in_session(
         # un-retire followed by POST /learn finishes the job, and nothing
         # learned earlier in the batch is learned twice by a re-send.
         refused_learn: RetiredPatternError | None = None
+        # Any other error that stops the batch part way (a store failing, say).
+        # Patterns learned earlier in the batch are durable, so it is handled
+        # after the loop: the session is saved as far as it got and the client
+        # is told which patterns were learned and where to resume.
+        batch_error: Exception | None = None
+        observations_done = 0
+        final_learned_pattern = None
+        # STM operations to record in the node's distributed log, in order,
+        # once the session save they belong to has succeeded.
+        log_events: list[tuple] = []
 
         # Track current session state through sequence (stateless approach)
         current_state = session
@@ -867,14 +1023,6 @@ async def observe_sequence_in_session(
                     # Import VectorDimensionError to check exception type
                     from kato.exceptions import VectorDimensionError
 
-                    # Cancel heartbeat before raising
-                    if heartbeat_task:
-                        heartbeat_task.cancel()
-                        try:
-                            await heartbeat_task
-                        except asyncio.CancelledError:
-                            pass
-
                     # Check if this is a vector dimension error
                     if isinstance(e, VectorDimensionError):
                         logger.error(f"Vector dimension error at observation {i} in session {session_id}: {e}")
@@ -888,9 +1036,9 @@ async def observe_sequence_in_session(
                                 "actual_dimension": e.context.get('actual_dimension'),
                                 "vector_name": e.context.get('vector_name')
                             }
-                        )
-                    # Re-raise other exceptions
-                    raise
+                        ) from e
+                    batch_error = e
+                    break
 
                 # Update current state with result (stateless chaining)
                 current_state.stm = result['stm']
@@ -899,17 +1047,28 @@ async def observe_sequence_in_session(
                 current_state.metadata_accumulator = result['metadata_accumulator']
                 current_state.percept_data = result['percept_data']
                 current_state.predictions = result.get('predictions', [])
+                log_events.append(("observe", observation, result))
 
                 # Learn after each if requested
                 if data.learn_after_each and current_state.stm:
+                    events_in_stm = len(current_state.stm)
                     try:
                         pattern_name = await processor.learn(session_state=current_state)
                     except RetiredPatternError as e:
                         e.context['observation_index'] = i
                         refused_learn = e
                         break
+                    except Exception as e:
+                        # The observation is in the STM; its learn did not happen.
+                        # A pattern auto-learned by this observation is durable.
+                        if result.get('auto_learned_pattern'):
+                            auto_learned_patterns.append(result['auto_learned_pattern'])
+                        observations_done = i + 1
+                        batch_error = e
+                        break
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(pattern_name)
+                    log_events.append(("learn", pattern_name, events_in_stm))
 
                 # Track auto-learned patterns from auto-learning
                 if result.get('auto_learned_pattern'):
@@ -927,20 +1086,24 @@ async def observe_sequence_in_session(
                     "auto_learn_refused_pattern": result.get('auto_learn_refused_pattern'),
                 }
                 results.append(observation_result)
+                observations_done = i + 1
 
             # Learn from final STM if requested and STM is not empty. Any failure
             # propagates: a learn that did not happen must not be reported as
             # "completed" (the STM would then be joined to the next sequence).
-            final_learned_pattern = None
-            if refused_learn is None and data.learn_at_end and current_state.stm:
+            if refused_learn is None and batch_error is None and data.learn_at_end and current_state.stm:
+                events_in_stm = len(current_state.stm)
                 try:
                     final_learned_pattern = await processor.learn(session_state=current_state)
                 except RetiredPatternError as e:
                     e.context['learn_at_end'] = True
                     refused_learn = e
+                except Exception as e:
+                    batch_error = e
                 else:
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(final_learned_pattern)
+                    log_events.append(("learn", final_learned_pattern, events_in_stm))
                     logger.info(f"Learned final pattern: {final_learned_pattern}")
 
             final_stm_length = len(current_state.stm)
@@ -955,6 +1118,11 @@ async def observe_sequence_in_session(
                     pass
                 logger.debug(f"Cancelled heartbeat for session {session_id}")
 
+        if batch_error is not None and not auto_learned_patterns:
+            # Nothing durable happened in this batch: leave the stored session
+            # as it was, so the whole request can simply be sent again.
+            raise batch_error
+
         # Update session with final state (current_state has all updates from sequence)
         session.stm = current_state.stm
         session.emotives_accumulator = current_state.emotives_accumulator
@@ -963,8 +1131,52 @@ async def observe_sequence_in_session(
         session.percept_data = current_state.percept_data
         session.predictions = current_state.predictions
 
-        # Save updated session
-        await app_state.session_manager.update_session(session)
+        learned = {"learned_patterns": auto_learned_patterns} if auto_learned_patterns else None
+        if batch_error is not None:
+            # Patterns were learned before the batch failed. Save the session as
+            # far as it got, so the client can resume after the last observation
+            # processed instead of re-sending (and re-learning) the whole batch.
+            try:
+                saved = await app_state.session_manager.update_session(session)
+            except StorageError:
+                saved = False
+            if saved:
+                await _publish_sequence_events(processor, session, log_events)
+            cause = getattr(batch_error, 'message', None) or str(batch_error)
+            raise DataConsistencyError(
+                resource_id=session_id,
+                consistency_type="observe_sequence_interrupted",
+                message=(f"observe-sequence stopped at observation {observations_done}: {cause}. "
+                         "Patterns in context.persisted were already learned."),
+                context={
+                    "operation": "observe_sequence",
+                    "persisted": learned,
+                    "observations_processed": observations_done,
+                    "resume_from_index": observations_done if saved else None,
+                    "session_saved": saved,
+                    "cause": cause,
+                    "safe_recovery": [
+                        "Re-send only the observations from resume_from_index on"
+                        if saved else
+                        "The session was not saved: POST /sessions/{id}/clear-stm, then "
+                        "re-send the observations after the last one whose pattern is listed",
+                    ],
+                },
+            ) from batch_error
+
+        # Save updated session. If patterns were learned, a failed save says so
+        # instead of inviting a re-send that would learn them again.
+        await _commit_session(
+            session,
+            operation="observe_sequence",
+            persisted=learned,
+            safe_recovery=[
+                "The session still holds the STM from before this batch",
+                "POST /sessions/{id}/clear-stm, then re-send only the observations not yet learned",
+            ],
+            context={"observations_processed": observations_done},
+        )
+        await _publish_sequence_events(processor, session, log_events)
 
         if refused_learn is not None:
             # Saved first on purpose: see where refused_learn is declared.

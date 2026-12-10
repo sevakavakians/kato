@@ -377,3 +377,48 @@ def block_deployment_ports():
     finally:
         socket.socket.connect = original_connect  # type: ignore[method-assign]
         socket.socket.connect_ex = original_connect_ex  # type: ignore[method-assign]
+
+
+STACK_SH = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "livestack" / "stack.sh")
+
+
+@contextmanager
+def kato_variant(name: str, startup_timeout: float = 120.0, **env: str):
+    """An extra KATO container on the live-test stack with environment overrides.
+
+    Runs the same image as kato-livetest-kato (so it follows red/green image
+    swaps) against the same stores, published on 127.0.0.1:18001+. Yields its
+    base URL and removes the container afterwards.
+    """
+    args = [f"{k}={v}" for k, v in env.items()]
+    result = subprocess.run([STACK_SH, "variant", name, *args], capture_output=True, text=True,
+                            timeout=120, check=True)
+    port = int(result.stdout.strip().splitlines()[-1])
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.monotonic() + startup_timeout
+        while True:
+            try:
+                if requests.get(f"{base_url}/health", timeout=3).status_code == 200:
+                    break
+            except requests.exceptions.RequestException:
+                pass
+            if time.monotonic() > deadline:
+                logs = docker("logs", "--tail", "50", f"kato-livetest-var-{name}", check=False)
+                raise RuntimeError(f"variant {name} never became healthy:\n{logs.stdout}{logs.stderr}")
+            time.sleep(1)
+        yield base_url
+    finally:
+        subprocess.run([STACK_SH, "variant-rm", name], capture_output=True, text=True, timeout=60)
+
+
+def kato_exec(script: str, timeout: float = 120.0) -> subprocess.CompletedProcess:
+    """Run a Python script inside the live-test KATO container.
+
+    For KATO code with no HTTP route: the script runs the container's own build
+    (so it follows red/green image swaps) with its configuration, against the
+    live stores. Print a JSON line to hand results back.
+    """
+    require_livetest_container(KATO_CONTAINER)
+    return docker("exec", "-w", "/app", KATO_CONTAINER, "python", "-c", script,
+                  check=False, timeout=timeout)

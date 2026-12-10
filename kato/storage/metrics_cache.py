@@ -17,6 +17,8 @@ import time
 from typing import Any, Optional
 from uuid import uuid4
 
+from kato.config.settings import redis_socket_options
+
 try:
     import redis.asyncio as redis
     REDIS_AVAILABLE = True
@@ -91,7 +93,8 @@ class MetricsCacheManager:
                 self.redis_url,
                 max_connections=20,  # Optimized connection pool
                 retry_on_timeout=True,
-                health_check_interval=30
+                health_check_interval=30,
+                **redis_socket_options(),
             )
             await self.redis.ping()
             logger.info(f"MetricsCacheManager connected to Redis with optimized connection: {self.redis_url}")

@@ -80,7 +80,8 @@ def test_without_a_ledger_emotives_are_read_through_the_passed_client():
 
     contribution = processor._resolve_affinity_contribution('abc', writer)
 
-    writer.get_pattern_metadata_batch.assert_called_once_with(['abc'])
+    # strict: a failed read must not be taken as "no emotives" (B2).
+    writer.get_pattern_metadata_batch.assert_called_once_with(['abc'], strict=True)
     # Learned once, both emotives inside the persistence window: exact.
     assert contribution.keys() == {'joy'}
     assert abs(contribution['joy'] - 0.6) < 1e-9

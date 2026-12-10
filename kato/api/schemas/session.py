@@ -7,12 +7,16 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from kato.config.settings import SESSION_TTL_MAX
+
 
 class CreateSessionRequest(BaseModel):
     """Request to create a new session"""
     node_id: str = Field(..., description="Node identifier (required for processor isolation)")
     metadata: Optional[dict[str, Any]] = Field(default_factory=dict, description="Session metadata")
-    ttl_seconds: Optional[int] = Field(None, description="Session TTL in seconds (uses default if not specified)")
+    ttl_seconds: Optional[int] = Field(
+        None, ge=1, le=SESSION_TTL_MAX,
+        description="Session TTL in seconds (uses the server's SESSION_TTL if not specified)")
     config: Optional[dict[str, Any]] = Field(None, description="Initial session configuration (optional)")
 
 

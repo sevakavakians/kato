@@ -28,6 +28,8 @@ from typing import Any, Optional
 
 from fastapi import WebSocket
 
+from kato.config.settings import redis_socket_options
+
 try:
     import redis.asyncio as redis
     REDIS_AVAILABLE = True
@@ -97,7 +99,8 @@ class EventBroadcaster:
             logger.warning("EventBroadcaster: redis.asyncio unavailable, events delivered to local connections only")
             return
 
-        client = redis.from_url(redis_url, encoding="utf-8", decode_responses=True)
+        client = redis.from_url(redis_url, encoding="utf-8", decode_responses=True,
+                                **redis_socket_options())
         pubsub = client.pubsub()
         try:
             await client.ping()

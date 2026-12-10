@@ -7,6 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The distributed STM event log is bounded, per node, and complete.** Every
+  observation was appended to `stm:events:<id>` and `stm:global` with no
+  length limit, so both grew until Redis ran out of memory (under
+  `allkeys-lru`, evicting real keys first). Each worker logged every node's
+  events into the stream of the first node it had served, labelled with that
+  node's id, and kept an unbounded in-memory copy of every observation. Only
+  observations were logged, and before the session save, so an observation
+  whose save failed was logged anyway. Now each node has its own stream,
+  trimmed to about `KATO_DISTRIBUTED_STM_MAXLEN` (1000) entries, and
+  `stm:global` to `KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN` (1000); learns,
+  auto-learns and clears are logged as well as observations, each after its
+  session save succeeds; clear-all deletes the node's stream; the in-memory
+  copy is gone (`get_distributed_stm_state` replays the stream); and
+  `GET /distributed-stm/stats` lists every stream the worker writes with its
+  real length, without the hard-coded "expected improvements".
+- **A failed read is never written back as empty data.** Pattern metadata is
+  read, merged and written back as a full row, and the newest row wins every
+  column. The read turned any ClickHouse error into "no row", so a failure
+  wrote empty emotives and metadata, or NULL entropy and TF vectors, over good
+  data -- history that cannot be recomputed. Now every write path reads
+  strictly and fails before writing anything:
+  - a learn whose metadata read fails answers `503` and writes nothing (no
+    frequency increment, no row); retrying it is safe;
+  - finalize-training reads every chunk before writing; one failed chunk used
+    to wipe the emotives and metadata of up to 500 patterns. It also refuses
+    (`500 DATA_CONSISTENCY_ERROR`, nothing written) when Redis holds no symbol
+    statistics for the node's patterns, instead of storing
+    `global_normalized_entropy = 0` for every pattern;
+  - the purge's affinity estimate reads strictly; a failed read used to record
+    "contributed nothing", leaving the pattern's affinity behind forever. The
+    pattern stays retired and the purge can be re-run;
+  - a Qdrant that cannot answer no longer reads as "no collection": a purge
+    used to report its vectors deleted (and clear-all answered `200`) while
+    the points stayed in Qdrant. The purge now leaves the pattern resumable,
+    and clear-all answers `503` and can be repeated.
+  Two related fixes need no fault to show: a pattern learned again after its
+  Redis frequency was lost (a Redis loss before rehydration) keeps its stored
+  emotives and metadata instead of having them replaced; and
+  `KatoProcessor.update_pattern` keeps the pattern's metadata (it wrote `{}`),
+  stores emotives in the same shape learning does, and accepts `None` for an
+  unchanged frequency or emotives. Read-only paths (predictions) still degrade
+  instead of failing. `StorageError` and `DataConsistencyError` now pass
+  through the learn, observe and clear-all wrappers with their status codes.
+- **A session save that fails is reported instead of answered with success.**
+  Saving a session swallowed every Redis error, and the endpoints ignored the
+  result: the client got `200` while Redis still held the old state, so after a
+  learn the STM was never cleared and the next learn counted the same events
+  again. Now:
+  - when nothing durable happened (config update, clear-stm, observe without
+    auto-learn), or the operation is safe to repeat (retire, purge), the
+    response is `503 STORAGE_ERROR`, which clients retry;
+  - `learn` writes a receipt before saving, so its `503` is safe to retry: the
+    retry does not learn the pattern again and answers `"replayed": true`;
+  - when a pattern was already learned and the client must not blindly re-send
+    (observe that auto-learned, observe-sequence that learned), the response is
+    `500 DATA_CONSISTENCY_ERROR` with the learned patterns in
+    `context.persisted` and `context.safe_recovery`;
+  - clear-stm and clear-all no longer report a failed save as `404`, and
+    clear-all now clears the session's STM before the node's memory, so a
+    failed save no longer leaves the memory wiped;
+  - a Redis read error is a `503`, no longer a `404` that made clients
+    recreate a session that still existed;
+  - observe-sequence that fails part way after learning saves the session as
+    far as it got and reports where to resume.
+  `StorageError` and `DataConsistencyError` responses carry recovery
+  suggestions saying whether to retry. A KATO error raised in the session
+  middleware is answered with its structured response, no longer a bare 500.
+- **Sessions in use are no longer deleted as expired.** A session's expiry is
+  now read from its Redis key's TTL, which every access extends. KATO used to
+  trust an `expires_at` stored in the session record, which only a save
+  rewrote, so a session that was only being read (polling `/stm` or
+  `/predictions`, the observe-sequence heartbeat) was deleted once its TTL had
+  passed since its last write, and deleting it recursed until Python's
+  recursion limit. `/exists` no longer deletes anything.
+- **`POST /sessions/{id}/extend` sets a TTL that lasts.** The new TTL, counted
+  from now, also becomes the session's sliding window; it used to be undone by
+  the next access. TTLs on create and extend must be 1 to 86400 seconds (422
+  otherwise): a negative TTL used to give a 500 on create, and 0 on extend
+  deleted the session while answering 200.
+- The create-session response reports the session's actual TTL; it said 3600
+  whenever no TTL was given, whatever `SESSION_TTL` was.
+- A save never brings back a session that expired or was deleted while the
+  request ran.
+- **A Redis that stops answering no longer holds requests forever.** No Redis
+  client set a socket timeout, so while Redis was paused, partitioned or
+  swapping, every request that touched it waited until Redis came back. Every
+  client now fails a command after `REDIS_SOCKET_TIMEOUT` seconds (default 30)
+  and a connection attempt after `REDIS_SOCKET_CONNECT_TIMEOUT` (default 10).
+
 ### Added
 - **An isolated live-test stack and fault-injection harness.**
   `docker-compose.test.yml` now defines compose project `kato-livetest`: its

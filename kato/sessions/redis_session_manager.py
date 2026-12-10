@@ -12,15 +12,19 @@ import contextlib
 import json
 import logging
 import uuid
+from dataclasses import fields as dataclass_fields
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import redis.asyncio as redis
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import ReadOnlyError, RedisError, WatchError
 
 # Import SessionManager as base class only when needed
 import kato.sessions.session_manager as session_manager_module
 from kato.config.session_config import SessionConfiguration
-from kato.exceptions import ValidationError
+from kato.config.settings import SESSION_TTL_MAX, redis_socket_options
+from kato.exceptions import ConcurrencyError, StorageError, ValidationError
 
 # Import event broadcaster for WebSocket notifications
 from kato.websocket import get_event_broadcaster
@@ -28,6 +32,16 @@ from kato.websocket import get_event_broadcaster
 from .session_manager import SessionState
 
 logger = logging.getLogger('kato.sessions.redis')
+
+# Delete KEYS[1] only while it still holds ARGV[1]. Used for a node's
+# active-session pointer, so deleting an old session never removes the pointer
+# to a newer one.
+_DELETE_IF_EQUALS = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
 
 
 class RedisSessionManager(session_manager_module.SessionManager):
@@ -134,7 +148,10 @@ class RedisSessionManager(session_manager_module.SessionManager):
         if 'predictions' not in session_dict:
             session_dict['predictions'] = []
 
-        return SessionState(**session_dict)
+        # Ignore fields this build does not know, so a record written by a
+        # newer build still loads.
+        known = {f.name for f in dataclass_fields(SessionState)}
+        return SessionState(**{k: v for k, v in session_dict.items() if k in known})
 
     async def initialize(self):
         """Initialize Redis connection with thread-safe locking"""
@@ -151,7 +168,8 @@ class RedisSessionManager(session_manager_module.SessionManager):
                     self.redis_url,
                     encoding="utf-8",
                     decode_responses=True,
-                    max_connections=50
+                    max_connections=50,
+                    **redis_socket_options(),
                 )
 
                 # Test connection
@@ -377,8 +395,15 @@ class RedisSessionManager(session_manager_module.SessionManager):
         logger.debug(f"Looking for Redis key: {key}")
 
         try:
-            # Get session data from Redis
-            session_data = await self.redis_client.get(key)
+            # Read the record and its remaining TTL in one round trip. The key's
+            # TTL is the only expiry clock: Redis deletes the key when it runs
+            # out, so a key that exists is a live session. The expires_at stored
+            # in the record is only rewritten on save, so after a stretch of
+            # reads it is stale and must not be trusted.
+            async with self.redis_client.pipeline(transaction=False) as pipe:
+                pipe.get(key)
+                pipe.pttl(key)
+                session_data, pttl_ms = await pipe.execute()
             logger.debug(f"Redis GET returned: {'DATA' if session_data else 'NULL'} for {key}")
 
             if not session_data:
@@ -406,30 +431,27 @@ class RedisSessionManager(session_manager_module.SessionManager):
                 logger.error(f"Traceback: {traceback.format_exc()}")
                 return None
 
-            # Check if expired
-            if session.is_expired():
-                logger.info(f"Session {session_id} expired, deleting")
-                await self.delete_session(session_id)
+            now = datetime.now(timezone.utc)
+            if pttl_ms is not None and pttl_ms > 0:
+                session.expires_at = now + timedelta(milliseconds=pttl_ms)
+            elif pttl_ms == -2:
+                # The key expired between the GET and the PTTL.
                 return None
-
-            logger.debug(f"Session {session_id} is valid, updating access time")
+            # pttl_ms == -1: a key without a TTL never expires; keep the stored value.
 
             # Update access time and expiration (unless check_only mode)
             if not check_only:
                 session.update_access()
 
-                # Auto-extend session TTL on access (sliding window)
+                # Auto-extend session TTL on access (sliding window). EXPIRE
+                # touches only the TTL, never the record, so a read cannot
+                # overwrite a concurrent writer's state.
                 if self.auto_extend:
-                    # Reset expiration to now + session's TTL (sliding window)
-                    session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=session.ttl_seconds)
-                    logger.debug(f"Auto-extending session {session_id} by {session.ttl_seconds}s (TTL-only update)")
-
-                    # CRITICAL FIX: Extend TTL immediately without overwriting session data
-                    # This prevents session expiration during long-running operations while avoiding race conditions
-                    # Uses EXPIRE command which only updates TTL, not the entire session state
                     try:
-                        key = f"{self.key_prefix}{session_id}"
-                        await self.redis_client.expire(key, session.ttl_seconds)
+                        if not await self.redis_client.expire(key, session.ttl_seconds):
+                            # The key vanished (expired or deleted) since the GET.
+                            return None
+                        session.expires_at = now + timedelta(seconds=session.ttl_seconds)
                         logger.debug(f"Session {session_id} TTL extended to {session.ttl_seconds}s in Redis")
                     except Exception as expire_error:
                         logger.error(f"Failed to extend TTL for {session_id}: {expire_error}")
@@ -440,48 +462,102 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
             return session
 
+        except RedisError as e:
+            # Redis could not answer. That is not "no such session": reporting
+            # it as one made clients recreate a session that still existed.
+            logger.error(f"Redis error reading session {session_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="read_session", resource_id=session_id,
+                message=f"Could not read session {session_id} from Redis: {e}",
+            ) from e
         except Exception as e:
             logger.error(f"Error getting session {session_id}: {e}")
             return None
 
     async def update_session(self, session: SessionState) -> bool:
         """
-        Update session in Redis.
-
-        Args:
-            session: SessionState to update
+        Save a session's state to Redis.
 
         Returns:
-            True if updated successfully
+            True when saved; False when the session no longer exists (it
+            expired or was deleted while the request ran) -- it is never
+            brought back.
+
+        Raises:
+            StorageError: Redis did not take the write. Connection drops and
+                a replica in read-only mode are retried briefly first; other
+                failures (out of memory, permissions, a timeout that already
+                used its budget) are not.
         """
         if not self._connected:
             await self.initialize()
 
+        # Enforce limits before saving
+        session.enforce_limits()
+
+        # The record carries the revision it will have once saved; roll it back
+        # if the save does not happen.
+        session.revision += 1
+        delays = (0.05, 0.15)
         try:
-            # Auto-extend session on update if enabled
-            if self.auto_extend:
-                # Reset expiration to now + session's TTL (sliding window)
-                session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=session.ttl_seconds)
-                ttl = session.ttl_seconds
-                logger.debug(f"Auto-extending session {session.session_id} on update with {ttl}s TTL")
-            else:
-                # Calculate remaining TTL (fixed expiration)
-                ttl = int((session.expires_at - datetime.now(timezone.utc)).total_seconds())
+            for attempt in range(len(delays) + 1):
+                try:
+                    # Overwrite only a session that still exists (SET XX): a
+                    # save must never bring back a session that expired or was
+                    # deleted while the request ran. With auto-extend the save
+                    # restarts the sliding window; without it the key keeps its
+                    # remaining TTL (KEEPTTL).
+                    if self.auto_extend:
+                        session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=session.ttl_seconds)
+                        saved = await self._write_existing_session(session, ttl_seconds=session.ttl_seconds)
+                    else:
+                        saved = await self._write_existing_session(session, ttl_seconds=None)
+                    break
+                except (RedisConnectionError, ReadOnlyError) as e:
+                    if attempt == len(delays):
+                        raise
+                    logger.warning(f"Retrying save of session {session.session_id} after: {e}")
+                    await asyncio.sleep(delays[attempt])
+        except RedisError as e:
+            session.revision -= 1
+            logger.error(f"Could not save session {session.session_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="save_session", resource_id=session.session_id,
+                message=f"Could not save session {session.session_id} to Redis: {e}",
+            ) from e
 
-                if ttl <= 0:
-                    # Session expired
-                    await self.delete_session(session.session_id)
-                    return False
+        if not saved:
+            session.revision -= 1
+            logger.info(f"Session {session.session_id} expired or was deleted before it could be saved")
+        return saved
 
-            # Enforce limits before saving
-            session.enforce_limits()
+    # ------------------------------------------------------------ learn receipts
 
-            # Save to Redis
-            await self._save_session(session, ttl)
+    def _learn_receipt_key(self, session_id: str) -> str:
+        return f"kato:learn_receipt:{session_id}"
+
+    async def get_learn_receipt(self, session_id: str) -> Optional[dict[str, Any]]:
+        """The receipt of this session's last learn, if one was written."""
+        try:
+            raw = await self.redis_client.get(self._learn_receipt_key(session_id))
+        except RedisError as e:
+            raise StorageError(storage_type="redis", operation="read_learn_receipt",
+                               resource_id=session_id) from e
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return None
+
+    async def put_learn_receipt(self, session_id: str, receipt: dict[str, Any], ttl_seconds: int) -> bool:
+        """Record a learn that happened; True if the receipt was stored."""
+        try:
+            await self.redis_client.set(self._learn_receipt_key(session_id), json.dumps(receipt),
+                                        ex=max(1, int(ttl_seconds)))
             return True
-
-        except Exception as e:
-            logger.error(f"Error updating session {session.session_id}: {e}")
+        except RedisError as e:
+            logger.warning(f"Could not write the learn receipt for {session_id}: {e}")
             return False
 
     async def delete_session(self, session_id: str) -> bool:
@@ -497,13 +573,31 @@ class RedisSessionManager(session_manager_module.SessionManager):
         if not self._connected:
             await self.initialize()
 
-        # Get session first to find node_id for cleanup
-        session = await self.get_session(session_id)
-
         key = f"{self.key_prefix}{session_id}"
+        try:
+            return await self._delete_session(session_id, key)
+        except RedisError as e:
+            logger.error(f"Redis error deleting session {session_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="delete_session", resource_id=session_id,
+                message=f"Could not delete session {session_id} from Redis: {e}",
+            ) from e
 
-        # Delete session from Redis
+    async def _delete_session(self, session_id: str, key: str) -> bool:
+        # Read the raw record for its node_id. Not get_session(): that one
+        # extends the TTL and, in older code, deleted expired sessions by
+        # calling back into this method, which recursed without end.
+        raw = await self.redis_client.get(key)
+        node_id = None
+        if raw:
+            try:
+                node_id = json.loads(raw).get('node_id')
+            except (json.JSONDecodeError, AttributeError):
+                logger.warning(f"Session {session_id} record is not valid JSON; deleting it anyway")
+
+        # Delete session from Redis, with its learn receipt
         deleted = await self.redis_client.delete(key)
+        await self.redis_client.delete(self._learn_receipt_key(session_id))
 
         # Drop from active-sessions index regardless of whether the key was
         # found (handles cleanup after TTL expiry without a prior delete call).
@@ -512,18 +606,19 @@ class RedisSessionManager(session_manager_module.SessionManager):
         except Exception as e:
             logger.warning(f"Failed to remove {session_id} from active sessions index: {e}")
 
-        # If session existed, also delete node tracking key
-        if session:
-            node_session_key = f"{self.key_prefix}node:{session.node_id}:active"
-            await self.redis_client.delete(node_session_key)
-            logger.info(f"Deleted session {session_id} and node tracking key for {session.node_id}")
+        # Drop the node's active-session pointer, but only if it still names
+        # this session: a newer session for the same node keeps its pointer.
+        if node_id:
+            node_session_key = f"{self.key_prefix}node:{node_id}:active"
+            await self.redis_client.eval(_DELETE_IF_EQUALS, 1, node_session_key, session_id)
+            logger.info(f"Deleted session {session_id} and node tracking key for {node_id}")
 
         # Remove lock
         if session_id in self.session_locks:
             del self.session_locks[session_id]
 
         # Broadcast session.destroyed event to WebSocket clients if session existed
-        if session:
+        if raw:
             try:
                 broadcaster = get_event_broadcaster()
                 event = {
@@ -541,8 +636,8 @@ class RedisSessionManager(session_manager_module.SessionManager):
                 # Don't fail session deletion if broadcast fails
                 logger.warning(f"Failed to broadcast session.destroyed event: {e}")
 
-        # Return True if we cleaned up a session (even if Redis key didn't exist)
-        if deleted or session:
+        # Return True if we cleaned up a session
+        if deleted or raw:
             logger.info(f"Deleted session {session_id}")
             return True
 
@@ -550,38 +645,57 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
     async def extend_session(self, session_id: str, ttl_seconds: int) -> bool:
         """
-        Extend session TTL in Redis.
+        Give a session a new TTL, counted from now.
+
+        The new TTL also becomes the session's sliding window: later accesses
+        extend it by this amount, not by the TTL it was created with. The
+        record is rewritten with an optimistic WATCH/MULTI transaction (no
+        lock), so a concurrent save is never overwritten with stale state; a
+        conflict is retried.
 
         Args:
             session_id: Session identifier
-            ttl_seconds: New TTL from now
+            ttl_seconds: New TTL from now (1 .. SESSION_TTL_MAX seconds)
 
         Returns:
             True if extended, False if session not found
+
+        Raises:
+            ValidationError: ttl_seconds out of range
+            ConcurrencyError: the record kept changing under every retry
         """
+        if not 1 <= ttl_seconds <= SESSION_TTL_MAX:
+            raise ValidationError(
+                field_name="ttl_seconds",
+                field_value=ttl_seconds,
+                message=f"ttl_seconds must be between 1 and {SESSION_TTL_MAX}",
+            )
         if not self._connected:
             await self.initialize()
 
         key = f"{self.key_prefix}{session_id}"
-
-        # Check if session exists
-        if not await self.redis_client.exists(key):
+        for _attempt in range(5):
+            async with self.redis_client.pipeline(transaction=True) as pipe:
+                try:
+                    await pipe.watch(key)
+                    raw = await pipe.get(key)
+                    if raw is None:
+                        return False
+                    record = json.loads(raw)
+                    record['ttl_seconds'] = ttl_seconds
+                    record['expires_at'] = (
+                        datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
+                    ).isoformat()
+                    pipe.multi()
+                    pipe.set(key, json.dumps(record), ex=ttl_seconds, xx=True)
+                    result = await pipe.execute()
+                except WatchError:
+                    continue
+            if result and result[0]:
+                logger.info(f"Extended session {session_id}: TTL {ttl_seconds}s from now")
+                return True
             return False
-
-        # Set new TTL
-        result = await self.redis_client.expire(key, ttl_seconds)
-
-        if result:
-            # Update session expires_at if we have it in memory
-            session = await self.get_session(session_id)
-            if session:
-                session.expires_at = datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)
-                await self._save_session(session, ttl_seconds)
-
-            logger.info(f"Extended session {session_id} by {ttl_seconds}s")
-            return True
-
-        return False
+        raise ConcurrencyError(resource_id=session_id, operation="extend_session")
 
     async def clear_session_stm(self, session_id: str) -> bool:
         """
@@ -652,7 +766,13 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
         key = f"{self.key_prefix}{session_id}"
         logger.debug(f"Calling Redis EXISTS for key: {key}")
-        session_exists = await self.redis_client.exists(key)
+        try:
+            session_exists = await self.redis_client.exists(key)
+        except RedisError as e:
+            raise StorageError(
+                storage_type="redis", operation="check_session", resource_id=session_id,
+                message=f"Could not check session {session_id} in Redis: {e}",
+            ) from e
         logger.debug(f"Redis EXISTS returned: {session_exists} for {key}")
         if not session_exists:
             logger.debug(f"Session {session_id} NOT FOUND - returning None")
@@ -673,8 +793,10 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
         sessions = []
 
-        # Scan for all session keys
-        pattern = f"{self.key_prefix}*"
+        # Scan session records only: the prefix also holds node pointers and the
+        # active-sessions index. check_only, so taking stats does not extend
+        # every session's TTL.
+        pattern = f"{self.key_prefix}session-*"
         cursor = 0
 
         while True:
@@ -684,7 +806,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
             for key in keys:
                 session_id = key.replace(self.key_prefix, "")
-                session = await self.get_session(session_id)
+                session = await self.get_session(session_id, check_only=True)
                 if session:
                     sessions.append(session)
 
@@ -748,18 +870,8 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
         logger.info("RedisSessionManager shutdown complete")
 
-    async def _save_session(self, session: SessionState, ttl_seconds: int):
-        """
-        Save session to Redis with TTL.
-
-        Args:
-            session: Session to save
-            ttl_seconds: TTL in seconds
-        """
-        key = f"{self.key_prefix}{session.session_id}"
-        logger.debug(f"Saving session {session.session_id} to Redis key: {key}")
-
-        # Convert session to dict for serialization
+    def _session_payload(self, session: SessionState) -> str:
+        """Serialize a session record to JSON."""
         session_dict = {
             'session_id': session.session_id,
             'node_id': session.node_id,
@@ -778,25 +890,39 @@ class RedisSessionManager(session_manager_module.SessionManager):
             'max_stm_size': session.max_stm_size,
             'max_emotives_size': session.max_emotives_size,
             'max_metadata_size': session.max_metadata_size,
+            'revision': session.revision,
             'session_config': self._serialize_session_config(session.session_config) if session.session_config else None
         }
+        return json.dumps(session_dict)
 
-        # Serialize to JSON
-        session_data = json.dumps(session_dict)
-        logger.debug(f"Serialized session {session.session_id}, JSON length: {len(session_data)}")
+    async def _save_session(self, session: SessionState, ttl_seconds: int):
+        """
+        Store a new session record with its TTL (SET NX EX).
 
-        # Save with TTL
-        logger.debug(f"Calling Redis SETEX for {key} with TTL {ttl_seconds}s")
-        await self.redis_client.setex(key, ttl_seconds, session_data)
-        logger.debug(f"Redis SETEX completed for {key}")
+        Raises:
+            RuntimeError: a record with this session id already exists
+        """
+        key = f"{self.key_prefix}{session.session_id}"
+        payload = self._session_payload(session)
+        logger.debug(f"Creating session key {key} with TTL {ttl_seconds}s ({len(payload)} bytes)")
+        if not await self.redis_client.set(key, payload, ex=ttl_seconds, nx=True):
+            raise RuntimeError(f"Session key {key} already exists")
 
-        # CRITICAL FIX: Verify write completed with EXISTS check
-        # This ensures the key is actually in Redis before we return
-        logger.debug(f"Verifying write with EXISTS for {key}")
-        exists = await self.redis_client.exists(key)
-        logger.debug(f"EXISTS verification returned: {exists} for {key}")
-        if not exists:
-            raise RuntimeError(f"Session write verification failed - key {key} not found after SETEX")
+    async def _write_existing_session(self, session: SessionState, ttl_seconds: Optional[int]) -> bool:
+        """
+        Overwrite a live session record (SET XX).
+
+        ttl_seconds restarts the key's TTL; None keeps the remaining TTL
+        (KEEPTTL). Returns False when the key no longer exists, so a session
+        that expired or was deleted mid-request is never brought back.
+        """
+        key = f"{self.key_prefix}{session.session_id}"
+        payload = self._session_payload(session)
+        if ttl_seconds is None:
+            result = await self.redis_client.set(key, payload, xx=True, keepttl=True)
+        else:
+            result = await self.redis_client.set(key, payload, xx=True, ex=ttl_seconds)
+        return bool(result)
 
     async def _cleanup_loop(self):
         """

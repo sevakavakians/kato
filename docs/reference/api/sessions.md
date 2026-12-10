@@ -68,7 +68,7 @@ POST /sessions
 |-------|------|----------|---------|-------------|
 | `node_id` | string | Yes | - | Node identifier for shared LTM |
 | `config` | object | No | {} | Session-specific configuration |
-| `ttl_seconds` | integer | No | 3600 | Time-to-live in seconds |
+| `ttl_seconds` | integer | No | `SESSION_TTL` (3600) | Time-to-live in seconds, 1 to 86400. Out of range: `422`. |
 | `metadata` | object | No | {} | Custom metadata dictionary |
 
 **Example**:
@@ -158,8 +158,10 @@ GET /sessions/{session_id}/exists
 | exists | expired | Meaning |
 |--------|---------|---------|
 | true | false | Session exists and is valid |
-| false | false | Session never existed |
-| false | true | Session existed but expired (now deleted) |
+| false | false | Session never existed, or was deleted |
+| false | true | Session existed and its TTL ran out |
+
+The check reads only; it never extends or deletes a session.
 
 **Example**:
 
@@ -206,7 +208,9 @@ curl -X DELETE http://localhost:8000/sessions/session-abc123...
 
 ### Extend Session TTL
 
-Extend the expiration time of a session.
+Give a session a new TTL, counted from now. The new TTL also becomes the
+session's sliding window: with `SESSION_AUTO_EXTEND=true`, later accesses
+extend the session by this TTL rather than the one it was created with.
 
 ```http
 POST /sessions/{session_id}/extend?ttl_seconds=3600
@@ -217,7 +221,7 @@ POST /sessions/{session_id}/extend?ttl_seconds=3600
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `session_id` | string (path) | Yes | - | Session identifier |
-| `ttl_seconds` | integer (query) | No | 3600 | Additional seconds to add |
+| `ttl_seconds` | integer (query) | No | 3600 | New TTL in seconds from now, 1 to 86400 |
 
 **Response** (`200 OK`):
 
@@ -232,6 +236,7 @@ POST /sessions/{session_id}/extend?ttl_seconds=3600
 **Errors**:
 
 - `404 Not Found`: Session not found
+- `422 Unprocessable Entity`: `ttl_seconds` outside 1 to 86400
 
 **Example**:
 

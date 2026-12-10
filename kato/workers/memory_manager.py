@@ -15,7 +15,7 @@ ARCHITECTURE: After v3.0 stateless refactor
 import logging
 from typing import Any
 
-from kato.exceptions import MemoryOperationError
+from kato.exceptions import KatoV2Exception, MemoryOperationError
 from kato.informatics.metrics import average_emotives
 
 logger = logging.getLogger('kato.workers.memory_manager')
@@ -130,6 +130,11 @@ class MemoryManager:
             vector_processor.clear_all_memory()
 
             logger.info("All memory cleared successfully (STM and LTM)")
+        except KatoV2Exception:
+            # A store that could not confirm the clear (StorageError, 503):
+            # keep the typed error so the client learns the clear is safe to
+            # repeat, instead of a bare 500.
+            raise
         except Exception as e:
             raise MemoryOperationError(
                 f"Failed to clear all memory: {str(e)}",

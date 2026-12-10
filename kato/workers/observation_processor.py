@@ -12,7 +12,13 @@ from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
 )
-from kato.exceptions import KatoV2Exception, ObservationError, RetiredPatternError, ValidationError
+from kato.exceptions import (
+    KatoV2Exception,
+    ObservationError,
+    RetiredPatternError,
+    ValidationError,
+    VectorDimensionError,
+)
 
 logger = logging.getLogger('kato.workers.observation_processor')
 
@@ -202,6 +208,8 @@ class ObservationProcessor:
             logger.debug(f"Processed {len(vector_data)} vectors into {len(symbols)} symbols")
             return symbols
 
+        except VectorDimensionError:
+            raise  # a client error (400), not a failure to process
         except Exception as e:
             raise ObservationError(
                 f"Failed to process vectors: {str(e)}",
@@ -237,6 +245,8 @@ class ObservationProcessor:
             )
             return symbols, diagnostics
 
+        except VectorDimensionError:
+            raise  # a client error (400), not a failure to process
         except Exception as e:
             raise ObservationError(
                 f"Failed to process vectors: {str(e)}",
@@ -558,7 +568,7 @@ class ObservationProcessor:
                 result['vector_search'] = vector_search
             return result
 
-        except (ValidationError, ObservationError, KatoV2Exception):
+        except (ValidationError, ObservationError, KatoV2Exception, VectorDimensionError):
             # Re-raise known exceptions. Typed KATO errors keep their status:
             # RetiredPatternError (409; caught by check_auto_learning today),
             # StorageError from an auto-learn whose metadata read failed (503,

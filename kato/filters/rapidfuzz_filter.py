@@ -42,7 +42,8 @@ class RapidFuzzFilter(PatternFilter):
     Note: Requires InformationExtractor instance for prediction info calculation.
     """
 
-    def __init__(self, config: Any, state: list[str], extractor: Optional[Any] = None):
+    def __init__(self, config: Any, state: list[str], extractor: Optional[Any] = None,
+                 recall_threshold: Optional[float] = None):
         """
         Initialize RapidFuzz filter.
 
@@ -50,15 +51,23 @@ class RapidFuzzFilter(PatternFilter):
             config: SessionConfiguration with recall_threshold, use_token_matching
             state: Current STM state (flattened token list)
             extractor: InformationExtractor instance for prediction calculation
+            recall_threshold: The RESOLVED threshold the scorer uses (session
+                value, else the node default), passed by the executor. The
+                session field is None whenever the session did not set it, and
+                falling back to 0.1 there dropped patterns the scorer keeps on
+                a node whose default is lower.
         """
         super().__init__(config, state)
 
-        # Get configuration
         # `or 0.1` would coerce a legitimate 0.0, and getattr(..., True) returns
         # None (not True) when the attribute exists and is None -- which silently
         # selects character-level matching. Resolve None explicitly instead.
-        threshold = getattr(config, 'recall_threshold', None)
-        self.recall_threshold = 0.1 if threshold is None else threshold
+        if recall_threshold is not None:
+            self.recall_threshold = recall_threshold
+        else:
+            # Built without a resolved threshold (outside the executor).
+            threshold = getattr(config, 'recall_threshold', None)
+            self.recall_threshold = 0.1 if threshold is None else threshold
         token_matching = getattr(config, 'use_token_matching', None)
         self.use_token_matching = True if token_matching is None else token_matching
 

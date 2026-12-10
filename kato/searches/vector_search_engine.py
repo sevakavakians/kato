@@ -797,6 +797,27 @@ class VectorIndexer:
         # Compatibility attributes
         self.datasubset = []
 
+    def expected_dimension(self) -> Optional[int]:
+        """The dimension vectors for this node must have, or None before the
+        first vector (which then sets it).
+
+        The engine locks it when it creates or finds the collection, but
+        another worker may have created the collection since; ask Qdrant once
+        and keep the answer. A collection's dimension never changes (clear-all
+        deletes its points, not the collection).
+        """
+        if self.engine.locked_dimension is not None:
+            return self.engine.locked_dimension
+        try:
+            if self.engine._run_async_in_sync(self.engine.store.collection_exists(self.engine.collection_name)):
+                info = self.engine._run_async_in_sync(
+                    self.engine.store.get_collection_info(self.engine.collection_name))
+                if info and info.get('vector_dim'):
+                    self.engine.locked_dimension = int(info['vector_dim'])
+        except Exception as e:
+            logger.warning(f"Could not read the dimension of {self.engine.collection_name}: {e}")
+        return self.engine.locked_dimension
+
     def initialize(self):
         """Initialize the search engine"""
         if not self.initialized:

@@ -7,6 +7,13 @@ import time
 from typing import Any, Optional
 
 
+def _redact_connection_string(value):
+    """Connection strings reach logs and API responses: never with a password."""
+    from kato.config.settings import redact_url
+
+    return redact_url(value)
+
+
 class KatoBaseException(Exception):
     """
     Base exception class for all KATO-specific exceptions.
@@ -234,14 +241,14 @@ class DatabaseConnectionError(KatoV2Exception):
             error_code='DATABASE_CONNECTION_ERROR',
             context={
                 "database_type": database_type,
-                "connection_string": connection_string,
+                "connection_string": _redact_connection_string(connection_string),
                 "operation": operation,
                 **(context or {})
             },
             recoverable=True  # Connection issues are often transient
         )
         self.database_type = database_type
-        self.connection_string = connection_string
+        self.connection_string = _redact_connection_string(connection_string)
         self.operation = operation
 
 

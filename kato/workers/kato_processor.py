@@ -4,6 +4,7 @@ import os
 from multiprocessing import cpu_count
 from typing import TYPE_CHECKING, Optional
 
+from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings
 from kato.storage.vector_staging import VectorStaging
@@ -34,7 +35,7 @@ class KatoProcessor:
 
         # Configure logger level if not already set
         if logger.level == 0:  # Logger level not set
-            logger.setLevel(getattr(logging, settings.logging.log_level))
+            logger.setLevel(resolve_log_level(settings.logging.log_level))
 
         self.id = processor_id
         self.name = name

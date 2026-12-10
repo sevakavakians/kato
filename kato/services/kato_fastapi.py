@@ -22,6 +22,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from kato import __version__
+from kato.api.cors import ALLOW_CREDENTIALS as CORS_ALLOW_CREDENTIALS
+from kato.api.cors import ALLOW_HEADERS as CORS_ALLOW_HEADERS
+from kato.api.cors import ALLOW_METHODS as CORS_ALLOW_METHODS
+from kato.api.cors import ALLOW_ORIGINS as CORS_ALLOW_ORIGINS
 from kato.api.schemas.root import RootResponse
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
@@ -99,18 +103,7 @@ app = FastAPI(
 # none of kato/exceptions/handlers.py ever ran.
 setup_error_handlers(app)
 
-# Add CORS middleware
-# allow_credentials must stay False while allow_origins is "*": Starlette
-# reflects the caller's Origin back when credentials are enabled, which makes
-# every origin a trusted origin for credentialed requests. KATO has no cookie
-# or browser-session auth, so nothing needs credentials here.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS middleware is added last, below, so it is the outermost user middleware.
 
 # Add session middleware
 app.add_middleware(SessionMiddleware, auto_create=False)
@@ -231,6 +224,9 @@ async def trace_middleware(request: Request, call_next):
     """Middleware to handle trace ID generation and header management"""
     # Get or generate trace ID
     trace_id = request.headers.get('X-Trace-ID', generate_trace_id())
+    # Kept on the request so the unhandled-error handler, which runs outside
+    # this middleware, can return it too.
+    request.state.trace_id = trace_id
 
     # Set trace context for the request
     with trace_context(trace_id):
@@ -240,6 +236,21 @@ async def trace_middleware(request: Request, call_next):
         response.headers['X-Trace-ID'] = trace_id
 
         return response
+
+
+# CORS, added LAST so it is the outermost user middleware: Starlette wraps each
+# new middleware around the ones added before it. Added first (innermost), the
+# responses the other middlewares produce themselves -- SessionMiddleware's 404
+# for an unknown session, and its handling of OPTIONS preflights -- had no CORS
+# headers, so browsers saw a CORS failure instead of the error. Policy:
+# kato/api/cors.py.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ALLOW_ORIGINS,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
+    allow_methods=CORS_ALLOW_METHODS,
+    allow_headers=CORS_ALLOW_HEADERS,
+)
 
 
 # ============================================================================
@@ -274,7 +285,8 @@ class AppState:
             redis_url = os.environ.get('REDIS_URL')
             settings = get_settings()
             if redis_url:
-                logger.info(f"Using Redis session manager with URL: {redis_url}")
+                from kato.config.settings import redact_url
+                logger.info(f"Using Redis session manager with URL: {redact_url(redis_url)}")
                 logger.info(f"Session auto-extend: {settings.session.session_auto_extend}, TTL: {settings.session.session_ttl}s")
                 self._session_manager = get_redis_session_manager(
                     redis_url=redis_url,

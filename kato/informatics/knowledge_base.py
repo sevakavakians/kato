@@ -2,6 +2,7 @@ import logging
 from collections import Counter
 from itertools import chain
 
+from kato import resolve_log_level
 from kato.config.settings import get_settings
 from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
@@ -58,7 +59,7 @@ class SuperKnowledgeBase:
 
         # Configure logger level if not already set
         if logger.level == 0:  # Logger level not set
-            logger.setLevel(getattr(logging, settings.logging.log_level))
+            logger.setLevel(resolve_log_level(settings.logging.log_level))
 
         logger.info(f" Attaching knowledgebase for {self.id} using ClickHouse + Redis ...")
         try:

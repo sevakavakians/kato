@@ -14,6 +14,7 @@ from queue import Queue
 from typing import Any, Optional
 
 # Import original components for compatibility
+from kato import resolve_log_level
 from kato.informatics import extractor as difflib
 from kato.representations.prediction import Prediction
 
@@ -42,7 +43,7 @@ except ImportError:
     logging.warning("   Falling back to slower difflib implementation.")
 
 logger = logging.getLogger('kato.searches.pattern_search')
-logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
+logger.setLevel(resolve_log_level(environ.get('LOG_LEVEL', 'INFO')))
 
 
 def _lcs_ratio_scorer(s1: list, s2: list, **kwargs) -> float:

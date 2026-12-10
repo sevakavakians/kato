@@ -6,8 +6,10 @@ from operator import add
 from os import environ
 from typing import Any, Optional, Union
 
+from kato import resolve_log_level
+
 logger = logging.getLogger('kato.informatics.metrics')
-logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
+logger.setLevel(resolve_log_level(environ.get('LOG_LEVEL', 'INFO')))
 
 
 def average_emotives(record: list[dict[str, float]]) -> dict[str, float]:

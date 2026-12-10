@@ -62,6 +62,10 @@ class EventBroadcaster:
     def __init__(self):
         """Initialize the broadcaster with an empty connection list"""
         self.active_connections: list[WebSocket] = []
+        # Events for connections still waiting for their state snapshot, in
+        # arrival order. A client is promised the snapshot first; events that
+        # arrive while it is being built wait here and follow it.
+        self._pending: dict[WebSocket, list[str]] = {}
         self._redis: Optional[Any] = None  # redis.asyncio.Redis when started
         self._pubsub = None
         self._listener_task: Optional[asyncio.Task] = None
@@ -186,11 +190,31 @@ class EventBroadcaster:
             websocket: The WebSocket connection to register
         """
         await websocket.accept()
+        # Register before building the snapshot, so no event is missed, but
+        # hold this connection's events until the snapshot has been sent:
+        # building it awaits Redis, and an event broadcast meanwhile used to
+        # reach the client before the snapshot it was promised first. One
+        # event loop per worker, so no lock is needed.
+        self._pending[websocket] = []
         self.active_connections.append(websocket)
         logger.info(f"WebSocket connected. Active connections: {len(self.active_connections)}")
 
-        # Send initial state snapshot (optional)
-        await self.send_initial_state(websocket)
+        try:
+            await self.send_initial_state(websocket)
+        finally:
+            # Drain while still marked pending, so events that arrive during
+            # the drain queue behind the held ones; stop holding only once the
+            # queue is empty (no await between that check and the pop).
+            held = self._pending.get(websocket)
+            while held:
+                message = held.pop(0)
+                try:
+                    await websocket.send_text(message)
+                except Exception as e:
+                    logger.warning(f"Failed to send a held event to a new connection: {e}")
+                    self.disconnect(websocket)
+                    break
+            self._pending.pop(websocket, None)
 
     def disconnect(self, websocket: WebSocket) -> None:
         """
@@ -199,6 +223,7 @@ class EventBroadcaster:
         Args:
             websocket: The WebSocket connection to remove
         """
+        self._pending.pop(websocket, None)
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
             logger.info(f"WebSocket disconnected. Active connections: {len(self.active_connections)}")
@@ -248,6 +273,10 @@ class EventBroadcaster:
         logger.debug(f"Delivering event '{event.get('event_type')}' to {len(self.active_connections)} clients")
 
         for connection in list(self.active_connections):
+            held = self._pending.get(connection)
+            if held is not None:
+                held.append(message)  # sent after the connection's snapshot
+                continue
             try:
                 await connection.send_text(message)
             except Exception as e:

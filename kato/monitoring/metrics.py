@@ -315,10 +315,11 @@ class MetricsCollector:
     async def collect_system_metrics(self):
         """Collect system resource metrics"""
         try:
-            # CPU metrics - call twice because first call returns 0.0
-            psutil.cpu_percent(interval=0.1)  # Prime the pump
-            await asyncio.sleep(0.1)
-            cpu_percent = psutil.cpu_percent(interval=0.1)
+            # CPU since the previous call (interval=None never blocks). The
+            # collector primes it once at start, so this is the average over
+            # each collection interval. interval=0.1, called twice, blocked the
+            # worker's event loop for about 200 ms on every collection.
+            cpu_percent = psutil.cpu_percent(interval=None)
             self.set("kato_cpu_usage_percent", cpu_percent)
 
             # Memory metrics
@@ -364,6 +365,9 @@ class MetricsCollector:
             interval: Collection interval in seconds
         """
         self._collection_interval = interval
+
+        # Prime the non-blocking CPU counter: its first reading is meaningless.
+        psutil.cpu_percent(interval=None)
 
         if not self._collection_task:
             logger.info(f"Creating metrics collection task with {interval}s interval")

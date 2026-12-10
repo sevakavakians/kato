@@ -16,6 +16,20 @@ from kato.storage.clickhouse_writer import _MINHASH_HASHFUNC
 logger = logging.getLogger(__name__)
 
 
+# The layout every pattern's MinHash data is stored in (ClickHouseWriter).
+STORED_NUM_HASHES = 100
+STORED_BANDS = 20
+STORED_ROWS = 5
+
+
+def estimate_jaccard(sig_a, sig_b) -> float:
+    """MinHash Jaccard estimate over the two signatures' common prefix."""
+    n = min(len(sig_a), len(sig_b))
+    if n == 0:
+        return 0.0
+    return sum(1 for a, b in zip(sig_a[:n], sig_b[:n]) if int(a) == int(b)) / n
+
+
 class MinHashFilter(PatternFilter):
     """
     Filter patterns using MinHash/LSH for approximate Jaccard similarity.
@@ -61,13 +75,25 @@ class MinHashFilter(PatternFilter):
         self.rows = getattr(config, 'minhash_rows', None) or 5
         self.num_hashes = getattr(config, 'minhash_num_hashes', None) or 100
 
-        # Validate bands × rows = num_hashes
-        if self.bands * self.rows != self.num_hashes:
+        # Every pattern's stored signature has STORED_NUM_HASHES hashes, so a
+        # layout can use at most that many. datasketch's permutations are
+        # prefix-stable (the first k hashes of a longer signature equal a
+        # k-hash signature), so any num_hashes compares on the common prefix.
+        self.effective_hashes = min(self.num_hashes, STORED_NUM_HASHES)
+        self.rows = min(self.rows, self.effective_hashes)
+        if self.bands * self.rows > self.effective_hashes:
+            fitted = max(1, self.effective_hashes // self.rows)
             logger.warning(
-                f"MinHash configuration mismatch: bands({self.bands}) × rows({self.rows}) "
-                f"!= num_hashes({self.num_hashes}). Adjusting bands to {self.num_hashes // self.rows}."
+                f"MinHash bands({self.bands}) x rows({self.rows}) exceeds the "
+                f"{self.effective_hashes} hashes available; using {fitted} bands."
             )
-            self.bands = self.num_hashes // self.rows
+            self.bands = fitted
+        # The stored lsh_bands column was built for exactly one layout; any
+        # other layout is matched band by band on the stored signature instead.
+        self.uses_stored_bands = (
+            (self.bands, self.rows, self.effective_hashes)
+            == (STORED_BANDS, STORED_ROWS, STORED_NUM_HASHES)
+        )
 
         # Compute STM MinHash signature and LSH bands
         if _MINHASH_HASHFUNC:
@@ -80,6 +106,7 @@ class MinHashFilter(PatternFilter):
 
         # Compute LSH bands for database query
         self.stm_lsh_bands = self._compute_lsh_bands(self.stm_minhash)
+        self.stm_signature = [int(v) for v in self.stm_minhash.hashvalues]
 
         logger.debug(
             f"MinHashFilter initialized: STM tokens={len(self.stm_tokens)}, "
@@ -118,18 +145,30 @@ class MinHashFilter(PatternFilter):
         """
         Generate ClickHouse SQL query for LSH band matching.
 
-        Queries patterns where ANY of their LSH bands matches ANY of STM's bands.
+        For the stored layout (20 bands x 5 rows), patterns whose precomputed
+        lsh_bands share ANY band hash with the STM's. For any other layout, the
+        bands are compared directly on the stored signature: a pattern matches
+        when, for some band i, its rows i*r+1 .. i*r+r equal the STM's. Before
+        this, any other layout matched nothing (zero predictions), because the
+        STM's band hashes were computed for a layout the stored ones were not.
 
         Returns:
             SQL query string for LSH band matching
         """
-        query = """
+        if self.uses_stored_bands:
+            return """
         SELECT name, pattern_data, length, minhash_sig
         FROM patterns_data
         WHERE hasAny(lsh_bands, %(lsh_bands)s)
         """
-
-        return query
+        return """
+        SELECT name, pattern_data, length, minhash_sig
+        FROM patterns_data
+        WHERE arrayExists(
+            i -> arraySlice(minhash_sig, i * %(rows)s + 1, %(rows)s)
+                 = arraySlice(CAST(%(stm_signature)s AS Array(UInt32)), i * %(rows)s + 1, %(rows)s),
+            range(%(bands)s))
+        """
 
     def get_query_parameters(self) -> Dict[str, Any]:
         """Bind values for :meth:`get_db_query`.
@@ -137,7 +176,13 @@ class MinHashFilter(PatternFilter):
         ClickHouse uses UInt64 for band hashes, hence abs() on Python's signed
         hash values.
         """
-        return {'lsh_bands': [abs(int(band)) for band in self.stm_lsh_bands]}
+        if self.uses_stored_bands:
+            return {'lsh_bands': [abs(int(band)) for band in self.stm_lsh_bands]}
+        return {
+            'rows': self.rows,
+            'bands': self.bands,
+            'stm_signature': self.stm_signature[:self.effective_hashes],
+        }
 
     def filter_python(self, candidates: Set[str], patterns_cache: Dict[str, Any]) -> Set[str]:
         """
@@ -176,15 +221,11 @@ class MinHashFilter(PatternFilter):
                 logger.warning(f"Pattern '{pattern_name}' missing minhash_sig, skipping")
                 continue
 
-            # Reconstruct MinHash object from signature
-            if _MINHASH_HASHFUNC:
-                pattern_minhash = MinHash(num_perm=self.num_hashes, hashfunc=_MINHASH_HASHFUNC)
-            else:
-                pattern_minhash = MinHash(num_perm=self.num_hashes)
-            pattern_minhash.hashvalues = minhash_sig
-
-            # Estimate Jaccard similarity
-            estimated_jaccard = self.stm_minhash.jaccard(pattern_minhash)
+            # Estimate Jaccard similarity on the signatures' common prefix (see
+            # __init__). datasketch's own jaccard() refuses signatures of
+            # different lengths, so with num_hashes != 100 this check used to
+            # raise, the executor swallowed it, and it was silently skipped.
+            estimated_jaccard = estimate_jaccard(self.stm_signature, minhash_sig)
 
             # Keep pattern if estimated Jaccard >= threshold
             if estimated_jaccard >= self.threshold:

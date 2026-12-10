@@ -29,6 +29,9 @@ class SessionResponse(BaseModel):
     ttl_seconds: int = Field(..., description="Session TTL in seconds")
     metadata: dict[str, Any] = Field(default_factory=dict, description="Session metadata")
     session_config: dict[str, Any] = Field(default_factory=dict, description="Session configuration")
+    ignored_config_keys: list[str] = Field(
+        default_factory=list,
+        description="Keys of the request's config that are not configuration fields; not applied")
 
 
 class PatternBatchRequest(BaseModel):

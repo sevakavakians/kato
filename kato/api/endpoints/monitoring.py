@@ -403,7 +403,7 @@ async def get_specific_metric_history(metric_name: str, minutes: int = 10):
         if not hasattr(app_state, 'metrics_collector'):
             raise HTTPException(status_code=503, detail="Metrics collector not available")
 
-        time_series_data = app_state.metrics_collector.get_time_series(metric_name, minutes)
+        time_series_data = app_state.metrics_collector.get_time_series(metric_name, minutes * 60)
 
         if not time_series_data:
             raise HTTPException(

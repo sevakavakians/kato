@@ -6,7 +6,9 @@ from math import log2
 from os import environ
 from typing import Any, NamedTuple, Optional, Union
 
+from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
+from kato.config.settings import redact_url
 from kato.exceptions import DataConsistencyError
 from kato.informatics.knowledge_base import SuperKnowledgeBase
 from kato.informatics.metrics import (
@@ -37,7 +39,7 @@ from kato.storage.metrics_cache import CachedMetricsCalculator, get_metrics_cach
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
-logger.setLevel(getattr(logging, environ.get('LOG_LEVEL', 'INFO')))
+logger.setLevel(resolve_log_level(environ.get('LOG_LEVEL', 'INFO')))
 
 
 # Most sessions a processor keeps a searcher for. A cached searcher holds only
@@ -227,7 +229,7 @@ class PatternProcessor:
         except Exception as redis_error:
             raise RuntimeError(
                 f"Redis connection test failed: {redis_error}\n"
-                f"  URL: {environ.get('REDIS_URL', 'redis://localhost:6379')}\n"
+                f"  URL: {redact_url(environ.get('REDIS_URL', 'redis://localhost:6379'))}\n"
                 f"Run: docker exec kato-redis redis-cli ping"
             ) from redis_error
 
@@ -1486,11 +1488,17 @@ class PatternProcessor:
             """,
             parameters={'kb_id': self.superkb.id, 'symbol': symbol},
         )
-        candidate_patterns = [
-            {'name': name, 'pattern_data': pattern_data, 'length': length}
-            for name, pattern_data, length in result.result_rows
-            if pattern_data
-        ]
+        # One candidate per pattern name. patterns_data is a plain MergeTree, so
+        # a pattern can have more than one row (a re-learn after Redis lost its
+        # frequency key wrote a second one); without this the pattern was
+        # predicted twice. The multi-symbol path collects names into a set.
+        candidate_patterns = []
+        seen_names: set[str] = set()
+        for name, pattern_data, length in result.result_rows:
+            if not pattern_data or name in seen_names:
+                continue
+            seen_names.add(name)
+            candidate_patterns.append({'name': name, 'pattern_data': pattern_data, 'length': length})
         if not candidate_patterns:
             logger.debug(f"No patterns found containing symbol '{symbol}'")
             return []

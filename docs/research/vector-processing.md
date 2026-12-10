@@ -392,19 +392,17 @@ KATO's core innovation: treating vectors as symbols
 ```python
 def vector_to_symbol(vector):
     """
-    Deterministic hash-based symbol generation.
+    Deterministic hash-based symbol generation: the SHA-1 of the vector's
+    shape and exact values (kato/representations/vector_object.py).
     """
-    # Normalize for consistency
-    normalized = vector / np.linalg.norm(vector)
+    import hashlib
+    import numpy as np
 
-    # Round to reduce float precision issues
-    rounded = np.round(normalized, decimals=6)
-
-    # Generate hash
-    vector_bytes = rounded.tobytes()
-    hash_value = hashlib.sha1(vector_bytes).hexdigest()
-
-    return f"VCTR|{hash_value[:12]}"
+    array = np.asarray(vector, dtype='<f8')          # exact values, little-endian float64
+    digest = hashlib.sha1()
+    digest.update(repr(tuple(array.shape)).encode('ascii'))
+    digest.update(array.tobytes())
+    return f"VCTR|{digest.hexdigest()}"
 ```
 
 **Properties**:

@@ -226,11 +226,11 @@ The items below are where guarantees beyond that do not hold, or have not been s
 - **Emotives window.** The rolling emotives window depends on learning order.
   Frequencies, symbol statistics, and metadata do not. Replaying the same sequence
   still gives the same result.
-- **Lossy vector names.** A vector's name is the SHA1 of `str(np.array)`
-  (`kato/representations/vector_object.py`). NumPy's string form rounds values and
-  truncates long arrays. The name is deterministic, but two different high-dimensional
-  vectors can collide on the same name. This is a correctness concern, not a
-  determinism one.
+- **Vector names are exact.** A vector's name is the SHA1 of its shape and its exact
+  values as float64 (`kato/representations/vector_object.py`), so two vectors that
+  differ in any value get different names, and the int and float forms of one
+  vector get the same name. (Before 9.0 it was the SHA1 of `str(np.array)`, which
+  rounds values and abbreviates long arrays, so distinct vectors could collide.)
 
 ## Bottom Line
 

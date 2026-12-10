@@ -82,7 +82,7 @@ def test_learn_indexes_only_the_vectors_its_stm_names():
 
 
 def test_staging_round_trips_dtype_so_the_name_still_matches():
-    """A vector's name hashes str(array): int and float arrays name differently."""
+    """Staging round-trips the array exactly, so it decodes to the same name."""
     staging = VectorStaging(FakeRedis(), 'node')
     for array in (np.array([1, 0, 0, 0]), np.array([0.1, 0.2, 0.3]),
                   np.array([1.5, -2.25], dtype=np.float32)):
@@ -132,3 +132,17 @@ def test_a_vector_lost_before_its_learn_is_logged_not_silent(caplog):
 def test_vector_names_in_dedupes_and_ignores_strings():
     stm = [['VCTR|x', 'a'], ['VCTR|y', 'VCTR|x'], ['b']]
     assert vector_names_in(stm) == ['VCTR|x', 'VCTR|y']
+
+
+
+def test_vector_names_are_exact_and_independent_of_input_type():
+    """Names hash the exact float64 values and shape (B10)."""
+    long_a = np.zeros(1536)
+    long_b = long_a.copy()
+    long_b[700] = 1.0
+    assert VectorObject(long_a).name != VectorObject(long_b).name   # str() abbreviates past 1000 values
+    tiny = np.array([0.1, 0.2])
+    assert VectorObject(tiny).name != VectorObject(tiny + 1e-10).name  # str() keeps 8 digits
+    assert VectorObject(np.array([1, 0])).name == VectorObject(np.array([1.0, 0.0])).name
+    assert VectorObject(tiny) == VectorObject(tiny.copy())
+    assert hash(VectorObject(tiny)) == hash(VectorObject(tiny.copy()))

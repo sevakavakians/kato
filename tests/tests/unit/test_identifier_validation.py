@@ -85,3 +85,30 @@ def test_sanitizer_preserves_ordinary_identifiers():
     """Normal node ids must be untouched, or existing kb_ids would be orphaned."""
     for unchanged in ["node0", "test_abc_123", "stress_200_76ebf8b8"]:
         assert _sanitize_id_component(unchanged) == unchanged
+
+
+def test_kb_id_encoding_is_injective_and_reversible():
+    """Distinct node ids must never share a kb_id: node_id is the tenant boundary."""
+    from kato.storage.identifiers import build_kb_id, decode_id_component, encode_id_component
+
+    ids = ["a-b", "a.b", "a_b", "a__b", "a___b", "_", "__", "x_", "_x", "é", "日本", "😀",
+           "test_x[c-1]", "user/123", "evil' OR 1=1 --", "tab\there"]
+    for node_id in ids:
+        assert decode_id_component(encode_id_component(node_id)) == node_id
+    kb_ids = [build_kb_id(n, "kato") for n in ids]
+    assert len(set(kb_ids)) == len(ids)
+    assert all(is_valid_kb_id(k) for k in kb_ids)
+
+
+def test_long_kb_ids_are_hashed_over_the_whole_id():
+    from kato.storage.identifiers import build_kb_id
+
+    a = build_kb_id("test_" + "x" * 60 + "-1", "kato")
+    b = build_kb_id("test_" + "x" * 60 + ".1", "kato")
+    assert a != b and len(a) == len(b) == 60 and "__h" in a and a.startswith("test_")
+
+
+def test_legacy_mapping_is_kept_for_migration():
+    from kato.storage.identifiers import legacy_kb_id
+
+    assert legacy_kb_id("a-b", "kato") == legacy_kb_id("a.b", "kato") == "a_b_kato"

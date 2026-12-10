@@ -425,7 +425,11 @@ curl -X POST http://localhost:8000/sessions \
   }'
 ```
 
-**Important**: Changing this mid-session causes inconsistent matching!
+**Important**: Changing this mid-session causes inconsistent matching! Event
+order is part of a pattern's name, so the same events learned sorted and
+unsorted are two different patterns. Before 9.0 this setting had no effect
+(every session's events were sorted), so patterns a `sort_symbols: false`
+session learned before the upgrade are stored sorted.
 
 ### Vector Indexing
 

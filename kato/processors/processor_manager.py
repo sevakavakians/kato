@@ -11,7 +11,6 @@ that survives across sessions.
 import asyncio
 import contextlib
 import logging
-import re
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -19,23 +18,17 @@ from typing import Any, Optional
 from kato.config.configuration_service import get_configuration_service
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings
-from kato.storage.identifiers import validate_kb_id
+from kato.storage.identifiers import build_kb_id, encode_id_component
 from kato.storage.redis_streams import release_distributed_stm_manager
 from kato.workers.kato_processor import KatoProcessor
 
 logger = logging.getLogger('kato.processors.manager')
 
-# Allowlist for building database-safe ids: every character outside
-# [A-Za-z0-9_] becomes '_'. This replaces a 14-character blacklist that did not
-# cover the single quote, tab or newline -- all three of which could previously
-# survive into ClickHouse statement text via kb_id. Compiled once at import;
-# one re.sub is also cheaper than the 14-step replace() chain it replaces.
-_UNSAFE_ID_CHARS = re.compile(r'[^A-Za-z0-9_]')
-
-
-def _sanitize_id_component(value: str) -> str:
-    """Map a raw id component onto [A-Za-z0-9_]."""
-    return _UNSAFE_ID_CHARS.sub('_', value)
+# Database-safe, injective encoding of an id component onto [A-Za-z0-9_]: see
+# kato.storage.identifiers.encode_id_component. (It replaced a mapping that
+# turned every other character into '_', so "a-b", "a.b" and "a_b" shared one
+# kb_id -- one memory -- although node_id is the tenant boundary.)
+_sanitize_id_component = encode_id_component
 
 
 class ProcessorManager:
@@ -61,6 +54,9 @@ class ProcessorManager:
             eviction_ttl_seconds: TTL before idle processors are evicted
         """
         self.base_processor_id = base_processor_id
+        # Fail at startup, not on the first request, if SERVICE_NAME leaves no
+        # room in a 60-character kb_id.
+        build_kb_id("node", base_processor_id)
         self.max_processors = max_processors
         self.eviction_ttl = eviction_ttl_seconds
 
@@ -88,39 +84,13 @@ class ProcessorManager:
         Returns:
             Processor ID in format "{node_id}_{base_processor_id}"
         """
-        # Clean node_id to be database-safe. Allowlist, not blacklist: anything
-        # outside [A-Za-z0-9_] becomes '_'.
-        safe_node_id = _sanitize_id_component(node_id)
-
-        # Clean base_processor_id too
-        safe_base_id = _sanitize_id_component(self.base_processor_id)
-
-        # Database name limit is typically 64 characters but we use 60 for absolute safety
-        # Calculate the final name and ensure it fits
-        full_name = f"{safe_node_id}_{safe_base_id}"
-
-        if len(full_name) > 60:  # Use 60 for extra safety margin
-            # Need to truncate node_id to fit
-            import hashlib
-            node_hash = hashlib.md5(safe_node_id.encode(), usedforsecurity=False).hexdigest()[:8]
-
-            # Calculate exact space available for node_id
-            # Format: {truncated_node}_{hash}_{base_id}
-            # So we need: len(base_id) + 1 (underscore) + 8 (hash) + 1 (underscore)
-            max_node_length = 60 - len(safe_base_id) - 1 - 8 - 1
-
-            truncated_node = safe_node_id[:max_node_length]
-            safe_node_id = f"{truncated_node}_{node_hash}"
-
-            # Log for debugging
-            final_name = f"{safe_node_id}_{safe_base_id}"
-            logger.info(f"Truncated node_id for database: orig={node_id}, final={final_name}, len={len(final_name)}")
-
-        # Belt and braces: this value is inlined into DROP PARTITION / ALTER
-        # DELETE statement text downstream, where it cannot be bound as a
-        # parameter. If sanitisation ever regresses, fail here rather than
-        # emitting the statement.
-        return validate_kb_id(f"{safe_node_id}_{safe_base_id}")
+        # Injective and allowlist-clean (kato.storage.identifiers.build_kb_id):
+        # distinct node_ids always get distinct kb_ids, ids of letters, digits
+        # and single underscores are unchanged, and anything over 60
+        # characters is shortened with a hash of the full id. build_kb_id
+        # validates the result: this value is inlined into DROP PARTITION /
+        # ALTER DELETE statement text downstream, where it cannot be bound.
+        return build_kb_id(node_id, self.base_processor_id)
 
     async def get_processor(self, node_id: str, session_config: Optional[SessionConfiguration] = None) -> KatoProcessor:
         """

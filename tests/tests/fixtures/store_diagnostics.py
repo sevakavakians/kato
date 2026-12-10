@@ -15,10 +15,11 @@ from typing import Any, Optional
 
 
 def _clickhouse(query: str) -> str:
-    import requests
+    from fixtures.endpoints import clickhouse_http
     try:
-        r = requests.post('http://localhost:8123/', data=query.encode(), timeout=5)
-        return r.text.strip() if r.status_code == 200 else f"<http {r.status_code}: {r.text.strip()[:200]}>"
+        return clickhouse_http(query, timeout=5).strip()
+    except RuntimeError as e:
+        return f"<{str(e)[:200]}>"
     except Exception as e:  # noqa: BLE001 - diagnostics must never raise
         return f"<unreachable: {type(e).__name__}: {e}>"
 
@@ -89,8 +90,8 @@ def describe_prediction_miss(kato_fixture, expected_symbols: Optional[list[str]]
 
     # Redis side: frequency keys are the authority on which patterns exist.
     try:
-        import redis
-        client = redis.Redis(host='localhost', port=6379, decode_responses=True)
+        from fixtures.endpoints import redis_client
+        client = redis_client()
         freq_keys = list(client.scan_iter(match=f"{kb_id}:frequency:*", count=500))
         add(f"  redis frequency keys: {len(freq_keys)}")
         if freq_keys:

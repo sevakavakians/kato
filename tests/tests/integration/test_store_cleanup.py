@@ -13,8 +13,11 @@ Two ways it silently failed to:
    land in the partition *after* the DROP PARTITION. patterns_metadata rows
    were never dropped at all.
 
-Each case below is parametrized so one id contains brackets, which the fixture
-carries into the real kb_id.
+Each case below is parametrized so one node id contains brackets. KATO maps
+them out of the kb_id (only [A-Za-z0-9_] survive), and the fixture computes the
+kb_id with KATO's own function, so the stores are checked under the kb_id KATO
+actually wrote. The glob escaping in RedisWriter still guards any kb_id that
+reaches it with metacharacters.
 """
 
 import os
@@ -28,6 +31,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from fixtures.kato_fixtures import kato_fixture as kato_fixture  # noqa: F401
 
+from kato.storage.identifiers import is_valid_kb_id
 from kato.storage.redis_writer import RedisWriter, escape_glob
 
 CLICKHOUSE_URL = os.environ.get("KATO_TEST_CLICKHOUSE_URL", "http://localhost:8123")
@@ -80,7 +84,8 @@ def test_clear_all_purges(kato_fixture, case):
     """Learn, then clear-all immediately: no Redis keys, no ClickHouse rows remain."""
     kb_id = kato_fixture._get_actual_kb_id(kato_fixture.processor_id)
     if case == "[x]":
-        assert "[" in kb_id, f"fixture should carry the bracketed id into kb_id, got {kb_id}"
+        assert "[" in kato_fixture.processor_id, "the node id should carry the brackets"
+        assert is_valid_kb_id(kb_id), f"KATO must map the bracketed node id to a valid kb_id, got {kb_id}"
 
     kato_fixture.clear_all_memory()
     for symbol in ("alpha", "beta", "gamma"):

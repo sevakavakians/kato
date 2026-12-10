@@ -9,10 +9,22 @@ import uuid
 
 import pytest
 import pytest_asyncio
-import redis
+from fixtures.endpoints import get_endpoints
+from fixtures.endpoints import redis_client as endpoints_redis_client
 from fixtures.kato_session_client import KatoSessionClient
 from fixtures.redis_test_cleanup import clear_test_session_state, test_node_prefixes
 from fixtures.store_test_cleanup import purge_test_patterns
+
+
+def pytest_configure(config):
+    # Registered here as well as in tests/pytest.ini so they exist whichever
+    # inifile pytest picks (tests/pytest.ini or pyproject.toml).
+    config.addinivalue_line(
+        "markers", "live: needs the isolated live-test stack (tests/livestack/stack.sh)")
+    config.addinivalue_line(
+        "markers", "harness: proves a live-test harness mechanism works on this stack")
+    config.addinivalue_line(
+        "markers", "bug(id): the live test that reproduces bug <id> from the bug-fix programme")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -41,11 +53,8 @@ def flush_redis_before_tests():
     (destroying every live session). Set KATO_TEST_REDIS_FLUSHALL=1 to opt
     back into a full FLUSHALL - only against a Redis dedicated to testing.
     """
-    host = os.environ.get("REDIS_HOST", "localhost")
-    port = int(os.environ.get("REDIS_PORT", "6379"))
-
     try:
-        client = redis.Redis(host=host, port=port, decode_responses=True)
+        client = endpoints_redis_client()
 
         if os.environ.get("KATO_TEST_REDIS_FLUSHALL") == "1":
             client.flushall()
@@ -83,8 +92,8 @@ def flush_redis_before_tests():
 @pytest_asyncio.fixture
 async def kato_client():
     """Fixture that provides an async KATO session client."""
-    # Use single KATO instance on port 8000
-    base_url = "http://localhost:8000"
+    # KATO_BASE_URL, defaulting to the single instance on localhost:8000.
+    base_url = get_endpoints().kato_base_url
 
     # Create and yield the client
     async with KatoSessionClient(base_url) as client:

@@ -44,6 +44,7 @@ import time
 from typing import Optional
 
 import requests
+from fixtures.endpoints import clickhouse_http, get_endpoints
 from fixtures.redis_test_cleanup import is_test_node, test_node_prefixes
 
 # All four partition by kb_id (config/clickhouse/init.sql), so each is removable
@@ -115,16 +116,9 @@ def _quiet_minutes() -> int:
     return DEFAULT_QUIET_MINUTES
 
 
-def _clickhouse_url() -> str:
-    host = os.environ.get("CLICKHOUSE_HOST", "localhost")
-    port = os.environ.get("CLICKHOUSE_PORT", "8123")
-    return f"http://{host}:{port}/"
-
-
 def _query(sql: str, timeout: float = 30.0) -> str:
-    resp = requests.post(_clickhouse_url(), data=sql.encode("utf-8"), timeout=timeout)
-    resp.raise_for_status()
-    return resp.text.strip()
+    """Run SQL on the test target's ClickHouse (see fixtures/endpoints.py)."""
+    return clickhouse_http(sql, timeout=timeout).strip()
 
 
 def _is_safe_test_kb_id(kb_id: str, prefixes: tuple[str, ...]) -> bool:
@@ -237,7 +231,7 @@ QDRANT_COLLECTION_PREFIX = "vectors_"
 
 
 def _qdrant():
-    url = os.environ.get("QDRANT_URL", "http://localhost:6333").rstrip("/")
+    url = get_endpoints().qdrant_url
     headers = {}
     if os.environ.get("QDRANT_API_KEY"):
         headers["api-key"] = os.environ["QDRANT_API_KEY"]

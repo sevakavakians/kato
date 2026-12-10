@@ -51,6 +51,24 @@ compose_cmd() {
     echo "$cmd"
 }
 
+# The root docker-compose.yml (compose project `kato`) uses the same container,
+# network and volume names as the deployment stack in deployment/ (compose
+# project `deployment`): kato-redis, kato-clickhouse, kato_*-data. Commands that
+# change containers or data would act on the deployment's real data, so they
+# refuse to run while any deployment container or volume exists on this host.
+# Use tests/livestack/stack.sh for an isolated stack instead.
+deployment_guard() {
+    local containers volumes
+    containers=$(docker ps -aq --filter label=com.docker.compose.project=deployment 2>/dev/null)
+    volumes=$(docker volume ls -q --filter label=com.docker.compose.project=deployment 2>/dev/null)
+    if [ -n "$containers" ] || [ -n "$volumes" ]; then
+        print_error "Refusing '$COMMAND': the 'deployment' compose project owns containers or volumes on this host,"
+        print_error "and this script's docker-compose.yml resolves to the same names (kato-redis, kato_*-data)."
+        print_error "Manage the deployment with deployment/kato-manager.sh; use tests/livestack/stack.sh for tests."
+        exit 1
+    fi
+}
+
 # Validate service name
 validate_service() {
     if [[ "$1" != "all" ]] && [[ ! " $ALL_SERVICES " =~ " $1 " ]]; then
@@ -62,6 +80,7 @@ validate_service() {
 
 case "$COMMAND" in
     start)
+        deployment_guard
         validate_service "$SERVICE"
         if [[ "$SERVICE" == "all" ]]; then
             print_info "Starting all KATO services..."
@@ -85,6 +104,7 @@ case "$COMMAND" in
         ;;
 
     stop)
+        deployment_guard
         validate_service "$SERVICE"
         if [[ "$SERVICE" == "all" ]]; then
             print_info "Stopping all KATO services..."
@@ -98,6 +118,7 @@ case "$COMMAND" in
         ;;
 
     restart)
+        deployment_guard
         validate_service "$SERVICE"
         if [[ "$SERVICE" == "all" ]]; then
             print_info "Restarting all KATO services..."
@@ -170,6 +191,7 @@ case "$COMMAND" in
         ;;
 
     clean-data)
+        deployment_guard
         print_warn "⚠️  This will DELETE ALL DATA in Qdrant, Redis, and ClickHouse!"
         print_warn "Services will remain running but all databases will be cleared."
         echo -e "${RED}Are you absolutely sure? (yes/N)${NC}"
@@ -211,6 +233,7 @@ case "$COMMAND" in
         ;;
 
     clean)
+        deployment_guard
         print_warn "This will remove all containers and volumes. Are you sure? (y/N)"
         read -r response
         if [[ "$response" == "y" || "$response" == "Y" ]]; then
@@ -238,6 +261,7 @@ case "$COMMAND" in
         ;;
 
     clean-all)
+        deployment_guard
         print_error "⚠️  NUCLEAR OPTION: This will COMPLETELY RESET KATO!"
         print_warn "This will:"
         print_warn "  1. Stop all services"
@@ -251,7 +275,13 @@ case "$COMMAND" in
             $(compose_cmd) down
 
             print_info "Removing all volumes..."
-            docker volume rm kato_qdrant-data kato_redis-data kato_clickhouse-data kato_clickhouse-logs 2>/dev/null || print_warn "Some volumes may not exist"
+            OWN_VOLUMES=$(docker volume ls -q --filter label=com.docker.compose.project=kato)
+            if [ -n "$OWN_VOLUMES" ]; then
+                # shellcheck disable=SC2086
+                docker volume rm $OWN_VOLUMES || print_warn "Some volumes could not be removed"
+            else
+                print_warn "No volumes belong to compose project 'kato'"
+            fi
 
             print_info "Starting fresh services..."
             $(compose_cmd) up -d

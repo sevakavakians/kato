@@ -103,6 +103,11 @@ docker compose logs kato      # View logs
 
 # Direct pytest
 python -m pytest tests/tests/unit/ -v
+
+# Live tests: real KATO (working tree, 4 workers) + real stores + real faults,
+# on the isolated kato-livetest stack (never the deployment on :8000)
+./run_tests.sh --stack up tests/tests/live/
+tests/livestack/red_green.sh --bug <id> tests/tests/live/<test>.py   # fails on base, passes on fix
 ```
 
 **Details**: See [docs/developers/testing.md](docs/developers/testing.md)

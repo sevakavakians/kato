@@ -51,8 +51,11 @@ source venv/bin/activate
 pip install -r requirements.txt
 pip install -r tests/requirements.txt
 
-# Run all tests
+# Run all tests against the running services (touches no containers)
 ./run_tests.sh
+
+# Live tests on the isolated stack (see docs/developers/testing.md)
+./run_tests.sh --stack up tests/tests/live/
 
 # OR use pytest directly
 python -m pytest tests/ -v

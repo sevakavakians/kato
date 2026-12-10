@@ -1,71 +1,155 @@
+# Isolated live-test stack (compose project `kato-livetest`).
+#
+# It shares no container, network, volume or host port with the deployment stack
+# (compose project `deployment`: kato on :8000, kato-redis, kato-clickhouse,
+# kato-qdrant, network kato_kato-network). Drive it only through
+# tests/livestack/stack.sh, which always passes `-p kato-livetest` and its own
+# --env-file, and lints the rendered config before every up/down.
+#
+# KATO connects to ClickHouse and Redis as `kato_app`. The harness connects as
+# the admin `default` user, so it can revoke one of kato_app's privileges
+# mid-test (a real store fault) and restore it afterwards. The passwords exist
+# only in this stack.
+name: kato-livetest
+
+x-livetest-labels: &lt-labels
+  com.kato.livetest: "true"
+
 services:
-  # Qdrant vector database (required for vector operations)
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: kato-qdrant
+  clickhouse:
+    # The build the deployment runs today (com.clickhouse.build.version 26.11.13.2),
+    # pinned by digest so it resolves offline and never drifts.
+    image: clickhouse/clickhouse-server:26.11.13.2@sha256:f7a3ed608f6bed90979c88d4abf1e9383d2a07cb2520e8cf4e8462c388333ea0
+    container_name: kato-livetest-clickhouse
+    labels: *lt-labels
+    restart: "no"
     ports:
-      - "6333:6333"
+      - "127.0.0.1:18123:8123"
+      - "127.0.0.1:19000:9000"
+    environment:
+      CLICKHOUSE_DB: kato
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      CLICKHOUSE_PASSWORD: livetest-admin
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./config/clickhouse/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./tests/livestack/clickhouse/02-kato-app-user.sql:/docker-entrypoint-initdb.d/02-kato-app-user.sql:ro
+      - ./config/clickhouse/users.xml:/etc/clickhouse-server/users.xml:ro
+      - ./config/clickhouse/logging.xml:/etc/clickhouse-server/config.d/logging.xml:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    # Same cap as the deployment. ClickHouse sizes its background pool from
+    # it: under 3g it chose 3 slots, fewer than the 20 free slots a mutation
+    # waits for, so ALTER ... DELETE never ran. A limit, not a reservation.
+    mem_limit: 8g
+    networks: [livetest]
+    healthcheck:
+      # Connect through the container IP: during init the entrypoint's temporary
+      # server listens on 127.0.0.1 only, so this passes only once both init
+      # scripts have run and the real server is up.
+      test: ["CMD-SHELL", "clickhouse-client --host \"$$(hostname -i | cut -d' ' -f1)\" --password livetest-admin --query \"SELECT count() FROM system.users WHERE name='kato_app'\" | grep -qx 1"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+      start_period: 5s
+
+  redis:
+    image: redis:7.4.12-alpine
+    container_name: kato-livetest-redis
+    labels: *lt-labels
+    restart: "no"
+    command: ["redis-server", "/usr/local/etc/redis/livetest.conf"]
+    ports:
+      - "127.0.0.1:16379:6379"
+    tmpfs: ["/data"]
+    volumes:
+      - ./config/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./tests/livestack/redis/livetest.conf:/usr/local/etc/redis/livetest.conf:ro
+    mem_limit: 1g
+    networks: [livetest]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a livetest-admin --no-auth-warning ping | grep -q PONG && redis-cli -a livetest-admin --no-auth-warning ACL GETUSER kato_app | grep -q flags"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  qdrant:
+    image: qdrant/qdrant:v1.17.1
+    container_name: kato-livetest-qdrant
+    labels: *lt-labels
+    restart: "no"
+    ports:
+      - "127.0.0.1:16333:6333"
+      - "127.0.0.1:16334:6334"
     volumes:
       - qdrant-data:/qdrant/storage
-    networks:
-      - kato-network
-    restart: unless-stopped
-
-  # Redis for session storage
-  redis:
-    image: redis:7-alpine
-    container_name: kato-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis-data:/data
-    networks:
-      - kato-network
-    restart: unless-stopped
+    networks: [livetest]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      # The image has bash but no curl or wget.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200 '"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
 
-  # Single KATO instance for testing
   kato:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: kato:latest
-    pull_policy: never  # Always use local image, never pull from registry
-    container_name: kato-test
-    environment:
-      - PROCESSOR_ID=test
-      - PROCESSOR_NAME=Test
-      - QDRANT_HOST=qdrant
-      - QDRANT_PORT=6333
-      - REDIS_URL=redis://redis:6379
-      - SESSION_TTL=3600
-      - MAX_PATTERN_LENGTH=0
-      - PERSISTENCE=5
-      - RECALL_THRESHOLD=0.1
-      - LOG_LEVEL=DEBUG  # Debug for better test diagnostics
+    # Built by stack.sh (kato-livetest:wt from the working tree, kato-livetest:base
+    # from a git ref). Never kato:latest, never pulled.
+    image: ${KATO_LIVETEST_IMAGE:-kato-livetest:wt}
+    pull_policy: never
+    container_name: kato-livetest-kato
+    labels: *lt-labels
+    restart: "no"
+    environment: &kato-env
+      SERVICE_NAME: kato
+      REDIS_ENABLED: "true"
+      REDIS_URL: redis://kato_app:livetest-kato@redis:6379/0
+      REDIS_TLS: "false"
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_DB: kato
+      CLICKHOUSE_USER: kato_app
+      CLICKHOUSE_PASSWORD: livetest-kato
+      CLICKHOUSE_SECURE: "false"
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: "6333"
+      QDRANT_HTTPS: "false"
+      LOG_LEVEL: ${KATO_LIVETEST_LOG_LEVEL:-INFO}
+      SESSION_TTL: "3600"
+      SESSION_AUTO_EXTEND: "true"
+      KATO_WORKERS: ${KATO_LIVETEST_WORKERS:-4}
+      KATO_LIMIT_CONCURRENCY: "100"
+      REQUEST_TIMEOUT: ${KATO_LIVETEST_REQUEST_TIMEOUT:-15}
+      REDIS_SOCKET_TIMEOUT: "5"
+      REDIS_SOCKET_CONNECT_TIMEOUT: "5"
+      KATO_RECALL_BOUND_ENABLED: "true"
+      KATO_RECALL_BOUND_AUDIT: "false"
+      NO_PROXY: clickhouse,redis,qdrant,kato-livetest-clickhouse,kato-livetest-redis,kato-livetest-qdrant,localhost,127.0.0.1,::1
+      no_proxy: clickhouse,redis,qdrant,kato-livetest-clickhouse,kato-livetest-redis,kato-livetest-qdrant,localhost,127.0.0.1,::1
     ports:
-      - "8001:8000"  # Use 8001 as tests look for this port first
-    networks:
-      - kato-network
+      - "127.0.0.1:18000:8000"
+    networks: [livetest]
     depends_on:
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
+      clickhouse: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 10s
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5).read()"]
+      interval: 3s
       timeout: 5s
-      retries: 5
-      start_period: 30s
-
-volumes:
-  qdrant-data:
-  redis-data:
+      retries: 40
+      start_period: 5s
 
 networks:
-  kato-network:
-    driver: bridge
+  livetest:
+    name: kato-livetest-net
+    labels: *lt-labels
+    ipam:
+      config:
+        # Fixed, and never the deployment's 172.28.0.0/16.
+        - subnet: ${KATO_LIVETEST_SUBNET:-10.231.40.0/24}
+
+volumes:
+  clickhouse-data:
+    labels: *lt-labels
+  qdrant-data:
+    labels: *lt-labels

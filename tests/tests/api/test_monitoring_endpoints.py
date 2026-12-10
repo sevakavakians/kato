@@ -3,6 +3,7 @@ Test KATO current.0 monitoring endpoints
 Tests comprehensive metrics and health monitoring
 """
 
+import os
 import time
 from datetime import datetime
 
@@ -13,7 +14,7 @@ import requests
 def _get_test_base_url():
     """Get the base URL for testing - use single instance"""
     # Use single KATO instance on port 8000
-    return "http://localhost:8000"
+    return os.environ.get("KATO_BASE_URL", "http://localhost:8000").rstrip("/")
 
 
 class TestMonitoringEndpoints:

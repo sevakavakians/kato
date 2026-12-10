@@ -120,6 +120,15 @@ class KatoTopology:
         if result.returncode != 0:
             pytest.skip(f"reference container '{REFERENCE_CONTAINER}' not running; "
                         "cannot copy its config for topology containers")
+        project = _docker("inspect", REFERENCE_CONTAINER, "--format",
+                          '{{index .Config.Labels "com.docker.compose.project"}}',
+                          check=False).stdout.strip()
+        if project == "deployment" and os.environ.get("KATO_TOPOLOGY_ALLOW_DEPLOYMENT") != "1":
+            # Copying the deployment's config would attach throwaway KATO
+            # containers to the deployment's network and real stores.
+            pytest.skip(f"reference container '{REFERENCE_CONTAINER}' belongs to the deployment "
+                        "stack; run with ./run_tests.sh --stack up (or set "
+                        "KATO_TOPOLOGY_ALLOW_DEPLOYMENT=1 to use it anyway)")
         env_json, network = result.stdout.strip().split("\n", 1)
         env = {}
         for item in json.loads(env_json):

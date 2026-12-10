@@ -387,7 +387,10 @@ def test_purge_refuses_a_pattern_whose_row_is_missing():
     # polls for the same reason.
     client = clickhouse_connect.get_client(
         host=os.environ.get("KATO_TEST_CLICKHOUSE_HOST", "localhost"),
-        port=8123, database="kato")
+        port=int(os.environ.get("KATO_TEST_CLICKHOUSE_PORT", "8123")),
+        username=os.environ.get("KATO_TEST_CLICKHOUSE_USER", "default"),
+        password=os.environ.get("KATO_TEST_CLICKHOUSE_PASSWORD", ""),
+        database="kato")
     kb_id = f"{node_id}_kato"
     client.command(
         "ALTER TABLE kato.patterns_data DELETE WHERE kb_id = {kb:String} AND name = {name:String}",

@@ -67,3 +67,37 @@ def test_cleanup_removes_only_test_sessions():
     finally:
         r.delete(*keys.keys())
         r.srem(ACTIVE_INDEX_KEY, live_id, test_id)
+
+
+def test_cleanup_keeps_test_sessions_in_use():
+    """Under pytest-xdist each worker cleans up when it starts; it must not
+    delete the sessions of tests other workers are running."""
+    from datetime import datetime, timezone
+
+    r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+    tag = uuid.uuid4().hex[:8]
+    busy_id, stale_id = f"session-busy{tag}-1", f"session-stale{tag}-1"
+    busy_node, stale_node = f"test_busy_{tag}", f"test_stale_{tag}"
+    now = datetime.now(timezone.utc).isoformat()
+    keys = {
+        f"{SESSION_PREFIX}{busy_id}": json.dumps(
+            {"session_id": busy_id, "node_id": busy_node, "last_accessed": now, "stm": []}),
+        f"{SESSION_PREFIX}{stale_id}": json.dumps(
+            {"session_id": stale_id, "node_id": stale_node,
+             "last_accessed": "2026-01-01T00:00:00+00:00", "stm": []}),
+        f"{SESSION_PREFIX}node:{busy_node}:active": busy_id,
+    }
+    try:
+        for k, v in keys.items():
+            r.set(k, v, ex=120)
+        r.xadd(f"stm:events:{busy_node}_kato", {"event_type": "observe"})
+
+        counts = clear_test_session_state(r)
+
+        assert counts["sessions_recent_kept"] >= 1
+        assert r.exists(f"{SESSION_PREFIX}{busy_id}")
+        assert r.get(f"{SESSION_PREFIX}node:{busy_node}:active") == busy_id
+        assert r.exists(f"stm:events:{busy_node}_kato")
+        assert not r.exists(f"{SESSION_PREFIX}{stale_id}")
+    finally:
+        r.delete(*keys.keys(), f"stm:events:{busy_node}_kato")

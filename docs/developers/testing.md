@@ -33,12 +33,65 @@ pip install -r tests/requirements.txt
 
 ### Quick Start
 ```bash
-# Run all tests (services must be running)
+# Run all tests against the running services (KATO_BASE_URL, default localhost:8000)
 ./run_tests.sh --no-start --no-stop
 
-# The --no-start flag skips starting KATO (already running)
-# The --no-stop flag keeps KATO running after tests
+# run_tests.sh touches no containers and never flushes Redis unless you pass
+# --stack. --no-start and --no-stop are accepted for compatibility; they are the
+# default. Every argument after the options goes to pytest, so several paths,
+# -k, -x and node ids all work.
 ```
+
+### Live Tests on the Isolated Stack
+
+`tests/tests/live/` holds tests that drive a real KATO, built from the working
+tree and running several uvicorn workers in Docker, against real ClickHouse,
+Redis and Qdrant. They read the stores directly to check what happened, and
+inject real store faults where a bug needs one. They run only on the isolated
+live-test stack (compose project `kato-livetest`, `docker-compose.test.yml`),
+which shares no container, network, volume or port with any other stack:
+
+```bash
+# Build the working tree, start the stack, run the live tests, tear it down
+./run_tests.sh --stack up tests/tests/live/
+
+# Keep the stack running between runs
+./run_tests.sh --stack up --keep tests/tests/live/
+./run_tests.sh --stack reuse tests/tests/live/test_00_harness_selfcheck.py
+
+# The stack on its own
+tests/livestack/stack.sh up --image wt      # or base=<git ref>, or a local image
+eval "$(tests/livestack/stack.sh env)"      # point the suite at it
+tests/livestack/stack.sh down
+```
+
+The stack's ports are 18000 (KATO), 18123 (ClickHouse), 16379 (Redis) and
+16333 (Qdrant), all bound to 127.0.0.1. KATO connects to ClickHouse and Redis
+as `kato_app`; the tests connect as the admin user, which lets
+`tests/tests/fixtures/faults.py` take one privilege away from KATO mid-test:
+
+| Fault | Effect on KATO |
+|---|---|
+| `faults.clickhouse_revoke("SELECT", "kato.patterns_metadata")` | its next read of that table fails; writes and other tables keep working |
+| `faults.clickhouse_user_setting("max_query_size", 8192)` | only its large queries fail |
+| `faults.redis_oom()` / `redis_oom(headroom_bytes=N)` | writes that allocate fail (all, or only those larger than about N bytes); reads, EXPIRE and DEL work |
+| `faults.redis_deny_writes("kato:session:session-")` | writes to keys with that prefix fail; everything else works |
+| `faults.paused("qdrant")`, `faults.stopped("qdrant")` | a hung store, a dead store |
+
+Every fault is undone when its `with` block ends, and the `faults` fixture fails
+the test if anything leaked. `tests/tests/live/test_00_harness_selfcheck.py`
+proves each mechanism on the running stack.
+
+To show that a live test measures a bug, run it on the unfixed build and on the
+fix; it must fail on the first (with a `[BUG-id]` assertion raised by
+`expect_fixed`) and pass on the second:
+
+```bash
+tests/livestack/red_green.sh --bug B3 tests/tests/live/test_sessions_b03.py
+```
+
+The evidence (JUnit XML, KATO logs, image ids) is written to
+`logs/test-runs/livetest/`.
 
 ### Running Specific Tests
 ```bash

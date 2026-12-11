@@ -4,7 +4,6 @@ from functools import reduce
 from math import log, log10
 from operator import add
 from os import environ
-from typing import Any, Optional, Union
 
 from kato import resolve_log_level
 
@@ -85,51 +84,6 @@ def accumulate_metadata(metadata_list: list[dict]) -> dict[str, list[str]]:
 
     logger.debug(f'Accumulated metadata result: {result}')
     return result
-
-
-def compandingFunction(target: Union[int, float], collection: list[Union[int, float]]) -> Union[int, float]:
-    """Reduces the data rate of signals by making the quantization levels unequal.
-
-    Given a target number and a collection of numbers, finds the closest match
-    of the target to numbers in the collection. Helps create vectors that are
-    canonical in their values by locking a range of values to a single value.
-
-    Args:
-        target: The target number to match.
-        collection: List of numbers to match against.
-
-    Returns:
-        The closest number from the collection to the target.
-
-    Example:
-        >>> compandingFunction(10, [0, 3, 5, 7, 11])
-        7
-        >>> compandingFunction(9, [0, 3, 5, 7, 11])
-        7
-    """
-    return min((abs(target - i), i) for i in collection)[1]
-
-
-def classic_expectation(p: float) -> float:
-    """Calculate the classic information expectation (Shannon entropy) for a probability.
-
-    Args:
-        p: Probability value between 0 and 1.
-
-    Returns:
-        The information expectation value using base-2 logarithm.
-        Returns 0 if p <= 0 to avoid log(0) errors.
-
-    Example:
-        >>> classic_expectation(0.5)
-        0.5
-        >>> classic_expectation(0.25)
-        0.5
-    """
-    if p > 0:
-        return -(p * log(p, 2))
-    else:
-        return 0
 
 
 def expectation(p: float, num_symbols: int) -> float:
@@ -254,7 +208,7 @@ def conditionalProbability(state: list[str], symbol_probabilities: dict[str, flo
         Uses 1e-10 as default probability for missing symbols to avoid log(0).
 
     Example:
-        >>> conditionalProbability(['a', 'b'], {'a': 0.5, 'b': 0.3, 'c': 0.2})
+        >>> round(conditionalProbability(['a', 'b'], {'a': 0.5, 'b': 0.3, 'c': 0.2}), 12)
         0.15
         >>> conditionalProbability(['x'], {'a': 0.5, 'b': 0.5})
         1e-10
@@ -269,25 +223,4 @@ def conditionalProbability(state: list[str], symbol_probabilities: dict[str, flo
             probs.append(log10(1e-10))  # Avoid log(0)
     return 10**reduce(add, probs) if probs else 0
 
-
-def filterRange(x: Optional[tuple[float, Any]], range_floor: float, range_ceil: float) -> Optional[tuple[float, Any]]:
-    """Filter a value based on whether it falls within a specified range.
-
-    Args:
-        x: Tuple where first element is the value to check, or None.
-        range_floor: Minimum value (inclusive).
-        range_ceil: Maximum value (inclusive).
-
-    Returns:
-        The input tuple if its first element is within range, None otherwise.
-
-    Example:
-        >>> filterRange((5, 'data'), 0, 10)
-        (5, 'data')
-        >>> filterRange((15, 'data'), 0, 10)
-        None
-    """
-    if x is not None and x[0] >= range_floor and x[0] <= range_ceil:
-        return x
-    return None
 

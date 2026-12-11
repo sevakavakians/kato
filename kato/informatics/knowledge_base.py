@@ -11,41 +11,6 @@ logger = logging.getLogger('kato.informatics.knowledge-base')
 # Configure logging lazily
 
 
-class KnowledgeBase(dict):
-    "KnowledgeBase database that can be combined with other KBs.  Currently used for ActionsKB."
-    def __init__(self):
-        "Provide the path and name of the KB.  An extension will automatically be given."
-        self.total_utility = None
-        self.total_information = None
-        self.entropy = None
-        self.histogram = None
-        self.total_observation_count = 0
-        return
-
-    def count(self):
-        return len(list(self.keys()))
-
-    def __repr__(self):
-        return f"{{KB| objects: {len(list(self.keys()))}}}"
-
-    def learnObject(self, object, utility=None, affinity=None):
-        if object.name in list(self.keys()):
-            if utility:
-                self[object.name].utility += utility
-            if affinity:
-                self[object.name].updateAffinity(affinity)
-            self[object.name].frequency += 1
-            self.total_observation_count += 1
-            return
-        else:
-            self.setdefault(object.name, object)
-            if utility:
-                object.utility += utility
-            if affinity:
-                self[object.name].updateAffinity(affinity)
-            self.total_observation_count += 1
-            return
-
 class SuperKnowledgeBase:
     "KnowledgeBase database using ClickHouse + Redis for hybrid storage"
     def __init__(self, primitive_id, persistence=7, settings=None):
@@ -647,21 +612,6 @@ class SuperKnowledgeBase:
 
         except Exception as e:
             raise Exception(f"\nException in getPattern ({pattern}): {e}")
-
-    def getTargetedPatternNames(self, target_class):
-        """
-        Returns a list of pattern names that are classified by the target_class, i.e. target_class symbol is in the last event.
-        This is needed for the pattern search algorithm because patterns are flattened by that point and have lost event information.
-        """
-        r = [x['name'] for x in list(self.patterns_kb.aggregate([{ '$addFields': { 'classification': { '$last': "$pattern_data" }  }},
-                                { '$match': {'classification':  {'$all':[target_class]}    } },
-                                { '$project': {"name": 1, "classification": 1}}
-                                ]) ) ]
-        return r
-
-    # getVectors method removed - vectors now handled by modern vector store
-
-    # getVector method removed - vectors now handled by modern vector store
 
     def close(self):
         """

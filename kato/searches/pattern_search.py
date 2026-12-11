@@ -10,7 +10,6 @@ import multiprocessing
 from itertools import chain
 from operator import itemgetter
 from os import environ
-from queue import Queue
 from typing import Any, Optional
 
 # Import original components for compatibility
@@ -638,10 +637,6 @@ class PatternSearcher:
         self.patterns_cache = {}
         self.patterns_count = 0
 
-        # String cache for RapidFuzz optimization
-        # Cache joined pattern strings to avoid repeated string operations
-        self._pattern_strings_cache = {}
-
         # Affinity weights for weighted similarity (set per-prediction cycle)
         self.affinity_weights: Optional[dict[str, float]] = None
 
@@ -651,10 +646,6 @@ class PatternSearcher:
 
         # Patterns are loaded lazily on-demand in causalBelief() when needed
         # This avoids unnecessary database queries during initialization
-
-        # Initialize worker queues for parallel processing
-        self.extractions_queue = Queue()
-        self.predictions_queue = Queue()
 
         logger.info(f"PatternSearcher initialized: "
                    f"fast_matching={self.use_fast_matching}, "
@@ -691,40 +682,6 @@ class PatternSearcher:
         except Exception as e:
             logger.warning(f"Failed to initialize Redis cache: {e}")
             return False
-
-    def getPatterns(self) -> None:
-        """
-        DEPRECATED: Pattern loading via MongoDB removed.
-
-        Hybrid architecture uses FilterPipelineExecutor for pattern loading,
-        which happens automatically during candidate selection.
-
-        Raises:
-            RuntimeError: Always raises - MongoDB mode no longer supported.
-        """
-        raise RuntimeError(
-            "getPatterns() is not supported. Pattern loading runs through "
-            "FilterPipelineExecutor during getCandidatesViaFilterPipeline()."
-        )
-
-    async def getPatternsAsync(self, session_id: Optional[str] = None, limit: int = 1000) -> None:
-        """
-        DEPRECATED: Pattern loading via MongoDB removed.
-
-        Hybrid architecture uses FilterPipelineExecutor for pattern loading,
-        which happens automatically during candidate selection.
-
-        Args:
-            session_id: Session identifier (unused)
-            limit: Maximum number of patterns (unused)
-
-        Raises:
-            RuntimeError: Always raises - MongoDB mode no longer supported.
-        """
-        raise RuntimeError(
-            "getPatternsAsync() is not supported. Pattern loading runs through "
-            "FilterPipelineExecutor during getCandidatesViaFilterPipeline()."
-        )
 
     def getCandidatesViaFilterPipeline(self, state: list[str]) -> set[str]:
         """
@@ -843,10 +800,6 @@ class PatternSearcher:
         del self.patterns_cache[name]
         self.patterns_count -= 1
 
-        # Clear from string cache if present (RapidFuzz optimization)
-        if name in self._pattern_strings_cache:
-            del self._pattern_strings_cache[name]
-
         logger.debug(f"Deleted pattern {name}")
         return True
 
@@ -862,7 +815,6 @@ class PatternSearcher:
         """
         self.patterns_cache = {}
         self.patterns_count = 0
-        self._pattern_strings_cache = {}
         self.affinity_weights = None
         if self.filter_executor is not None:
             self.filter_executor.patterns_cache = {}
@@ -875,7 +827,6 @@ class PatternSearcher:
         clearing all memory or switching knowledge bases.
         """
         self.patterns_count = 0
-        self._pattern_strings_cache.clear()  # Clear RapidFuzz string cache
         self.patterns_cache.clear()
 
     def _filter_retired_predictions(self, predictions: list[dict[str, Any]]):
@@ -964,8 +915,8 @@ class PatternSearcher:
 
         if target_class_candidates:
             # This used to go through the removed MongoDB branch, which raised
-            # from getPatternsAsync() on an empty pattern cache and otherwise
-            # matched only the named patterns. KATO never passes it; it is now
+            # on an empty pattern cache and otherwise matched only the named
+            # patterns. KATO never passes it; it is now
             # rejected outright rather than kept as a second candidate path.
             raise RuntimeError(
                 "target_class_candidates is not supported: candidates are "
@@ -1282,18 +1233,4 @@ class PatternSearcher:
                     predictions.append(pred)
 
         return predictions
-
-    def close(self):
-        """
-        DEPRECATED: Do not close shared database connections.
-
-        PatternSearcher uses a MongoDB connection managed by OptimizedConnectionManager.
-        Closing the connection from one searcher would break all other processors.
-        Connection lifecycle is managed centrally by the connection manager.
-        """
-        # DO NOT CLOSE SHARED CONNECTION - it's managed by OptimizedConnectionManager
-        # self.connection.close()  # REMOVED: This breaks other processors using same connection
-        logger.debug(f"PatternSearcher.close() called for {self.kb_id} - connection managed centrally, no action taken")
-        return
-
 

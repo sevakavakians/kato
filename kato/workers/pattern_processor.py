@@ -1846,31 +1846,3 @@ class PatternProcessor:
                     self._session_searchers.popitem(last=False)
         return PredictionSettings(searcher, max_predictions, rank_sort_algo, use_token_matching)
 
-    def get_predictions(self, stm: list[list[str]], config=None) -> list[dict[str, Any]]:
-        """
-        Generate predictions with session-specific configuration (sync wrapper).
-
-        This is a synchronous wrapper around get_predictions_async.
-
-        Args:
-            stm: Short-term memory (list of events)
-            config: Optional SessionConfiguration with prediction parameters
-
-        Returns:
-            List of prediction dictionaries
-        """
-        import asyncio
-
-        async def predictions_only():
-            return (await self.get_predictions_async(stm, config)).predictions
-
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # If we're in an async context, create a task
-                return asyncio.create_task(predictions_only())
-            else:
-                return loop.run_until_complete(predictions_only())
-        except RuntimeError:
-            # No event loop, create one
-            return asyncio.run(predictions_only())

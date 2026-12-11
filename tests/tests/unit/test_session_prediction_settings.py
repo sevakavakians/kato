@@ -148,13 +148,12 @@ def test_releasing_request_data_leaves_only_the_configuration():
     searcher = processor._prediction_settings(_session_config('s1')).searcher
     searcher.patterns_cache = {'p': ['a']}
     searcher.patterns_count = 1
-    searcher._pattern_strings_cache = {'p': 'a'}
     searcher.affinity_weights = {'a': 1.0}
     searcher.filter_executor = Mock(patterns_cache={'p': {'pattern_data': [['a']]}})
 
     searcher.release_request_data()
 
-    assert (searcher.patterns_cache, searcher.patterns_count, searcher._pattern_strings_cache) == ({}, 0, {})
+    assert (searcher.patterns_cache, searcher.patterns_count) == ({}, 0)
     assert searcher.affinity_weights is None
     assert searcher.filter_executor.patterns_cache == {}
 

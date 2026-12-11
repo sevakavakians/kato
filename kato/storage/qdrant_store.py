@@ -731,57 +731,6 @@ class QdrantStore(VectorStore):
             logger.error(f"Failed to optimize collection: {e}")
             return False
 
-    async def backup_collection(
-        self,
-        collection_name: str,
-        backup_path: str
-    ) -> bool:
-        """Backup a collection (create snapshot)"""
-        try:
-            self._ensure_client()
-            # Create snapshot
-            snapshot_info = await self._async_wrapper(
-                self.client.create_snapshot,
-                collection_name=collection_name
-            )
-
-            # Download snapshot to file
-            # Note: This is a simplified version. In production, you'd want to
-            # actually download the snapshot file from Qdrant's storage
-
-            logger.info(f"Created snapshot for '{collection_name}': {snapshot_info}")
-
-            # For now, just save the snapshot info
-            import json
-            with open(backup_path, 'w') as f:
-                json.dump({
-                    'collection': collection_name,
-                    'snapshot': snapshot_info.name if hasattr(snapshot_info, 'name') else str(snapshot_info),
-                    'timestamp': str(snapshot_info)
-                }, f)
-
-            return True
-
-        except Exception as e:
-            logger.error(f"Failed to backup collection: {e}")
-            return False
-
-    async def restore_collection(
-        self,
-        collection_name: str,
-        backup_path: str
-    ) -> bool:
-        """Restore a collection from backup"""
-        try:
-            # This would need to be implemented based on your backup strategy
-            # For now, this is a placeholder
-            logger.warning("Collection restore not fully implemented for Qdrant")
-            return False
-
-        except Exception as e:
-            logger.error(f"Failed to restore collection: {e}")
-            return False
-
     # Helper methods
     async def _async_wrapper(self, func, *args, **kwargs):
         """Wrap synchronous Qdrant client calls for async compatibility"""

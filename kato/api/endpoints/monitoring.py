@@ -251,7 +251,7 @@ async def get_distributed_stm_stats():
 
 @router.get("/metrics", response_model=MetricsResponse)
 async def get_comprehensive_metrics():
-    """Get comprehensive v2 metrics including system resources and performance"""
+    """Get comprehensive metrics including system resources and performance"""
     from kato.services.kato_fastapi import app_state
 
     now = time.time()
@@ -317,7 +317,7 @@ async def get_comprehensive_metrics():
         _metrics_cache["expires_at"] = now + _METRICS_CACHE_TTL
         return summary_metrics
     except Exception as e:
-        logger.error(f"Failed to get v2 metrics: {e}")
+        logger.error(f"Failed to get metrics: {e}")
         # Return basic fallback metrics — do not cache errors.
         return {
             "error": f"Metrics collection failed: {str(e)}",
@@ -385,7 +385,7 @@ async def get_stats(minutes: int = 10):
             }
         }
     except Exception as e:
-        logger.error(f"Failed to get v2 stats: {e}")
+        logger.error(f"Failed to get stats: {e}")
         return {
             "error": f"Stats collection failed: {str(e)}",
             "time_range_minutes": minutes,

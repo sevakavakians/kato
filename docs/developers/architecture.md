@@ -508,7 +508,7 @@ print(settings.learning.recall_threshold)  # 0.1
 2. KatoProcessor.learn()
    ├─→ Get STM from MemoryManager
    ├─→ Validate (min 2 events)
-   ├─→ PatternProcessor.learn_pattern()
+   ├─→ PatternProcessor.learn_from()
    │   ├─→ Generate pattern hash
    │   ├─→ Create Pattern object
    │   └─→ Store in ClickHouse

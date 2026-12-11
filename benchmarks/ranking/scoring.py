@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 
 # Every value of `rank_sort_algo` except the four affinity-weighted metrics,
-# which are deprecated and are None unless a session sets `affinity_emotive`.
+# which are None unless a session sets `affinity_emotive` (the data sets carry no emotives).
 KEYS = (
     "potential", "good_odds",
     "similarity", "evidence", "confidence", "snr", "fragmentation", "frequency",

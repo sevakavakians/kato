@@ -1,5 +1,4 @@
 import asyncio
-from collections import deque
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -254,7 +253,6 @@ def test_observation_returns_diagnostics_but_stm_event_contains_only_ids():
 
     assert result['vector_search'] == diagnostics
     assert result['stm'] == [['VCTR|neighbor', 'VCTR|query']]
-    pattern_processor.setCurrentEvent.assert_not_called()
     assert all(isinstance(value, str) for value in result['symbols'])
     assert not any('raw_score' in value for value in result['symbols'])
     vector_processor.process.assert_not_called()
@@ -306,9 +304,8 @@ def test_kato_processor_and_response_schema_pass_diagnostics_without_session_fie
     }
     processor = KatoProcessor.__new__(KatoProcessor)
     processor.id = 'test-node'
-    processor.pattern_processor = SimpleNamespace(STM=deque([['VCTR|query']]))
+    processor.pattern_processor = SimpleNamespace()
     processor.memory_manager = Mock()
-    processor.memory_manager.set_stm_in_pattern_processor = Mock()
     processor.observation_processor = SimpleNamespace(
         process_observation=AsyncMock(return_value={
             'unique_id': 'evaluation-query',

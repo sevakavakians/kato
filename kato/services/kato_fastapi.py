@@ -11,8 +11,6 @@ import asyncio
 import contextlib
 import logging
 import os
-
-# Import v2 components
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -106,7 +104,7 @@ setup_error_handlers(app)
 # CORS middleware is added last, below, so it is the outermost user middleware.
 
 # Add session middleware
-app.add_middleware(SessionMiddleware, auto_create=False)
+app.add_middleware(SessionMiddleware)
 
 # Concurrency monitoring
 # Track concurrent requests per worker.
@@ -278,9 +276,7 @@ class AppState:
     def session_manager(self):
         """Get session manager singleton"""
         if self._session_manager is None:
-            import traceback
             logger.debug(f"AppState.session_manager creating new instance (id: {id(self)})")
-            logger.debug(f"Call stack:\n{''.join(traceback.format_stack()[-5:])}")
             # Use Redis session manager if Redis is configured
             redis_url = os.environ.get('REDIS_URL')
             settings = get_settings()
@@ -344,7 +340,7 @@ async def _startup() -> None:
         eviction_ttl_seconds=settings.session.session_ttl
     )
 
-    # Initialize v2 monitoring
+    # Initialize monitoring
     metrics_collector = get_metrics_collector()
     app_state.metrics_collector = metrics_collector
     await metrics_collector.start_collection()
@@ -440,14 +436,6 @@ async def _shutdown() -> None:
             logger.info("Session manager shut down")
         except Exception as e:
             logger.error(f"Error shutting down session manager: {e}")
-
-    # Close the metrics cache's Redis client, if one was ever created. Local
-    # import, like get_connection_manager below: this is teardown-only.
-    from kato.storage.metrics_cache import close_metrics_cache_manager
-    try:
-        await close_metrics_cache_manager()
-    except Exception as e:
-        logger.error(f"Error closing metrics cache manager: {e}")
 
     # Close all database connections LAST
     # get_connection_manager(), not OptimizedConnectionManager.get_instance():

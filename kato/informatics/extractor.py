@@ -155,7 +155,7 @@ class SequenceMatcher:
             If no blocks match, returns (alo, blo, 0).
 
         Example:
-            >>> s = SequenceMatcher(None, " abcd", "abcd abcd")
+            >>> s = SequenceMatcher(" abcd", "abcd abcd")
             >>> s.find_longest_match(0, 5, 0, 9)
             Match(a=0, b=4, size=5)
         """
@@ -196,7 +196,7 @@ class SequenceMatcher:
             List of Match namedtuples describing matching blocks.
 
         Example:
-            >>> s = SequenceMatcher(None, "abxcd", "abcd")
+            >>> s = SequenceMatcher("abxcd", "abcd")
             >>> s.get_matching_blocks()
             [Match(a=0, b=0, size=2), Match(a=3, b=2, size=2), Match(a=5, b=4, size=0)]
         """
@@ -257,7 +257,7 @@ class SequenceMatcher:
             List of operation tuples.
 
         Example:
-            >>> s = SequenceMatcher(None, "abcd", "bcde")
+            >>> s = SequenceMatcher("abcd", "bcde")
             >>> for tag, i1, i2, j1, j2 in s.get_opcodes():
             ...     print(f"{tag:7} a[{i1}:{i2}] b[{j1}:{j2}]")
             delete  a[0:1] b[0:0]
@@ -338,7 +338,7 @@ class SequenceMatcher:
             1.0 if sequences are identical, 0.0 if they have nothing in common.
 
         Example:
-            >>> s = SequenceMatcher(None, "abcd", "bcde")
+            >>> s = SequenceMatcher("abcd", "bcde")
             >>> s.ratio()
             0.75
         """

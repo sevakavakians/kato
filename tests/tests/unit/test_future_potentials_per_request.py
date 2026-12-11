@@ -54,16 +54,6 @@ async def test_the_result_is_returned_as_predicted(monkeypatch):
     assert await processor.get_predictions_async([['a']], None) is expected
 
 
-def test_the_sync_wrapper_still_returns_only_the_predictions(monkeypatch):
-    processor = object.__new__(PatternProcessor)
-
-    async def fake_async(stm, config=None):
-        return PredictionResult([{'name': 'p'}], [{'next_event': ['f']}], 0.25)
-
-    monkeypatch.setattr(processor, 'get_predictions_async', fake_async)
-    assert processor.get_predictions([['a']]) == [{'name': 'p'}]
-
-
 def test_a_result_without_a_prediction_attempt_has_no_chance_posterior():
     assert PredictionResult([], []).chance_posterior is None
     assert PredictionResult([], []).ends_here is None

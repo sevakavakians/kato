@@ -1,5 +1,5 @@
 """
-KATO v2.0 Monitoring Module
+KATO Monitoring Module
 
 Provides metrics collection, health monitoring, and observability features.
 """

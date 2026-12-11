@@ -1,5 +1,5 @@
 """
-KATO v2.0 Error Handlers
+KATO Error Handlers
 
 Provides structured error handling for FastAPI applications with
 consistent response formats and logging.
@@ -80,11 +80,11 @@ def create_error_response(
 
 async def kato_v2_exception_handler(request: Request, exc: KatoV2Exception) -> JSONResponse:
     """
-    Handle all KATO v2.0 custom exceptions.
+    Handle KatoV2Exception subclasses: map each to its HTTP status.
 
     Args:
         request: FastAPI request object
-        exc: KATO v2.0 exception instance
+        exc: the KatoV2Exception instance
 
     Returns:
         Structured JSON error response
@@ -255,7 +255,7 @@ def get_recovery_suggestions(exc: KatoV2Exception) -> dict[str, Any]:
     Get recovery suggestions for specific error types.
 
     Args:
-        exc: KATO v2.0 exception instance
+        exc: the KatoV2Exception instance
 
     Returns:
         Dictionary with recovery suggestions

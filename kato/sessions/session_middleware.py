@@ -14,8 +14,6 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from kato.exceptions import KatoV2Exception
 
-from .session_manager import SessionState
-
 logger = logging.getLogger('kato.sessions.middleware')
 
 
@@ -29,16 +27,14 @@ class SessionMiddleware(BaseHTTPMiddleware):
     - Session attachment to request state
     """
 
-    def __init__(self, app, auto_create: bool = False):
+    def __init__(self, app):
         """
         Initialize session middleware.
 
         Args:
             app: FastAPI application
-            auto_create: Automatically create sessions for requests without one
         """
         super().__init__(app)
-        self.auto_create = auto_create
         # Don't initialize session_manager here - let it be configured by the app
         self.session_manager = None
 
@@ -115,11 +111,6 @@ class SessionMiddleware(BaseHTTPMiddleware):
         if session_id:
             response.headers['X-Session-ID'] = session_id
 
-        # Update session if it was modified
-        if hasattr(request.state, 'session') and hasattr(request.state, 'session_modified') and request.state.session_modified:
-            await self.session_manager.update_session(request.state.session)
-            logger.debug(f"Updated modified session {session_id}")
-
         return response
 
     def _extract_session_id(self, request: Request) -> Optional[str]:
@@ -147,40 +138,3 @@ class SessionMiddleware(BaseHTTPMiddleware):
             return session_id
 
         return None
-
-
-# Dependency injection helpers for route handlers
-async def get_session(request: Request) -> SessionState:
-    """
-    Get the current session from request state.
-
-    Raises HTTPException if no session.
-    """
-    if not hasattr(request.state, 'session'):
-        from fastapi import HTTPException
-        raise HTTPException(
-            status_code=400,
-            detail="No session found. Create a session first or provide X-Session-ID header."
-        )
-    return request.state.session
-
-
-async def get_optional_session(request: Request) -> Optional[SessionState]:
-    """Get the current session from request state, or None if not present."""
-    return getattr(request.state, 'session', None)
-
-
-async def get_session_id(request: Request) -> str:
-    """Get the current session ID from request state."""
-    if not hasattr(request.state, 'session_id'):
-        from fastapi import HTTPException
-        raise HTTPException(
-            status_code=400,
-            detail="No session ID found"
-        )
-    return request.state.session_id
-
-
-def mark_session_modified(request: Request):
-    """Mark the session as modified so it will be saved."""
-    request.state.session_modified = True

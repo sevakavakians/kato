@@ -11,41 +11,6 @@ logger = logging.getLogger('kato.informatics.knowledge-base')
 # Configure logging lazily
 
 
-class KnowledgeBase(dict):
-    "KnowledgeBase database that can be combined with other KBs.  Currently used for ActionsKB."
-    def __init__(self):
-        "Provide the path and name of the KB.  An extension will automatically be given."
-        self.total_utility = None
-        self.total_information = None
-        self.entropy = None
-        self.histogram = None
-        self.total_observation_count = 0
-        return
-
-    def count(self):
-        return len(list(self.keys()))
-
-    def __repr__(self):
-        return f"{{KB| objects: {len(list(self.keys()))}}}"
-
-    def learnObject(self, object, utility=None, affinity=None):
-        if object.name in list(self.keys()):
-            if utility:
-                self[object.name].utility += utility
-            if affinity:
-                self[object.name].updateAffinity(affinity)
-            self[object.name].frequency += 1
-            self.total_observation_count += 1
-            return
-        else:
-            self.setdefault(object.name, object)
-            if utility:
-                object.utility += utility
-            if affinity:
-                self[object.name].updateAffinity(affinity)
-            self.total_observation_count += 1
-            return
-
 class SuperKnowledgeBase:
     "KnowledgeBase database using ClickHouse + Redis for hybrid storage"
     def __init__(self, primitive_id, persistence=7, settings=None):
@@ -217,15 +182,15 @@ class SuperKnowledgeBase:
             def update_one(self, filter, update, **kwargs):
                 """
                 Update symbol (legacy method, not used in hybrid architecture).
-                Symbol updates happen via increment methods in redis_writer.
+                Symbol updates happen in RedisWriter.batch_update_symbol_stats.
 
                 Returns:
                     UpdateResult indicating no-op
                 """
-                # Symbol updates happen via increment_symbol_frequency/increment_pattern_member_frequency
-                # This method exists for backward compatibility but is a no-op
-                logger.warning("symbols_kb.update_one() is a no-op; use increment_symbol_frequency "
-                               "or increment_pattern_member_frequency")
+                # Symbol updates happen in RedisWriter.batch_update_symbol_stats;
+                # this method exists for backward compatibility but is a no-op
+                logger.warning("symbols_kb.update_one() is a no-op; symbol statistics are "
+                               "updated by RedisWriter.batch_update_symbol_stats")
                 return type('UpdateResult', (), {'matched_count': 0, 'modified_count': 0})()
 
         return SymbolsKBInterface(self)
@@ -648,30 +613,13 @@ class SuperKnowledgeBase:
         except Exception as e:
             raise Exception(f"\nException in getPattern ({pattern}): {e}")
 
-    def getTargetedPatternNames(self, target_class):
-        """
-        Returns a list of pattern names that are classified by the target_class, i.e. target_class symbol is in the last event.
-        This is needed for the pattern search algorithm because patterns are flattened by that point and have lost event information.
-        """
-        r = [x['name'] for x in list(self.patterns_kb.aggregate([{ '$addFields': { 'classification': { '$last': "$pattern_data" }  }},
-                                { '$match': {'classification':  {'$all':[target_class]}    } },
-                                { '$project': {"name": 1, "classification": 1}}
-                                ]) ) ]
-        return r
-
-    # getVectors method removed - vectors now handled by modern vector store
-
-    # getVector method removed - vectors now handled by modern vector store
-
     def close(self):
         """
-        DEPRECATED: Do not close shared database connections.
+        Release this processor's knowledge base: a no-op by design.
 
-        Individual processors share a MongoDB connection managed by OptimizedConnectionManager.
-        Closing the connection from one processor would break all other processors.
-        Connection lifecycle is managed centrally by the connection manager.
+        The ClickHouse, Redis and Qdrant clients are shared by every processor
+        in the process and owned by the connection manager, which closes them
+        at shutdown; closing them here would break the other processors.
         """
-        # DO NOT CLOSE SHARED CONNECTION - it's managed by OptimizedConnectionManager
-        # self.connection.close()  # REMOVED: This breaks other processors using same connection
         logger.debug(f"KnowledgeBase.close() called for {self.id} - connection managed centrally, no action taken")
         return

@@ -38,7 +38,7 @@ async def get_system_status():
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check():
-    """Enhanced health check endpoint for v2 with metrics integration"""
+    """Health check with metrics integration"""
     from kato.services.kato_fastapi import app_state
 
     logger.debug("Health check endpoint called")

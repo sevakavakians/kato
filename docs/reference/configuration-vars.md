@@ -109,7 +109,7 @@ Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
 | `CONNECTION_POOL_SIZE` | integer | `200` | Max Redis connections **per worker** |
 | `REQUEST_TIMEOUT` | float | `30.0` | ClickHouse send/receive timeout in seconds. Does **not** affect Qdrant or Redis, which have their own timeouts |
 | `MINHASH_HASH_FUNC` | string | `sha1` | MinHash hash function: `sha1` or `xxhash` (faster). Changing this requires reindexing existing patterns |
-| `PROCESS_POOL_CANDIDATE_THRESHOLD` | integer | `0` (off) | Candidate count above which prediction matching fans out to a `ProcessPoolExecutor` instead of a `ThreadPoolExecutor`. Off by default: measured at 6000 candidates, the process pool was **3378 ms** vs **1231 ms** for the thread pool, for byte-identical output — a fresh pool is built per request and RapidFuzz already releases the GIL. Set a positive candidate count to re-enable for workloads with heavier per-candidate work |
+| `PROCESS_POOL_CANDIDATE_THRESHOLD` | integer | `0` (off) | Candidate count above which prediction matching fans out to a `ProcessPoolExecutor` instead of a `ThreadPoolExecutor`. Off by default: measured at 6000 candidates, the process pool was **3378 ms** vs **1231 ms** for the thread pool, for byte-identical output — a fresh pool is built per request and every batch is pickled across to it. Set a positive candidate count to re-enable for workloads with heavier per-candidate work |
 
 There is no user-facing batch-size knob. ClickHouse batching is handled
 server-side via `async_insert` (`async_insert=1`, `wait_for_async_insert=0`);
@@ -170,7 +170,7 @@ is no `AFFINITY_EMOTIVE` environment variable.
 
 ### Affinity-Weighted Matching
 
-**Deprecated. Do not use.** Affinity-weighted matching (`affinity_emotive` and the metrics `weighted_similarity`, `weighted_evidence`, `weighted_confidence` and `weighted_snr`) is scheduled for removal. For an STM of two or more symbols only the observed symbols are weighted and the rest of the pattern counts as zero, so the values overstate the match: a pattern one third observed can score a `weighted_evidence` of 1.0. The metrics have not been measured on any data set. Leave `affinity_emotive` unset and do not use a weighted metric as `rank_sort_algo`.
+**Known limitation (being fixed).** Affinity-weighted matching (`affinity_emotive` and the metrics `weighted_similarity`, `weighted_evidence`, `weighted_confidence` and `weighted_snr`) is supported, but its metrics are not yet correct. For an STM of two or more symbols only the observed symbols are weighted and the rest of the pattern counts as zero, so the values overstate the match: a pattern one third observed can score a `weighted_evidence` of 1.0. The metrics have not been measured on any data set. Until they are corrected, read the weighted metrics as indicative rather than ranking on them.
 
 When `affinity_emotive` is set in the session configuration, KATO uses per-symbol affinity values to weight the pattern matching similarity calculation. Symbols with high absolute affinity for the chosen emotive are treated as signal; symbols with low or zero affinity are treated as noise and discounted.
 

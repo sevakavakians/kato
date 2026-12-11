@@ -77,7 +77,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
         self.auto_extend = auto_extend
         self.redis_client: Optional[redis.Redis] = None
         self._connected = False
-        self._init_lock = asyncio.Lock()  # CRITICAL FIX: Lock for thread-safe initialization
+        self._init_lock = asyncio.Lock()  # serialises the one-time client initialisation
         # Active session index (SET of active session_ids). SCARD avoids the
         # O(total-keyspace) cost of `KEYS kato:session:session-*` for counting.
         # Membership may drift if a session expires via Redis TTL without an
@@ -155,8 +155,8 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
     async def initialize(self):
         """Initialize Redis connection with thread-safe locking"""
-        # CRITICAL FIX: Use lock to prevent race condition when multiple concurrent
-        # requests try to initialize the Redis client simultaneously
+        # One-time initialisation: without the lock, concurrent first requests
+        # would each build a Redis client.
         async with self._init_lock:
             # Double-check pattern: recheck after acquiring lock
             if self._connected:
@@ -861,6 +861,9 @@ class RedisSessionManager(session_manager_module.SessionManager):
             self._cleanup_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._cleanup_task
+            # Cleared, so a later create can start the loop again (the start
+            # check is `if not self._cleanup_task`, and a cancelled task is truthy).
+            self._cleanup_task = None
 
         # Close Redis connection. aclose(), not close(): redis-py deprecated the
         # async close() in 5.0.1.
@@ -969,9 +972,7 @@ def get_redis_session_manager(
     global _redis_session_manager
 
     if _redis_session_manager is None:
-        import traceback
         logger.debug("Creating new RedisSessionManager in get_redis_session_manager()")
-        logger.debug(f"Call stack:\n{''.join(traceback.format_stack()[-5:])}")
         redis_url = redis_url or "redis://localhost:6379"
         _redis_session_manager = RedisSessionManager(redis_url=redis_url, **kwargs)
     else:

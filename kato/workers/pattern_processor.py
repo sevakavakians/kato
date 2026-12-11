@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections import Counter, OrderedDict, deque
+from collections import Counter, OrderedDict
 from itertools import chain
 from math import log2
 from os import environ
@@ -35,7 +35,6 @@ from kato.storage.connection_manager import (
     get_connection_manager,
 )
 from kato.storage.identifiers import validate_kb_id, validate_pattern_name
-from kato.storage.metrics_cache import CachedMetricsCalculator, get_metrics_cache_manager
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
@@ -277,14 +276,9 @@ class PatternProcessor:
         self.query_manager = OptimizedQueryManager(self.superkb)
 
         # Initialize metrics cache
-        self.metrics_cache_manager = None
-        self.cached_calculator = None
 
-        self.initiateDefaults()
         self.predict = True
         self.predictions_kb = self.superkb.predictions_kb
-        self.predictions = []  # Cache for most recent predictions
-        self.mood = {}
         self.target_class = None
         self.target_class_candidates = []
         # Per-session searchers, built from each session's stored configuration and
@@ -294,34 +288,10 @@ class PatternProcessor:
         logger.info(f"PatternProcessor {self.name} started!")
         return
 
-    def setSTM(self, x: list[list[str]]) -> None:
-        """Set the short-term memory to a specific state.
-
-        Args:
-            x: List of events, where each event is a list of symbol strings.
-        """
-        self.STM = deque(x)
-        return
-
-    def clear_stm(self) -> None:
-        """Clear the short-term memory and reset related state.
-
-        Empties the STM deque, disables prediction triggering, and clears emotives and metadata.
-        """
-        self.STM: deque[list[str]] = deque()
-        self.trigger_predictions: bool = False
-        self.emotives: list[dict[str, float]] = []
-        self.metadata: list[dict[str, Any]] = []
-        return
-
     def clear_all_memory(self) -> None:
-        """Clear all memory including STM and long-term patterns.
-
-        Resets the entire processor state including short-term memory,
-        learned patterns cache, and observation counters.
-        """
-        self.clear_stm()
-        self.last_learned_pattern_name: Optional[str] = None
+        """Clear this node's long-term memory: patterns, symbols, stored predictions,
+        the searcher's in-RAM copy and the observation counters. Session STM is
+        not here; the endpoint clears it."""
         self.patterns_searcher.clearPatternsFromRAM()
 
         # Delete all patterns from ClickHouse for this processor
@@ -337,40 +307,7 @@ class PatternProcessor:
         self.superkb.symbols_observation_count = 0
         # Invalidate caches since all data was cleared
         self.query_manager.invalidate_caches()
-        self.initiateDefaults()
         return
-
-    def initiateDefaults(self) -> None:
-        """Initialize default values for processor state.
-
-        Sets up empty STM, emotives, metadata, mood.
-        Called during initialization and memory clearing.
-
-        Note: Patterns are loaded lazily on-demand when predictions are needed,
-        not during initialization. This avoids unnecessary database queries.
-        """
-        self.STM: deque[list[str]] = deque()
-        self.emotives: list[dict[str, float]] = []
-        self.metadata: list[dict[str, Any]] = []
-        self.mood: dict[str, float] = {}
-        self.last_learned_pattern_name: Optional[str] = None
-        # Patterns are loaded lazily in PatternSearcher.causalBelief() when needed
-        self.trigger_predictions: bool = False
-        return
-
-    async def initialize_metrics_cache(self) -> None:
-        """Initialize the metrics cache manager and cached calculator."""
-        try:
-            self.metrics_cache_manager = await get_metrics_cache_manager()
-            if self.metrics_cache_manager:
-                self.cached_calculator = CachedMetricsCalculator(self.metrics_cache_manager)
-                logger.info(f"Metrics cache initialized for processor {self.kb_id}")
-            else:
-                logger.warning(f"Metrics cache not available for processor {self.kb_id}")
-        except Exception as e:
-            logger.warning(f"Failed to initialize metrics cache for processor {self.kb_id}: {e}")
-            self.metrics_cache_manager = None
-            self.cached_calculator = None
 
     def learn_from(
         self,
@@ -416,28 +353,9 @@ class PatternProcessor:
                 pattern.name,
                 pattern.flat_data
             )
-            # Invalidate metrics cache since patterns have changed
-            if self.metrics_cache_manager:
-                asyncio.create_task(
-                    self.metrics_cache_manager.invalidate_pattern_metrics(pattern.name)
-                )
         # Invalidate symbol cache since symbol stats changed
         self.query_manager.invalidate_caches()
-        self.last_learned_pattern_name = pattern.name
         return pattern.name
-
-    def learn(self) -> Optional[str]:
-        """
-        Learn from the processor's own STM, then clear it (legacy stateful form).
-
-        Request paths use learn_from() with per-request state; this remains for
-        callers that still drive the processor's instance STM.
-        """
-        name = self.learn_from(self.STM, self.emotives, self.metadata)
-        self.STM.clear()  # Reset short-term memory after learning (even if nothing was learned)
-        self.emotives = []
-        self.metadata = []
-        return name
 
     async def finalize_training(self) -> dict[str, Any]:
         """
@@ -707,9 +625,6 @@ class PatternProcessor:
         if len(state) >= 1 and self.predict and trigger_predictions:
             predictions = (await self._predict_with_config(state, list(stm), config)).predictions
 
-            # Most recent predictions, for the legacy unique_id-less retrieval path
-            self.predictions = predictions
-
             # Store predictions for async retrieval
             if predictions:
                 self.predictions_kb.insert_one({
@@ -720,86 +635,6 @@ class PatternProcessor:
 
         # Return empty predictions if state is too short
         return []
-
-    async def processEvents(self, current_unique_id: str) -> list[dict[str, Any]]:
-        """Predict from the processor's own STM (legacy stateful form of predict_from)."""
-        return await self.predict_from(self.STM, current_unique_id, self.trigger_predictions)
-
-    def setCurrentEvent(self, symbols: list[str]) -> None:
-        """
-        Add a new event (list of symbols) to short-term memory.
-
-        Short-term memory is a deque of events, where each event is a list of symbols
-        observed at the same time. E.g., STM = [["cat","dog"], ["bird"], ["cat"]]
-
-        Args:
-            symbols: List of symbol strings to add as a new event.
-        """
-        if symbols:
-            self.STM.append(symbols)
-        return
-
-    def maintain_rolling_window(self, max_length: int) -> None:
-        """
-        Maintain STM as a rolling window of fixed size.
-
-        If STM exceeds max_length, removes the oldest event(s) to maintain the window size.
-        Used in ROLLING mode to keep STM at a fixed size after auto-learning.
-
-        Args:
-            max_length: Maximum number of events to keep in STM
-        """
-        while len(self.STM) > max_length:
-            removed_event = self.STM.popleft()
-            logger.debug(f"Rolling window: removed oldest event {removed_event}")
-        logger.debug(f"Rolling window: STM maintained at length {len(self.STM)}")
-        return
-
-    def symbolFrequency(self, symbol: str) -> int:
-        """Get the frequency count for a symbol.
-
-        Args:
-            symbol: Symbol name to look up.
-
-        Returns:
-            Frequency count of the symbol.
-        """
-        # Use batch query for better performance
-        # No fallback - fail fast if Redis is unavailable
-        symbol_stats = self.query_manager.get_symbol_frequencies_batch([symbol])
-        return symbol_stats.get(symbol, 0)
-
-    def symbolProbability(self, symbol: str, total_unique_patterns: int) -> float:
-        """Calculate the probability of a symbol appearing in patterns.
-
-        Args:
-            symbol: Symbol name to calculate probability for.
-            total_unique_patterns: Total number of unique patterns (NOT frequency-weighted).
-
-        Returns:
-            Probability value between 0.0 and 1.0.
-        """
-        # FIX: Use pattern_member_frequency / total_unique_patterns for compatible units
-        # This gives us the probability that a randomly selected pattern contains this symbol
-
-        # Use batch query for better performance
-        # No fallback - fail fast if Redis is unavailable
-        symbol_stats = self.query_manager.get_symbol_frequencies_batch([symbol])
-        symbol_data = symbol_stats.get(symbol, {})
-        pattern_member_frequency = symbol_data.get('pattern_member_frequency', 0)
-        return float(pattern_member_frequency / total_unique_patterns) if total_unique_patterns > 0 else 0.0
-
-    def patternProbability(self, freq: int, total_pattern_frequencies: int) -> float:
-        """Calculate the probability of a pattern based on its frequency.
-
-        Args:
-            freq: Frequency of the specific pattern.
-            total_pattern_frequencies: Total frequency across all patterns.
-
-        Returns:
-            Probability value between 0.0 and 1.0.
-        """
-        return float(freq/total_pattern_frequencies) if total_pattern_frequencies > 0 else 0.0
 
     def _compute_affinity_weights(
         self,
@@ -867,11 +702,9 @@ class PatternProcessor:
     def retire_patterns(self, pattern_names: list[str]) -> dict[str, Any]:
         """Tombstone a batch of this node's patterns.
 
-        A pure delegate. The ported version also cleared self.predictions here,
-        but that is a node-level attribute shared by every session on this
-        processor, so a session-scoped retire would have blanked another
-        session's in-flight state. The endpoint re-filters its own
-        session snapshot instead.
+        A pure delegate: predictions live in each session, not on this
+        node-level processor, so the endpoint re-filters its own session
+        snapshot.
         """
         return self.superkb.redis_writer.retire_patterns(pattern_names)
 
@@ -2013,31 +1846,3 @@ class PatternProcessor:
                     self._session_searchers.popitem(last=False)
         return PredictionSettings(searcher, max_predictions, rank_sort_algo, use_token_matching)
 
-    def get_predictions(self, stm: list[list[str]], config=None) -> list[dict[str, Any]]:
-        """
-        Generate predictions with session-specific configuration (sync wrapper).
-
-        This is a synchronous wrapper around get_predictions_async.
-
-        Args:
-            stm: Short-term memory (list of events)
-            config: Optional SessionConfiguration with prediction parameters
-
-        Returns:
-            List of prediction dictionaries
-        """
-        import asyncio
-
-        async def predictions_only():
-            return (await self.get_predictions_async(stm, config)).predictions
-
-        try:
-            loop = asyncio.get_event_loop()
-            if loop.is_running():
-                # If we're in an async context, create a task
-                return asyncio.create_task(predictions_only())
-            else:
-                return loop.run_until_complete(predictions_only())
-        except RuntimeError:
-            # No event loop, create one
-            return asyncio.run(predictions_only())

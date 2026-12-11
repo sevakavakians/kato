@@ -94,69 +94,12 @@ class PatternOperations:
                 auto_learn=False
             ) from e
 
-    def learn_pattern(self, keep_stm_for_rolling=False) -> str:
-        """
-        Learn a new pattern from current STM.
-
-        Creates a pattern from the current short-term memory state.
-        The pattern is stored in both RAM (for fast search) and database (for persistence).
-
-        Args:
-            keep_stm_for_rolling: If True, preserves STM for rolling window mode (new feature)
-
-        Returns:
-            Pattern name in format "PTRN|<hash>" if pattern was created,
-            empty string if STM held fewer than two symbols
-
-        Raises:
-            LearningError: If pattern learning fails
-        """
-        try:
-            # Use static method to get STM from pattern processor
-            from kato.workers.memory_manager import MemoryManager
-
-            # Learn vectors first (if any): those the STM being learned names
-            self.vector_processor.learn_from(list(self.pattern_processor.STM))
-
-            # Learn pattern from STM (this clears STM)
-            pattern_name = self.pattern_processor.learn()
-
-            if keep_stm_for_rolling:
-                # Rolling mode: DON'T restore full STM - that's handled by maintain_rolling_window
-                # The STM has already been cleared by learn(), which is correct for rolling mode
-                logger.debug("Rolling mode: STM cleared after learning, will be maintained by rolling window logic")
-
-            if pattern_name:
-                full_name = f"PTRN|{pattern_name}"
-                logger.info(f"Learned new pattern: {full_name}")
-                return full_name
-
-            # Return empty string for empty/single patterns (no pattern created)
-            logger.debug("No pattern learned (STM empty or single event)")
-            return ""
-
-        except (RetiredPatternError, StorageError, DataConsistencyError):
-            # Not learning failures to re-wrap: a retired pattern (409, the
-            # caller can un-retire it), a store that could not answer (503,
-            # nothing written, retry), a consistency problem (500 with its
-            # recovery). Wrapping them in LearningError would turn all three
-            # into a bare 500, because LearningError is absent from the
-            # handler's status map.
-            raise
-        except Exception as e:
-            stm_state = MemoryManager.get_stm_from_pattern_processor(self.pattern_processor)
-            raise LearningError(
-                f"Failed to learn pattern: {str(e)}",
-                stm_state=stm_state,
-                auto_learn=False
-            )
-
     def get_pattern(self, pattern_id: str) -> dict[str, Any]:
         """
         Retrieve pattern information by pattern ID.
 
         Pattern IDs can be provided with or without the PTRN| prefix.
-        MongoDB stores just the hash, so we strip the prefix before querying.
+        Storage keys use the bare hash, so the prefix is stripped before the lookup.
 
         Args:
             pattern_id: Pattern ID (with or without PTRN| prefix)
@@ -171,14 +114,13 @@ class PatternOperations:
             PatternProcessingError: If pattern retrieval fails
         """
         try:
-            # Strip PTRN| prefix if present for MongoDB query
+            # Strip the PTRN| prefix if present: storage uses the bare hash
             clean_name = pattern_id[5:] if pattern_id.startswith('PTRN|') else pattern_id
 
-            # Query MongoDB with clean hash
             pattern = self.pattern_processor.superkb.getPattern(clean_name)
 
             if pattern is not None:
-                # Remove MongoDB _id for JSON serialization
+                # Drop any _id field so the pattern serialises as JSON
                 if '_id' in pattern:
                     pattern.pop('_id')
 
@@ -289,66 +231,23 @@ class PatternOperations:
                 pattern_name=name
             )
 
-    def get_vector(self, name: str) -> Optional[list[float]]:
+    def get_predictions(self, unique_id: str) -> list[dict[str, Any]]:
         """
-        Retrieve vector values by vector name.
+        Retrieve the predictions stored for one observation.
+
+        Every observe that predicts stores its predictions under the
+        observation's unique_id (with a TTL); this reads them back.
 
         Args:
-            name: Vector name (e.g., 'VCTR|hash')
+            unique_id: The observation's unique ID
 
         Returns:
-            Vector values as list of floats, or None if not found
-
-        Raises:
-            ResourceNotFoundError: If vector not found
-        """
-        try:
-            vector = self.pattern_processor.superkb.getVector(name)
-
-            if vector is None:
-                raise ResourceNotFoundError(
-                    f"Vector {name} not found",
-                    resource_type="vector",
-                    resource_id=name
-                )
-
-            return vector
-
-        except ResourceNotFoundError:
-            raise
-        except Exception as e:
-            logger.error(f"Failed to retrieve vector {name}: {str(e)}")
-            raise ResourceNotFoundError(
-                f"Failed to retrieve vector {name}: {str(e)}",
-                resource_type="vector",
-                resource_id=name
-            )
-
-    def get_predictions(self, unique_id: Optional[str] = None) -> list[dict[str, Any]]:
-        """
-        Retrieve predictions for a specific observation ID.
-
-        If no ID provided, returns the most recent predictions from memory.
-        Otherwise queries the database for stored predictions.
-
-        Args:
-            unique_id: Observation unique ID (optional)
-
-        Returns:
-            List of prediction dictionaries
+            List of prediction dictionaries (empty if none are stored)
         """
         predictions = []
-
-        if not unique_id:
-            # Return current predictions from memory
-            predictions = self.pattern_processor.predictions
-        else:
-            # Query database for predictions by unique_id
-            pred_results = self.predictions_kb.find({'unique_id': unique_id})
-            for pred in pred_results:
-                if '_id' in pred:
-                    pred.pop('_id')
-                predictions.append(pred)
+        for pred in self.predictions_kb.find({'unique_id': unique_id}):
+            pred.pop('_id', None)
+            predictions.append(pred)
 
         # A stored snapshot may predate a retirement, so apply the barrier on the
         # way out rather than trusting what was cached.

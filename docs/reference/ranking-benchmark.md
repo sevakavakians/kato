@@ -495,7 +495,7 @@ KATO computes every metric for every candidate and ranks afterwards, whichever k
 
 ## What Was Not Measured
 
-- **The affinity-weighted metrics.** They are deprecated, and the data sets carry no emotives.
+- **The affinity-weighted metrics.** The data sets carry no emotives.
 - **Fuzzy token matching**, character-level matching and a configured filter pipeline.
 - **STMs of one symbol.** Every query has at least two.
 - **Vectors and emotives.** Every event is one or more string symbols.

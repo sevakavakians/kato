@@ -511,10 +511,6 @@ async def observe(self, data: dict) -> dict:
 ```python
 def store_patterns_batch(self, patterns: list[Pattern]):
     """Store multiple patterns efficiently."""
-    # Batch MongoDB write
-    docs = [pattern.to_dict() for pattern in patterns]
-    self.patterns_kb.insert_many(docs, ordered=False)
-
     # Batch ClickHouse write
     if self.clickhouse_client:
         self.clickhouse_client.insert_batch(patterns)

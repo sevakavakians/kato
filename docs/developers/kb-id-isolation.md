@@ -204,14 +204,9 @@ kb_id = "patterns_data"  # Conflicts with table name
 
 ### 2. Consistent Naming
 
-```python
-# MongoDB database name MUST match kb_id
-mongodb://localhost:27017/node0  → kb_id='node0' ✓
-mongodb://localhost:27017/node1  → kb_id='node1' ✓
-
-# Mismatch breaks migration
-mongodb://localhost:27017/nodeA  → kb_id='node0' ✗ WRONG
-```
+KATO derives the kb_id from the node_id (`kato/storage/identifiers.py`,
+`build_kb_id`), so every request for a node must use exactly the same node_id:
+a different spelling is a different node with its own memory.
 
 ### 3. Redis Key Cleanup
 
@@ -246,7 +241,7 @@ GROUP BY kb_id;
 SELECT COUNT(*) FROM patterns_data WHERE kb_id = '';
 ```
 
-**Fix**: Re-run migration with correct `--mongo-url`
+**Fix**: Learn the patterns again under the correct node_id. After an upgrade that changed the kb_id encoding, move existing data with `scripts/migrate_kb_id_encoding.py`.
 
 ### Issue: Redis keys missing kb_id prefix
 

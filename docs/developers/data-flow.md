@@ -231,7 +231,7 @@ if len(self.stm) >= self.max_pattern_length:
 
 ### Learning Process
 
-**Location**: `workers/pattern_processor.py::learn_pattern()`
+**Location**: `workers/pattern_processor.py::learn_from()` (called through `PatternOperations.learn_pattern_from()`)
 
 ```python
 def learn_pattern(self, stm: list[list[str]], emotives: dict) -> Pattern:
@@ -518,11 +518,10 @@ if not self.bloom_filter.might_contain(query_tokens):
 ### 3. Database Queries
 
 **Optimization**: Index-based candidate retrieval
-```python
-# MongoDB indices for fast queries
-db.patterns.createIndex({"length": 1})
-db.patterns.createIndex({"events.0": 1})
-db.patterns.createIndex({"observation_count": -1})
+```sql
+-- ClickHouse: patterns_data is partitioned by kb_id and ordered by
+-- (kb_id, length, name); the filter stages prune on length, token_set,
+-- MinHash LSH bands and token overlap (see filter-pipeline-guide.md)
 ```
 
 ### 4. Caching

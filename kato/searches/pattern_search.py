@@ -10,7 +10,6 @@ import multiprocessing
 from itertools import chain
 from operator import itemgetter
 from os import environ
-from queue import Queue
 from typing import Any, Optional
 
 # Import original components for compatibility
@@ -95,8 +94,9 @@ def _lcs_ratio_scorer(s1: list, s2: list, **kwargs) -> float:
 # The premise was that a process pool bypasses the GIL for the matching loop,
 # but a fresh pool is built and torn down on every request -- up to four
 # interpreters started, plus pickling each batch of pattern data across the
-# boundary -- and RapidFuzz already releases the GIL, so the thread pool was
-# getting real parallelism anyway.
+# boundary -- which cost more than the parallelism repaid. (The thread pool
+# gets little parallelism either: in token mode RapidFuzz calls back into the
+# Python scorer and holds the GIL, and extract_prediction_info is pure Python.)
 #
 # Kept as a tunable rather than deleted: set PROCESS_POOL_CANDIDATE_THRESHOLD to
 # a positive candidate count to re-enable it for a workload where the per-
@@ -638,10 +638,6 @@ class PatternSearcher:
         self.patterns_cache = {}
         self.patterns_count = 0
 
-        # String cache for RapidFuzz optimization
-        # Cache joined pattern strings to avoid repeated string operations
-        self._pattern_strings_cache = {}
-
         # Affinity weights for weighted similarity (set per-prediction cycle)
         self.affinity_weights: Optional[dict[str, float]] = None
 
@@ -651,10 +647,6 @@ class PatternSearcher:
 
         # Patterns are loaded lazily on-demand in causalBelief() when needed
         # This avoids unnecessary database queries during initialization
-
-        # Initialize worker queues for parallel processing
-        self.extractions_queue = Queue()
-        self.predictions_queue = Queue()
 
         logger.info(f"PatternSearcher initialized: "
                    f"fast_matching={self.use_fast_matching}, "
@@ -691,40 +683,6 @@ class PatternSearcher:
         except Exception as e:
             logger.warning(f"Failed to initialize Redis cache: {e}")
             return False
-
-    def getPatterns(self) -> None:
-        """
-        DEPRECATED: Pattern loading via MongoDB removed.
-
-        Hybrid architecture uses FilterPipelineExecutor for pattern loading,
-        which happens automatically during candidate selection.
-
-        Raises:
-            RuntimeError: Always raises - MongoDB mode no longer supported.
-        """
-        raise RuntimeError(
-            "getPatterns() is not supported. Pattern loading runs through "
-            "FilterPipelineExecutor during getCandidatesViaFilterPipeline()."
-        )
-
-    async def getPatternsAsync(self, session_id: Optional[str] = None, limit: int = 1000) -> None:
-        """
-        DEPRECATED: Pattern loading via MongoDB removed.
-
-        Hybrid architecture uses FilterPipelineExecutor for pattern loading,
-        which happens automatically during candidate selection.
-
-        Args:
-            session_id: Session identifier (unused)
-            limit: Maximum number of patterns (unused)
-
-        Raises:
-            RuntimeError: Always raises - MongoDB mode no longer supported.
-        """
-        raise RuntimeError(
-            "getPatternsAsync() is not supported. Pattern loading runs through "
-            "FilterPipelineExecutor during getCandidatesViaFilterPipeline()."
-        )
 
     def getCandidatesViaFilterPipeline(self, state: list[str]) -> set[str]:
         """
@@ -843,10 +801,6 @@ class PatternSearcher:
         del self.patterns_cache[name]
         self.patterns_count -= 1
 
-        # Clear from string cache if present (RapidFuzz optimization)
-        if name in self._pattern_strings_cache:
-            del self._pattern_strings_cache[name]
-
         logger.debug(f"Deleted pattern {name}")
         return True
 
@@ -862,7 +816,6 @@ class PatternSearcher:
         """
         self.patterns_cache = {}
         self.patterns_count = 0
-        self._pattern_strings_cache = {}
         self.affinity_weights = None
         if self.filter_executor is not None:
             self.filter_executor.patterns_cache = {}
@@ -875,7 +828,6 @@ class PatternSearcher:
         clearing all memory or switching knowledge bases.
         """
         self.patterns_count = 0
-        self._pattern_strings_cache.clear()  # Clear RapidFuzz string cache
         self.patterns_cache.clear()
 
     def _filter_retired_predictions(self, predictions: list[dict[str, Any]]):
@@ -942,7 +894,7 @@ class PatternSearcher:
         run it on a thread as PatternProcessor.predictPattern does.
 
         Candidates come from the ClickHouse filter pipeline. They are matched
-        in batches on a thread pool (RapidFuzz releases the GIL), or on a
+        in batches on a thread pool, or on a
         process pool when PROCESS_POOL_CANDIDATE_THRESHOLD is set and exceeded.
 
         Args:
@@ -964,8 +916,8 @@ class PatternSearcher:
 
         if target_class_candidates:
             # This used to go through the removed MongoDB branch, which raised
-            # from getPatternsAsync() on an empty pattern cache and otherwise
-            # matched only the named patterns. KATO never passes it; it is now
+            # on an empty pattern cache and otherwise matched only the named
+            # patterns. KATO never passes it; it is now
             # rejected outright rather than kept as a second candidate path.
             raise RuntimeError(
                 "target_class_candidates is not supported: candidates are "
@@ -1025,8 +977,8 @@ class PatternSearcher:
         # Split candidates into batches for parallel processing
         candidate_batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]
 
-        # Choose executor: ProcessPool for large candidate sets (bypasses GIL),
-        # ThreadPool for smaller sets (lower overhead)
+        # Choose executor: a process pool only when PROCESS_POOL_CANDIDATE_THRESHOLD
+        # is set and exceeded; otherwise a thread pool (lower overhead)
         use_process_pool = (
             PROCESS_POOL_CANDIDATE_THRESHOLD > 0
             and len(candidates) > PROCESS_POOL_CANDIDATE_THRESHOLD
@@ -1052,7 +1004,7 @@ class PatternSearcher:
 
                 all_results = _collect_batch_results(futures)
         else:
-            # ThreadPoolExecutor: lower overhead, effective when RapidFuzz releases GIL
+            # ThreadPoolExecutor: lower overhead (the matching is mostly Python, so it holds the GIL)
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [
                     executor.submit(
@@ -1282,18 +1234,4 @@ class PatternSearcher:
                     predictions.append(pred)
 
         return predictions
-
-    def close(self):
-        """
-        DEPRECATED: Do not close shared database connections.
-
-        PatternSearcher uses a MongoDB connection managed by OptimizedConnectionManager.
-        Closing the connection from one searcher would break all other processors.
-        Connection lifecycle is managed centrally by the connection manager.
-        """
-        # DO NOT CLOSE SHARED CONNECTION - it's managed by OptimizedConnectionManager
-        # self.connection.close()  # REMOVED: This breaks other processors using same connection
-        logger.debug(f"PatternSearcher.close() called for {self.kb_id} - connection managed centrally, no action taken")
-        return
-
 

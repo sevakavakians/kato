@@ -909,7 +909,7 @@ Times are from the machine recorded in [`run.json`]({run_link}): one request at 
 {details('Median request time by ranking key', table_latency_keys(run)) if table_latency_keys(run) else ''}""")
     parts.append(f"""## What Was Not Measured
 
-- **The affinity-weighted metrics.** They are deprecated, and the data sets carry no emotives.
+- **The affinity-weighted metrics.** The data sets carry no emotives.
 - **Fuzzy token matching**, character-level matching and a configured filter pipeline.
 - **STMs of one symbol.** Every query has at least two.
 - **Vectors and emotives.** Every event is one or more string symbols.

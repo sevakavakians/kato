@@ -135,9 +135,9 @@ All three access the same ClickHouse and Redis instances, but their data is **co
    - ✅ Good: `production_user_123`, `training_v2`, `node0`
    - ❌ Bad: `test`, `data`, `patterns_data` (too generic)
 
-2. **Consistent naming**:
-   - MongoDB database name MUST match kb_id
-   - Example: `mongodb://host:port/node0` → `kb_id='node0'`
+2. **Use the same node_id everywhere**:
+   - The kb_id is derived from the node_id, so a different spelling is a different node
+   - See [KB ID Isolation](kb-id-isolation.md) for the derivation
 
 3. **Cleanup per node**:
    ```bash

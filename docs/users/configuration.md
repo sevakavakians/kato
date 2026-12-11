@@ -361,7 +361,7 @@ Metric for ranking predictions.
 - **event_cohesion**: Observed events sitting together in pattern events
 - **onset_alignment**: How early in the pattern the observation lands
 
-*Affinity-weighted (deprecated; do not use):*
+*Affinity-weighted (known limitation: overstated for multi-symbol STMs, being fixed):*
 - **weighted_similarity**: Emotive-weighted similarity
 - **weighted_evidence**: Emotive-weighted evidence
 - **weighted_confidence**: Emotive-weighted confidence

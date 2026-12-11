@@ -86,7 +86,7 @@ class ClickHouseWriter:
         Args:
             kb_id: Knowledge base identifier (used for partitioning)
             clickhouse_client: ClickHouse client from connection manager
-            batch_size: Number of patterns to buffer before auto-flush (default: 50)
+            batch_size: Number of patterns to buffer before auto-flush (default: DEFAULT_BATCH_SIZE, 1)
         """
         self.kb_id = kb_id
         self.client = clickhouse_client
@@ -274,8 +274,9 @@ class ClickHouseWriter:
             band_hash = abs(hash(tuple(band)))
             lsh_bands.append(band_hash)
 
-        # Create token_set for filtering (use pre-computed all_tokens)
-        token_set = list(set(all_tokens))
+        # Distinct tokens, sorted: a set's own order follows the process hash
+        # seed, and the stored row should not depend on which worker wrote it.
+        token_set = sorted(set(all_tokens))
 
         token_count = len(token_set)
         first_token = pattern_object.pattern_data[0][0] if pattern_object.pattern_data and pattern_object.pattern_data[0] else ''

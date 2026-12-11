@@ -167,7 +167,7 @@ python -m pytest tests/tests/unit/ -n auto
 
 ### How It Works
 
-1. **Services Run in Docker**: MongoDB, Qdrant, Redis, and KATO service run in containers
+1. **Services Run in Docker**: ClickHouse, Redis, Qdrant, and the KATO service run in containers
 2. **Tests Run Locally**: Python tests execute in your local environment
 3. **Connection via HTTP**: Tests connect to KATO service on port 8000
 4. **Automatic Isolation**: Each test gets a unique session_id for complete database isolation

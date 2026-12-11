@@ -189,7 +189,8 @@ class FilterPipelineExecutor:
                     len(violations), self.recall_threshold, violations[:5]
                 )
             else:
-                logger.debug(
+                # Opt-in audit (KATO_RECALL_BOUND_AUDIT): its report is the point.
+                logger.info(
                     "Recall bound audit clean: %d of %d patterns dropped, none reachable",
                     len(dropped), len(full)
                 )

@@ -285,9 +285,9 @@ def test_percept_data_endpoint(kato_fixture):
     kato_fixture.observe({'strings': ['percept2'], 'vectors': [], 'emotives': {'fear': 0.3}})
 
     percept = kato_fixture.get_percept_data()
-    # The session's latest observation
+    # The session's latest observation; emotives are the STM's, accumulated
     assert percept['strings'] == ['percept2']
-    assert percept['emotives'] == {'fear': 0.3}
+    assert percept['emotives'] == {'joy': 0.8, 'fear': 0.3}
 
 
 def test_cognition_data_endpoint(kato_fixture):

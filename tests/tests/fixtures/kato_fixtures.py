@@ -1,10 +1,12 @@
 """
 FastAPI-based fixtures for KATO tests.
-Supports the new FastAPI architecture with direct container access.
+The tests drive a running KATO service: KATO_BASE_URL (e.g. the isolated
+live-test stack), or one discovered on this machine.
 """
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -25,13 +27,6 @@ except ImportError:  # imported as tests.fixtures.kato_fixtures
     from tests.fixtures.endpoints import clickhouse_http
     from tests.fixtures.endpoints import redis_client as endpoints_redis_client
 
-# Try to import docker, but don't fail if it's not available
-try:
-    import docker
-    HAS_DOCKER_PACKAGE = True
-except ImportError:
-    HAS_DOCKER_PACKAGE = False
-
 # Add parent directories to path for imports
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..')))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
@@ -40,18 +35,13 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 class KATOFastAPIFixture:
     """Test fixture for FastAPI-based KATO architecture."""
 
-    def __init__(self, processor_name: str = "test", use_docker: bool = True):
+    def __init__(self, processor_name: str = "test"):
         """Initialize KATO FastAPI test fixture.
 
         Args:
-            processor_name: Name for the processor
-            use_docker: If True, create a Docker container. If False, expect existing service.
+            processor_name: Name for the processor (the test's node id is derived from it)
         """
         self.processor_name = processor_name
-        self.use_docker = use_docker
-        self.docker_client = None
-        self.container = None
-        self.container_name = None
         self.port = None
         self.base_url = None
         self.processor_id = self._generate_processor_id()  # Now used as node_id
@@ -71,16 +61,6 @@ class KATOFastAPIFixture:
         self.requests_session.mount("http://", adapter)
         self.requests_session.mount("https://", adapter)
 
-        if use_docker and HAS_DOCKER_PACKAGE:
-            try:
-                self.docker_client = docker.from_env()
-            except Exception:
-                print("Warning: Docker not available, will use existing service")
-                self.use_docker = False
-        elif use_docker and not HAS_DOCKER_PACKAGE:
-            print("Warning: docker Python package not installed, will use existing service")
-            self.use_docker = False
-
     def _generate_processor_id(self) -> str:
         """Generate a unique processor ID for complete test isolation."""
         timestamp = int(time.time() * 1000)
@@ -92,15 +72,6 @@ class KATOFastAPIFixture:
             return f"{clean_name}_{timestamp}_{unique}"
         else:
             return f"test_{clean_name}_{timestamp}_{unique}"
-
-    def _find_available_port(self) -> int:
-        """Find an available port for the container."""
-        import socket
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.bind(('', 0))
-            s.listen(1)
-            port = s.getsockname()[1]
-        return port
 
     def _discover_dynamic_port(self) -> Optional[int]:
         """Discover dynamically assigned port from saved port mappings or Docker."""
@@ -125,8 +96,8 @@ class KATOFastAPIFixture:
             except (json.JSONDecodeError, KeyError):
                 pass
 
-        # Try to discover using docker port command
-        if HAS_DOCKER_PACKAGE:
+        # Try to discover using the docker CLI
+        if shutil.which('docker'):
             for container_name in ['kato-testing', 'kato-primary']:
                 try:
                     result = subprocess.run(
@@ -149,79 +120,9 @@ class KATOFastAPIFixture:
         return None
 
 
-
-    def _wait_for_ready(self, timeout: int = 30) -> bool:
-        """Wait for the KATO service to be ready."""
-        start_time = time.time()
-
-        while time.time() - start_time < timeout:
-            try:
-                response = self.requests_session.get(f"{self.base_url}/health", timeout=2)
-                if response.status_code == 200:
-                    # Verify processor is responding
-                    response = self.requests_session.get(f"{self.base_url}/status", timeout=2)
-                    if response.status_code == 200:
-                        return True
-            except requests.exceptions.RequestException:
-                pass
-            time.sleep(1)
-
-        return False
-
     def setup(self):
         """Set up KATO service for testing."""
-        if self.use_docker and self.docker_client:
-            # Create a new Docker container for this test
-            self.port = self._find_available_port()
-            self.container_name = f"kato-test-{self.processor_id}"
-            self.base_url = f"http://localhost:{self.port}"
-
-            try:
-                # Check if kato:fastapi image exists
-                try:
-                    self.docker_client.images.get('kato:fastapi')
-                except docker.errors.ImageNotFound:
-                    print("Building kato:fastapi image...")
-                    # Build the image
-                    kato_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
-                    self.docker_client.images.build(
-                        path=kato_dir,
-                        dockerfile='Dockerfile.fastapi',
-                        tag='kato:fastapi',
-                        rm=True
-                    )
-
-                # Create and start container
-                self.container = self.docker_client.containers.run(
-                    'kato:fastapi',
-                    name=self.container_name,
-                    environment={
-                        'SERVICE_NAME': 'kato-test',
-                        'MONGO_BASE_URL': os.environ.get('MONGO_BASE_URL', 'mongodb://host.docker.internal:27017'),
-                        'QDRANT_HOST': os.environ.get('QDRANT_HOST', 'host.docker.internal'),
-                        'QDRANT_PORT': os.environ.get('QDRANT_PORT', '6333'),
-                        'LOG_LEVEL': 'INFO',
-                        'SESSION_TTL': '3600'
-                    },
-                    ports={'8000/tcp': self.port},
-                    detach=True,
-                    auto_remove=False,
-                    network_mode='bridge'  # Use bridge network for host.docker.internal support
-                )
-
-                # Wait for service to be ready
-                if self._wait_for_ready():
-                    self.services_available = True
-                    print(f"KATO container {self.container_name} ready at {self.base_url}")
-                else:
-                    raise TimeoutError("KATO container did not start within timeout")
-
-            except Exception as e:
-                print(f"Failed to create Docker container: {e}")
-                # Fall back to using existing service
-                self.use_docker = False
-
-        if not self.use_docker and os.environ.get("KATO_BASE_URL"):
+        if os.environ.get("KATO_BASE_URL"):
             # An explicit target (e.g. the isolated live-test stack) wins over
             # every discovery mechanism below.
             self.base_url = os.environ["KATO_BASE_URL"].rstrip("/")
@@ -236,7 +137,7 @@ class KATOFastAPIFixture:
                 self._ensure_session()
             else:
                 print(f"KATO_BASE_URL={self.base_url} is not answering /health")
-        elif not self.use_docker:
+        else:
             # Use existing KATO service (for local development)
             # First try to discover dynamic ports
             discovered_port = self._discover_dynamic_port()
@@ -312,14 +213,6 @@ class KATOFastAPIFixture:
                 response.raise_for_status()
             except Exception:
                 pass  # Ignore errors during cleanup
-
-        if self.use_docker and self.container:
-            try:
-                self.container.stop()
-                self.container.remove()
-                print(f"Removed container {self.container_name}")
-            except Exception as e:
-                print(f"Error removing container: {e}")
 
     def observe(self, data: dict[str, Any]) -> dict[str, Any]:
         """Send an observation to KATO using session endpoint for consistency."""
@@ -818,26 +711,13 @@ class KATOFastAPIFixture:
 
 # Pytest fixtures
 @pytest.fixture(scope="function")
-def kato_fastapi_fixture(request):
-    """Pytest fixture for KATO FastAPI tests with complete isolation.
-
-    Each test gets its own KATO container with isolated databases.
-    """
-    test_name = request.node.name if hasattr(request, 'node') else 'unknown'
-    fixture = KATOFastAPIFixture(processor_name=test_name, use_docker=True)
-    fixture.setup()
-    yield fixture
-    fixture.teardown()
-
-
-@pytest.fixture(scope="function")
 def kato_fastapi_existing(request):
     """Pytest fixture using existing KATO FastAPI service.
 
     For development/debugging with a pre-running service.
     """
     test_name = request.node.name if hasattr(request, 'node') else 'unknown'
-    fixture = KATOFastAPIFixture(processor_name=test_name, use_docker=False)
+    fixture = KATOFastAPIFixture(processor_name=test_name)
     fixture.setup()
 
     # Clear memory before test
@@ -857,7 +737,7 @@ def kato_fixture(request):
     Each test gets its own unique processor_id for isolation.
     """
     test_name = request.node.name if hasattr(request, 'node') else 'unknown'
-    fixture = KATOFastAPIFixture(processor_name=test_name, use_docker=False)
+    fixture = KATOFastAPIFixture(processor_name=test_name)
     fixture.setup()
 
     # Clear memory before test

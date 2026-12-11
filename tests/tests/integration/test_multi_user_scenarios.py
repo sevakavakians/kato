@@ -51,7 +51,7 @@ class TestMultiNodeIsolation:
             # Create 10 nodes with unique sequences and fixtures
             for i in range(10):
                 # Each node gets their own KATO fixture with unique processor_id
-                fixture = KATOFastAPIFixture(processor_name=f"node_{i}", use_docker=False)
+                fixture = KATOFastAPIFixture(processor_name=f"node_{i}")
                 fixture.setup()
                 fixtures.append(fixture)
 
@@ -108,8 +108,8 @@ class TestMultiNodeIsolation:
     def test_pattern_learning_isolation(self):
         """Test that patterns learned by one node don't affect another"""
         # Create two separate KATO fixtures
-        fixture1 = KATOFastAPIFixture(processor_name="node1", use_docker=False)
-        fixture2 = KATOFastAPIFixture(processor_name="node2", use_docker=False)
+        fixture1 = KATOFastAPIFixture(processor_name="node1")
+        fixture2 = KATOFastAPIFixture(processor_name="node2")
 
         try:
             fixture1.setup()
@@ -159,7 +159,7 @@ class TestMultiNodeIsolation:
         try:
             # Create 5 nodes
             for i in range(5):
-                fixture = KATOFastAPIFixture(processor_name=f"rapid_node_{i}", use_docker=False)
+                fixture = KATOFastAPIFixture(processor_name=f"rapid_node_{i}")
                 fixture.setup()
                 fixtures.append(fixture)
 
@@ -243,7 +243,7 @@ class TestSessionPerformance:
         try:
             # Create 20 sessions
             for i in range(20):
-                fixture = KATOFastAPIFixture(processor_name=f"perf_node_{i}", use_docker=False)
+                fixture = KATOFastAPIFixture(processor_name=f"perf_node_{i}")
                 fixture.setup()
                 fixtures.append(fixture)
 
@@ -272,7 +272,7 @@ class TestSessionPerformance:
         try:
             # Create and destroy sessions
             for i in range(10):
-                fixture = KATOFastAPIFixture(processor_name=f"cleanup_{i}", use_docker=False)
+                fixture = KATOFastAPIFixture(processor_name=f"cleanup_{i}")
                 fixture.setup()
 
                 # Make some observations
@@ -282,7 +282,7 @@ class TestSessionPerformance:
                 fixture.teardown()
 
                 # Create new session with same node - should be fresh
-                fixture2 = KATOFastAPIFixture(processor_name=f"cleanup_{i}_new", use_docker=False)
+                fixture2 = KATOFastAPIFixture(processor_name=f"cleanup_{i}_new")
                 fixture2.setup()
                 fixtures.append(fixture2)
 
@@ -299,7 +299,7 @@ class TestEdgeCases:
 
     def test_empty_observation_handling(self):
         """Test handling of empty observations"""
-        fixture = KATOFastAPIFixture(processor_name="empty_test", use_docker=False)
+        fixture = KATOFastAPIFixture(processor_name="empty_test")
 
         try:
             fixture.setup()
@@ -322,7 +322,7 @@ class TestEdgeCases:
 
     def test_large_observation_handling(self):
         """Test handling of very large observations"""
-        fixture = KATOFastAPIFixture(processor_name="large_test", use_docker=False)
+        fixture = KATOFastAPIFixture(processor_name="large_test")
 
         try:
             fixture.setup()

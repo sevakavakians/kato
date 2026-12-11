@@ -5,11 +5,6 @@ from typing import Any, Dict
 from pydantic import BaseModel
 
 
-class TestResponse(BaseModel):
-    test_id: str
-    message: str
-
-
 class SessionCountResponse(BaseModel):
     active_session_count: int
 

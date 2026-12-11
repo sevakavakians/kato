@@ -94,68 +94,6 @@ curl "http://localhost:8000/patterns/count?node_id=user_alice"
 
 ---
 
-### Get Percept Data (Node-Level)
-
-Get current percept data from a processor.
-
-```http
-GET /percept-data?node_id={node_id}
-```
-
-**Parameters**:
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `node_id` | string (query) | No | Node identifier |
-
-**Response** (`200 OK`):
-
-```json
-{
-  "percept_data": {
-    "strings": ["hello", "world"],
-    "vectors": [...],
-    "emotives": {"happiness": 0.8},
-    "metadata": {"source": "input"}
-  },
-  "node_id": "user_alice"
-}
-```
-
-**Note**: For session-specific percept data, use `/sessions/{session_id}/percept-data`.
-
----
-
-### Get Cognition Data (Node-Level)
-
-Get current cognition data from a processor.
-
-```http
-GET /cognition-data?node_id={node_id}
-```
-
-**Parameters**:
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `node_id` | string (query) | No | Node identifier |
-
-**Response** (`200 OK`):
-
-```json
-{
-  "cognition_data": {
-    "predictions": [...],
-    "symbols": ["hello", "world"],
-    "emotives": {"happiness": 0.8},
-    "time": 42
-  },
-  "node_id": "user_alice"
-}
-```
-
-**Note**: For session-specific cognition data, use `/sessions/{session_id}/cognition-data`.
-
----
-
 ### Get Session Percept Data
 
 Get percept data for a specific session.
@@ -408,14 +346,12 @@ print(f"Active symbols: {cognition['symbols']}")
 
 ### 1. Use Session-Specific Endpoints
 
-For session-isolated data, prefer session endpoints:
+Percept and cognition data belong to a session (each session has its own STM
+and latest observation), so they are read per session:
 
 ```bash
-# ✅ Session-specific
 GET /sessions/{session_id}/percept-data
-
-# ❌ Node-level (not session-isolated)
-GET /percept-data?node_id=...
+GET /sessions/{session_id}/cognition-data
 ```
 
 ### 2. Pattern Retrieval Optimization

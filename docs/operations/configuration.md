@@ -263,18 +263,6 @@ request; database isolation follows from that, not from configuration.
 - **Options**: `true`, `false`
 - **Notes**: Significantly improves pattern matching speed
 
-### KATO_USE_BLOOM_FILTER
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Bloom filter pre-screening in pattern search
-- **Options**: `true`, `false`
-
-### KATO_USE_REDIS_CACHE
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Redis-backed pattern cache in pattern search
-- **Options**: `true`, `false`
-
 ### MINHASH_HASH_FUNC
 - **Type**: String
 - **Default**: `sha1`
@@ -598,7 +586,7 @@ For high-throughput scenarios:
 - MAX_PREDICTIONS=20-50 (limit response size)
 - KATO_WORKERS / KATO_LIMIT_CONCURRENCY sized to the host
 - CONNECTION_POOL_SIZE tuned against Redis `maxclients` (per worker)
-- KATO_USE_BLOOM_FILTER=true and KATO_USE_REDIS_CACHE=true
+- `filter_pipeline` per session (e.g. `['minhash', 'bloom']`) to prune candidates on large nodes
 - REDIS_ENABLED=true (enable caching)
 
 ### 4. Memory Management

@@ -30,20 +30,17 @@ class BloomFilterStage(PatternFilter):
     Configuration:
         - bloom_false_positive_rate (default: 0.01): Desired FPR for filter
 
-    Note: The Bloom filter instance must be provided during initialization.
+    The overlap test runs in ClickHouse on token_set (whose idx_token_bloom
+    skip index is the bloom filter), so no in-process filter is held.
     """
 
-    def __init__(self, config: Any, state: list[str], bloom_filter: Optional[Any] = None,
-                 use_token_matching: Optional[bool] = None):
+    def __init__(self, config: Any, state: list[str], use_token_matching: Optional[bool] = None):
         """
         Initialize Bloom filter stage.
 
         Args:
             config: SessionConfiguration with bloom_false_positive_rate
             state: Current STM state (flattened token list)
-            bloom_filter: Accepted for compatibility; the overlap test runs in
-                ClickHouse on token_set, whose idx_token_bloom skip index is
-                the bloom filter, so no in-process filter is needed.
             use_token_matching: The RESOLVED matching mode (from the executor).
                 In character mode a pattern can score above zero without
                 sharing a whole token with the STM, so nothing is dropped.
@@ -51,7 +48,6 @@ class BloomFilterStage(PatternFilter):
         super().__init__(config, state)
 
         self.false_positive_rate = getattr(config, 'bloom_false_positive_rate', None) or 0.01
-        self.bloom_filter = bloom_filter
         if use_token_matching is None:
             use_token_matching = getattr(config, 'use_token_matching', None)
         self.use_token_matching = True if use_token_matching is None else use_token_matching

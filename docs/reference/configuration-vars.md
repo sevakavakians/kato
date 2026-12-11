@@ -104,8 +104,6 @@ Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `USE_FAST_MATCHING` / `KATO_USE_FAST_MATCHING` | boolean | `true` | Use optimized matching algorithms |
-| `KATO_USE_BLOOM_FILTER` | boolean | `true` | Bloom filter pre-screening in pattern search |
-| `KATO_USE_REDIS_CACHE` | boolean | `true` | Redis-backed pattern cache in pattern search |
 | `CONNECTION_POOL_SIZE` | integer | `200` | Max Redis connections **per worker** |
 | `REQUEST_TIMEOUT` | float | `30.0` | ClickHouse send/receive timeout in seconds. Does **not** affect Qdrant or Redis, which have their own timeouts |
 | `MINHASH_HASH_FUNC` | string | `sha1` | MinHash hash function: `sha1` or `xxhash` (faster). Changing this requires reindexing existing patterns |
@@ -155,7 +153,7 @@ Read by `kato/config/vectordb_config.py`.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `KATO_VECTOR_DB_BACKEND` | string | `qdrant` | Vector database backend |
+| `KATO_VECTOR_DB_BACKEND` | string | `qdrant` | Vector database backend. Only `qdrant` is supported; any other value stops KATO at startup |
 | `KATO_VECTOR_DIM` | integer | auto | Embedding dimensionality (auto-detected when unset) |
 | `KATO_SIMILARITY_METRIC` | string | `euclidean` | Similarity metric for vector search |
 | `KATO_QUANTIZATION_ENABLED` | boolean | `false` | Enable Qdrant quantization |

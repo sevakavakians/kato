@@ -409,7 +409,7 @@ class VectorSearchEngine:
                 batch
             )
 
-            logger.info(f"Added {success_count}/{len(vectors)} vectors to index")
+            logger.debug(f"Added {success_count}/{len(vectors)} vectors to index")
             return success_count, failed_ids
 
         except Exception as e:
@@ -890,7 +890,7 @@ class VectorIndexer:
         if failed:
             logger.error(f"Failed to index {len(failed)}/{len(new_vectors)} vectors to Qdrant")
         else:
-            logger.info(f"Indexed {len(new_vectors)} vectors to Qdrant")
+            logger.debug(f"Indexed {len(new_vectors)} vectors to Qdrant")
         return failed
 
     def findNearestResults(

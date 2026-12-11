@@ -74,7 +74,7 @@ class PatternOperations:
             self.vector_processor.learn_from(stm)
             name = self.pattern_processor.learn_from(stm, emotives, metadata)
             if name:
-                logger.info(f"Learned new pattern: PTRN|{name}")
+                logger.debug(f"Learned new pattern: PTRN|{name}")
                 return f"PTRN|{name}"
             logger.debug(f"No pattern learned from {len(stm)} event(s)")
             return ""
@@ -245,9 +245,8 @@ class PatternOperations:
             List of prediction dictionaries (empty if none are stored)
         """
         predictions = []
-        for pred in self.predictions_kb.find({'unique_id': unique_id}):
-            pred.pop('_id', None)
-            predictions.append(pred)
+        for document in self.predictions_kb.find({'unique_id': unique_id}):
+            predictions.extend(document.get('predictions', []))
 
         # A stored snapshot may predate a retirement, so apply the barrier on the
         # way out rather than trusting what was cached.

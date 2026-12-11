@@ -42,11 +42,11 @@ USAGE:
         predictions = client.get_predictions()
 
 Author: KATO Team
-Version: 3.7.0 - Vector config parameters; config updates survive session recreation
+Version: 4.0.0 - get_node_percept_data/get_node_cognition_data removed with the server's stub routes
 """
 
 import time
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urljoin
 
 import requests
@@ -915,38 +915,6 @@ class KATOClient:
             >>> print(result['cognition_data'])
         """
         return self._request('GET', f'/sessions/{self._session_id}/cognition-data')
-
-    def get_node_percept_data(self) -> Dict[str, Any]:
-        """
-        Get percept data from the node-scoped endpoint.
-
-        .. deprecated::
-            The server marks GET /percept-data deprecated under the v3.0+
-            stateless architecture and always returns an EMPTY payload plus a
-            deprecation warning. Use get_percept_data() for real data. This
-            method exists only to exercise the legacy route.
-
-        Returns:
-            Empty percept data and a deprecation warning
-        """
-        params = {'node_id': self.node_id}
-        return self._request('GET', '/percept-data', params=params)
-
-    def get_node_cognition_data(self) -> Dict[str, Any]:
-        """
-        Get cognition data from the node-scoped endpoint.
-
-        .. deprecated::
-            The server marks GET /cognition-data deprecated under the v3.0+
-            stateless architecture and always returns an EMPTY stub plus a
-            deprecation warning. Use get_cognition_data() for real data. This
-            method exists only to exercise the legacy route.
-
-        Returns:
-            Empty cognition data and a deprecation warning
-        """
-        params = {'node_id': self.node_id}
-        return self._request('GET', '/cognition-data', params=params)
 
     # ========================================================================
     # Symbols

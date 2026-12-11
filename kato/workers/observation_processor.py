@@ -354,12 +354,12 @@ class ObservationProcessor:
         # Normalize invalid modes to CLEAR
         if stm_mode not in ['CLEAR', 'ROLLING']:
             stm_mode = 'CLEAR'
-        logger.info(f"check_auto_learning: STM length={stm_length}, max={max_pattern_length}, mode={stm_mode}")
+        logger.debug(f"check_auto_learning: STM length={stm_length}, max={max_pattern_length}, mode={stm_mode}")
 
         if stm_length < max_pattern_length:
             return None, stm, False, None
 
-        logger.info(f"Auto-learning triggered: STM length {stm_length} >= "
+        logger.debug(f"Auto-learning triggered: STM length {stm_length} >= "
                     f"max_pattern_length {max_pattern_length} (mode: {stm_mode})")
 
         # A single-event STM is "learned" for compatibility: nothing is stored
@@ -376,7 +376,7 @@ class ObservationProcessor:
             # ROLLING mode: keep the last N-1 events as the new window
             window_size = max_pattern_length - 1
             new_stm = stm[-window_size:] if len(stm) > window_size else stm[1:]
-            logger.info(f"ROLLING mode: keeping {len(new_stm)} events as the new window")
+            logger.debug(f"ROLLING mode: keeping {len(new_stm)} events as the new window")
             return pattern_name, list(new_stm), True, refused_pattern
 
         return pattern_name, [], True, refused_pattern

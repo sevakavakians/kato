@@ -1298,7 +1298,7 @@ class PatternProcessor:
             Unranked Prediction objects with placeholder frequency/emotives, ready
             for the shared tail. Empty list if no pattern contains this symbol.
         """
-        logger.info(f"*** {self.name} [ PatternProcessor single-symbol candidate selection symbol='{symbol}' ]")
+        logger.debug(f"*** {self.name} [ PatternProcessor single-symbol candidate selection symbol='{symbol}' ]")
 
         # Visibility is handled by predictPattern, this function's only caller,
         # which calls ensure_visible before dispatching here. This path queries
@@ -1460,7 +1460,7 @@ class PatternProcessor:
             Exception: If async pattern search fails.
             ValueError: If predictions are missing required fields.
         """
-        logger.info(f"*** {self.name} [ PatternProcessor predictPattern (async) called with state={state} ]")
+        logger.debug(f"*** {self.name} [ PatternProcessor predictPattern (async) called with state={state} ]")
 
         if settings is None:
             settings = self._prediction_settings(None)
@@ -1517,7 +1517,7 @@ class PatternProcessor:
         # metrics. Selection is the only thing that differs.
         try:
             if len(state) == 1:
-                logger.info("Using single-symbol candidate selection for state=%s", state)
+                logger.debug("Using single-symbol candidate selection for state=%s", state)
                 causal_patterns = self._single_symbol_candidates(
                     state[0], settings, stm_events=stm_events)
             else:

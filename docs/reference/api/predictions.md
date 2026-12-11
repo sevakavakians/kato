@@ -25,7 +25,16 @@ Get predictions based on the session's current STM.
 
 ```http
 GET /sessions/{session_id}/predictions
+GET /sessions/{session_id}/predictions?unique_id={observation_unique_id}
 ```
+
+**Query parameter** `unique_id` (optional): the `unique_id` from an observe
+response. KATO then returns the predictions stored when that observation was
+made (kept for the session TTL; retired patterns are filtered out) instead of
+predicting from the current STM. The response then carries `predictions`,
+`count` and `unique_id`, without `future_potentials`. `404` when nothing is
+stored for that id (the observation made no predictions, or they expired);
+`503` when Redis cannot answer.
 
 **Response** (`200 OK`):
 

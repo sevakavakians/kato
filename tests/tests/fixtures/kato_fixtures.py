@@ -541,9 +541,8 @@ class KATOFastAPIFixture:
         if not self.services_available:
             pytest.skip("KATO services not available")
 
-        # Use x-test-id header for isolation
-        headers = {'x-test-id': self.processor_id}
-        response = self.requests_session.get(f"{self.base_url}/cognition-data", headers=headers)
+        self._ensure_session()
+        response = self.requests_session.get(f"{self.base_url}/sessions/{self.session_id}/cognition-data")
         response.raise_for_status()
         result = response.json()
         return result.get('cognition_data', {})
@@ -553,9 +552,8 @@ class KATOFastAPIFixture:
         if not self.services_available:
             pytest.skip("KATO services not available")
 
-        # Use x-test-id header for isolation
-        headers = {'x-test-id': self.processor_id}
-        response = self.requests_session.get(f"{self.base_url}/percept-data", headers=headers)
+        self._ensure_session()
+        response = self.requests_session.get(f"{self.base_url}/sessions/{self.session_id}/percept-data")
         response.raise_for_status()
         result = response.json()
         return result.get('percept_data', {})

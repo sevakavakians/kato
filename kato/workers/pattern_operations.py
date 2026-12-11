@@ -74,7 +74,7 @@ class PatternOperations:
             self.vector_processor.learn_from(stm)
             name = self.pattern_processor.learn_from(stm, emotives, metadata)
             if name:
-                logger.info(f"Learned new pattern: PTRN|{name}")
+                logger.debug(f"Learned new pattern: PTRN|{name}")
                 return f"PTRN|{name}"
             logger.debug(f"No pattern learned from {len(stm)} event(s)")
             return ""

@@ -573,7 +573,7 @@ class PatternSearcher:
             RuntimeError: If ClickHouse/Redis hybrid architecture is not available.
         """
         self.procs = multiprocessing.cpu_count()
-        logger.info(f"PatternSearcher using {self.procs} CPUs")
+        logger.debug(f"PatternSearcher using {self.procs} CPUs")
 
         self.kb_id = kwargs["kb_id"]
         self.max_predictions = kwargs["max_predictions"]
@@ -612,7 +612,7 @@ class PatternSearcher:
 
         # Hybrid architecture is now ALWAYS enabled
         self.use_hybrid_architecture = True
-        logger.info("ClickHouse/Redis hybrid architecture ENABLED (required mode)")
+        logger.debug("ClickHouse/Redis hybrid architecture ENABLED (required mode)")
 
         # Feature flags for optimization
         self.use_fast_matching = environ.get('KATO_USE_FAST_MATCHING', 'true').lower() == 'true'
@@ -637,7 +637,7 @@ class PatternSearcher:
         # Patterns are loaded lazily on-demand in causalBelief() when needed
         # This avoids unnecessary database queries during initialization
 
-        logger.info(f"PatternSearcher initialized: "
+        logger.debug(f"PatternSearcher initialized: "
                    f"fast_matching={self.use_fast_matching}, "
                    f"token_matching={self.use_token_matching} "
                    f"(lazy pattern loading enabled)")
@@ -687,13 +687,13 @@ class PatternSearcher:
             self.filter_executor.use_token_matching = self.use_token_matching
 
         # Execute pipeline
-        logger.info(f"Executing filter pipeline on state with {len(state)} tokens")
+        logger.debug(f"Executing filter pipeline on state with {len(state)} tokens")
         candidates = self.filter_executor.execute_pipeline()
 
         # Log metrics if enabled
         if self.session_config and getattr(self.session_config, 'enable_filter_metrics', True):
             metrics = self.filter_executor.get_metrics()
-            logger.info(f"Filter pipeline complete: {metrics['final_candidates']} candidates "
+            logger.debug(f"Filter pipeline complete: {metrics['final_candidates']} candidates "
                        f"after {metrics['total_stages']} stages")
 
         # Populate patterns_cache with filtered patterns (use flattened version for matching)
@@ -709,7 +709,7 @@ class PatternSearcher:
                            f"len={len(pattern_data_flat) if pattern_data_flat else 0}, sample={pattern_data_flat[:3] if pattern_data_flat else None}")
 
         self.patterns_count = len(self.patterns_cache)
-        logger.info(f"Loaded {self.patterns_count} filtered patterns into cache")
+        logger.debug(f"Loaded {self.patterns_count} filtered patterns into cache")
 
         return candidates
 
@@ -855,7 +855,7 @@ class PatternSearcher:
         Raises:
             RuntimeError: If target_class_candidates is non-empty.
         """
-        logger.info(f"*** causalBelief called with state={state}, target_class_candidates={target_class_candidates}")
+        logger.debug(f"*** causalBelief called with state={state}, target_class_candidates={target_class_candidates}")
 
         if target_class_candidates:
             # This used to go through the removed MongoDB branch, which raised
@@ -869,7 +869,7 @@ class PatternSearcher:
 
         # No fallback - fail fast if filter pipeline fails
         candidates = list(self.getCandidatesViaFilterPipeline(state))
-        logger.info(f"Filter pipeline returned {len(candidates)} candidates (async)")
+        logger.debug(f"Filter pipeline returned {len(candidates)} candidates (async)")
 
         # Default max_workers to CPU count
         if max_workers is None:

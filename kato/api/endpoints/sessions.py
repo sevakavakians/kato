@@ -173,7 +173,7 @@ async def create_session(request: CreateSessionRequest):
         # true, so the two endpoints disagreed about an identical request body.
         session_config = config_service.normalize_session_config(session_config)
 
-    logger.info(f"Creating session with manager id: {id(app_state.session_manager)}")
+    logger.debug(f"Creating session with manager id: {id(app_state.session_manager)}")
     logger.debug(f"Calling session_manager.create_session for node: {request.node_id}")
     session = await app_state.session_manager.create_session(
         node_id=request.node_id,
@@ -269,7 +269,7 @@ async def get_session_info(session_id: str):
     from kato.config.configuration_service import get_configuration_service
     from kato.services.kato_fastapi import app_state
 
-    logger.info(f"Getting session info for: {session_id}")
+    logger.debug(f"Getting session info for: {session_id}")
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
@@ -353,7 +353,7 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
 
     # Extract config from request - it comes as {"config": {...}}
     config = request_data.get('config', request_data)
-    logger.info(f"Extracted config: {config}")
+    logger.debug(f"Extracted config: {config}")
     # Keys that are not configuration fields are never applied; say which.
     ignored_keys = SessionConfiguration.ignored_keys(config) if isinstance(config, dict) else []
 
@@ -403,9 +403,9 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
 
     # Save the updated session to Redis. Nothing durable happened yet, so a
     # failure is a retryable 503.
-    logger.info("Saving updated session to Redis")
+    logger.debug("Saving updated session to Redis")
     await _commit_session(session, operation="update_config")
-    logger.info(f"Session saved successfully with config: {session.session_config.get_config_only()}")
+    logger.debug(f"Session saved successfully with config: {session.session_config.get_config_only()}")
 
     # Note: Processors are stateless and receive config as parameters.
     # The updated config will be used on the next observe/prediction call.
@@ -464,10 +464,10 @@ async def observe_in_session(
             raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
         # Get node's processor (isolated per node) with session configuration
-        logger.info(f"DEBUG CONCURRENT: Session node_id: {session.node_id}, session_id: {session_id}")
-        logger.info(f"Getting processor for node {session.node_id} with session config: {session.session_config.get_config_only()}")
+        logger.debug(f"Observe: session node_id: {session.node_id}, session_id: {session_id}")
+        logger.debug(f"Getting processor for node {session.node_id} with session config: {session.session_config.get_config_only()}")
         processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
-        logger.info(f"DEBUG CONCURRENT: Got processor with ID: {processor.id}")
+        logger.debug(f"Observe: got processor with ID: {processor.id}")
 
         # Process observation - NO PROCESSOR LOCK NEEDED (stateless processor)
         # Processor accepts session state as parameter and returns new state
@@ -964,7 +964,7 @@ async def observe_sequence_in_session(
 
         # NO PROCESSOR LOCK NEEDED (stateless processor)
         # Process entire sequence with stateless state chaining
-        logger.info(f"Processing sequence of {len(data.observations)} observations in session {session_id}")
+        logger.debug(f"Processing sequence of {len(data.observations)} observations in session {session_id}")
 
         # Start heartbeat for large batches to prevent session expiration during long operations
         heartbeat_task = None
@@ -1107,7 +1107,7 @@ async def observe_sequence_in_session(
                     current_state.apply_learn_result()
                     auto_learned_patterns.append(final_learned_pattern)
                     log_events.append(("learn", final_learned_pattern, events_in_stm))
-                    logger.info(f"Learned final pattern: {final_learned_pattern}")
+                    logger.debug(f"Learned final pattern: {final_learned_pattern}")
 
             final_stm_length = len(current_state.stm)
 

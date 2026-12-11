@@ -144,7 +144,7 @@ class FilterPipelineExecutor:
             "applied": bound.applied,
             "reason": bound.reason,
         })
-        logger.info(
+        logger.debug(
             "Retrieved %d candidate patterns (recall bound applied=%s, reason=%s, %.1fms)",
             len(candidates), bound.applied, bound.reason, elapsed_ms
         )
@@ -189,7 +189,7 @@ class FilterPipelineExecutor:
                     len(violations), self.recall_threshold, violations[:5]
                 )
             else:
-                logger.info(
+                logger.debug(
                     "Recall bound audit clean: %d of %d patterns dropped, none reachable",
                     len(dropped), len(full)
                 )
@@ -218,7 +218,7 @@ class FilterPipelineExecutor:
             Set of pattern names that passed all filters
         """
         if not self.filter_pipeline:
-            logger.info("Empty filter pipeline, querying all patterns from database")
+            logger.debug("Empty filter pipeline, querying all patterns from database")
             return self._get_all_patterns()
 
         candidates: Optional[Set[str]] = None
@@ -244,7 +244,7 @@ class FilterPipelineExecutor:
                 is_db_filter = filter_instance.is_database_filter()
                 is_hybrid = filter_instance.is_hybrid_filter()
 
-                logger.info(
+                logger.debug(
                     f"Filter '{filter_name}': is_database={is_db_filter}, "
                     f"is_hybrid={is_hybrid}, initial_candidates={len(candidates) if candidates else 0}"
                 )
@@ -253,7 +253,7 @@ class FilterPipelineExecutor:
                 if is_db_filter:
                     candidates_before = len(candidates) if candidates else 0
                     candidates = self._execute_database_filter(filter_instance, candidates)
-                    logger.info(
+                    logger.debug(
                         f"Filter '{filter_name}' DB stage: {candidates_before} → {len(candidates)} candidates"
                     )
 
@@ -267,18 +267,18 @@ class FilterPipelineExecutor:
                     # pipeline queries. (It used to raise, the raise was
                     # swallowed below, and the prediction came back empty.)
                     if candidates is None:
-                        logger.info(
+                        logger.debug(
                             f"Python-side filter '{filter_name}' is first; starting from all candidates"
                         )
                         candidates = self._get_all_patterns()
 
                     # Run Python-side filtering
                     candidates_before_python = len(candidates)
-                    logger.info(
+                    logger.debug(
                         f"Filter '{filter_name}' running Python stage on {candidates_before_python} candidates"
                     )
                     candidates = filter_instance.filter_python(candidates, self.patterns_cache)
-                    logger.info(
+                    logger.debug(
                         f"Filter '{filter_name}' Python stage: {candidates_before_python} → {len(candidates)} candidates"
                     )
 
@@ -309,7 +309,7 @@ class FilterPipelineExecutor:
 
             # Log metrics if enabled
             if self.config.enable_filter_metrics:
-                logger.info(
+                logger.debug(
                     f"Filter '{filter_name}': {candidate_count} candidates ({stage_time:.1f}ms)"
                 )
 
@@ -323,7 +323,7 @@ class FilterPipelineExecutor:
 
             # Early exit if no candidates
             if candidate_count == 0:
-                logger.info("No candidates remaining, stopping pipeline early")
+                logger.debug("No candidates remaining, stopping pipeline early")
                 break
 
         if candidates is None:
@@ -333,7 +333,7 @@ class FilterPipelineExecutor:
         # Log total pipeline time
         pipeline_time = (time.time() - pipeline_start) * 1000
         final_count = len(candidates) if candidates else 0
-        logger.info(
+        logger.debug(
             f"Filter pipeline complete: {final_count} final candidates "
             f"({pipeline_time:.1f}ms total)"
         )

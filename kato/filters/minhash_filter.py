@@ -198,7 +198,7 @@ class MinHashFilter(PatternFilter):
         Returns:
             Filtered set of patterns with estimated Jaccard >= threshold
         """
-        logger.info(
+        logger.debug(
             f"MinHash Python-side filtering: {len(candidates)} candidates, "
             f"threshold={self.threshold}"
         )
@@ -240,7 +240,7 @@ class MinHashFilter(PatternFilter):
                     f"jaccard={estimated_jaccard:.3f} < {self.threshold}"
                 )
 
-        logger.info(
+        logger.debug(
             f"MinHash Python-side filtering complete: {len(candidates)} candidates → "
             f"{len(filtered)} patterns (threshold={self.threshold})"
         )

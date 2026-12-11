@@ -207,7 +207,11 @@ service (where the outcome depends on which worker happens to accept a
 connection), each test is parametrized over `KATO_WORKERS` ∈ {1, 2, 4}: a
 module-scoped fixture launches a throwaway `kato:latest` container per value
 on the compose network, copying the running `kato` container's environment so
-only the variable under test differs.
+only the variable under test differs. Each container also gets its own
+throwaway Redis: the WebSocket events channel and the active-sessions index are
+shared by every KATO process on a Redis, so on the shared one the tests would
+also see every other test's sessions. With their own Redis they see only their
+own traffic, however many tests run in parallel.
 
 Determinism comes from three things: the fixture verifies the worker count
 from uvicorn's `Started server process [pid]` lines; `/health` and the
@@ -217,10 +221,19 @@ of them; and `/sessions/count` is read only after its cache TTL. A cross-worker
 delivery gap therefore fails on every run, with the missed worker pids in the
 assertion message.
 
-Requirements: docker CLI, the `kato:latest` image, and the compose `kato`
-container running (`./start.sh start`). The module skips itself otherwise.
-Override the image or reference container with `KATO_TOPOLOGY_IMAGE` /
+Requirements: docker CLI, the `kato:latest` and `redis:7.4.12-alpine` images,
+and the compose `kato` container running (`./start.sh start`). The module skips
+itself otherwise. Override the images or reference container with
+`KATO_TOPOLOGY_IMAGE` / `KATO_TOPOLOGY_REDIS_IMAGE` /
 `KATO_TOPOLOGY_REFERENCE_CONTAINER`.
+
+Tests that must check shared, global state on the shared service, such as
+`/sessions/count` in `test_session_management.py`, use the churn-proof checks
+in `tests/tests/fixtures/session_index.py`. They check exact membership of
+their own sessions in the active-sessions index, and that every worker's count
+equals the index size, read in a window of a few milliseconds in which the
+index did not move. They pass under parallel runs and still fail when a worker
+serves a stale or wrong count.
 
 ## Current Test Status
 

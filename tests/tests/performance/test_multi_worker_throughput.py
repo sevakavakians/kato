@@ -30,7 +30,6 @@ import time
 import uuid
 
 import pytest
-import redis
 import requests
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -52,7 +51,6 @@ REQUEST_TIMEOUT = float(os.environ.get("KATO_PERF_REQUEST_TIMEOUT", "60"))
 WORKER_COUNTS = (1, 4)
 
 CLICKHOUSE_URL = os.environ.get("KATO_TEST_CLICKHOUSE_URL", "http://localhost:8123")
-REDIS_URL = os.environ.get("KATO_TEST_REDIS_URL", "redis://localhost:6379/0")
 
 
 def _ch(query: str, **params) -> str:
@@ -144,7 +142,7 @@ def run_workload(topology: KatoTopology) -> dict:
 
         rows = int(_ch("SELECT count() FROM kato.patterns_data WHERE kb_id = {kb:String}", kb=kb_id))
         distinct = int(_ch("SELECT uniqExact(name) FROM kato.patterns_data WHERE kb_id = {kb:String}", kb=kb_id))
-        r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+        r = topology.redis()  # the topology container writes to its own Redis
         redis_patterns = sum(1 for _ in r.scan_iter(match=f"{escape_glob(kb_id)}:frequency:*", count=5000))
         shared_freq = int(r.get(f"{kb_id}:frequency:{shared_name}") or 0)
 

@@ -18,6 +18,12 @@ import time
 import uuid
 
 import pytest
+from fixtures.endpoints import redis_client
+from fixtures.session_index import (
+    ACTIVE_SESSIONS_INDEX,
+    every_worker_matches_index,
+    read_count_over_fresh_connections,
+)
 
 from kato.exceptions import SessionNotFoundError
 
@@ -226,25 +232,28 @@ class TestSessionLifecycle:
 
     @pytest.mark.asyncio
     async def test_session_cleanup(self, kato_client):
-        """Test manual session cleanup.
+        """Deleted sessions are gone, and /sessions/count follows on every worker.
 
-        /sessions/count is served from a per-process TTL cache
-        (SESSION_COUNT_CACHE_TTL_SECONDS, default 5s), and the service runs
-        several uvicorn workers. A count read inside the TTL may be stale on
-        whichever worker answers, so the contract under test is: once the TTL
-        has elapsed, every worker reports the true count. Each read is made
-        after the TTL and repeated enough times to reach every worker.
+        /sessions/count is the size of one Redis SET shared by every KATO
+        process on this Redis, served from a per-process TTL cache
+        (SESSION_COUNT_CACHE_TTL_SECONDS, default 5s) by several uvicorn
+        workers. Other tests create and delete sessions at the same time, so
+        the global count is not this test's to predict. It checks instead:
+
+        1. Membership: its sessions are in the index after creation and gone
+           after deletion - exact, whatever else moves.
+        2. Agreement: once the cache TTL has elapsed, every worker's count
+           equals the index size, read in a window in which the index did not
+           move (fixtures/session_index.py). With (1), the count includes the
+           new sessions and drops them once deleted.
         """
         cache_ttl = float(os.environ.get('SESSION_COUNT_CACHE_TTL_SECONDS', '5'))
-        settle = cache_ttl + 0.5
-        reads_per_check = 16
+        index = redis_client()
 
-        async def read_settled_count() -> int:
-            await asyncio.sleep(settle)
-            counts = [await kato_client.get_active_session_count() for _ in range(reads_per_check)]
-            assert len(set(counts)) == 1, \
-                f"Workers disagree on active session count after cache TTL: {sorted(set(counts))}"
-            return counts[0]
+        def every_worker_reports_the_index_size() -> int:
+            return every_worker_matches_index(
+                lambda: read_count_over_fresh_connections(kato_client.base_url, reads=32),
+                index, settle=cache_ttl + 0.5)
 
         # Create sessions
         sessions = []
@@ -256,23 +265,24 @@ class TestSessionLifecycle:
                 session['session_id'],
                 {"strings": [f"data_{i}"]}
             )
+        session_ids = [session['session_id'] for session in sessions]
 
-        # Get active session count (after the cache TTL, so it includes ours)
-        initial_count = await read_settled_count()
-        assert initial_count >= 5
+        missing = [sid for sid in session_ids if not index.sismember(ACTIVE_SESSIONS_INDEX, sid)]
+        assert not missing, f"created sessions missing from the active-sessions index: {missing}"
+        await asyncio.to_thread(every_worker_reports_the_index_size)
 
         # Delete sessions
-        for session in sessions:
-            await kato_client.delete_session(session['session_id'])
+        for session_id in session_ids:
+            await kato_client.delete_session(session_id)
 
         # Verify sessions are gone
-        for session in sessions:
+        for session_id in session_ids:
             with pytest.raises(SessionNotFoundError):
-                await kato_client.get_session_stm(session['session_id'])
+                await kato_client.get_session_stm(session_id)
 
-        # Active count should be reduced on every worker once the TTL elapses
-        final_count = await read_settled_count()
-        assert final_count == initial_count - 5
+        remaining = [sid for sid in session_ids if index.sismember(ACTIVE_SESSIONS_INDEX, sid)]
+        assert not remaining, f"deleted sessions still in the active-sessions index: {remaining}"
+        await asyncio.to_thread(every_worker_reports_the_index_size)
 
     @pytest.mark.asyncio
     async def test_session_extension(self, kato_client):

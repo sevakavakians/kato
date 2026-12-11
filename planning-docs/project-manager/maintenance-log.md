@@ -3979,3 +3979,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - Release deferred (DECISION-067)
 - Updated SPRINT_BACKLOG.md (release plan paragraph, Last Updated), SESSION_STATE.md (current task, next action, Last Updated) and DECISIONS.md (DECISION-067). Nothing released or deployed; code untouched.
+
+## 2026-12-11 - PR #51 parallel-safe tests; cleanup done; PR #40 merged
+- Updated SPRINT_BACKLOG.md (follow-up (a) done in PR #51 awaiting merge, cleanup done, PR #40 merged, Last Updated) and SESSION_STATE.md (current task, Last Updated). Code untouched, nothing committed.

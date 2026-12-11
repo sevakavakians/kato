@@ -19,9 +19,19 @@ Determinism:
 - /sessions/count is read only after its cache TTL has elapsed, so every
   worker must have recomputed from the shared Redis index.
 
-Requires the docker CLI, the kato:latest image, and the compose `kato`
-container (its environment and network are copied so the test containers are
-configured identically apart from the variables under test).
+Isolation: the WebSocket events channel and the active-sessions index are
+shared by every KATO process on a Redis. So each test container gets its own
+throwaway Redis, and its clients and counts see only this module's traffic,
+however many other tests run at the same time (pytest-xdist may also start one
+container per worker count on several workers). As a second line, clients skip
+events for sessions the test did not create (the first event for its own
+session must still be the expected one), and count checks compare against the
+index in a window in which it did not move.
+
+Requires the docker CLI, the kato:latest image, the Redis image, and the
+compose `kato` container (its environment and network are copied so the test
+containers are configured identically apart from the variables under test and
+their own Redis).
 """
 
 import asyncio
@@ -39,15 +49,19 @@ import pytest
 import redis
 import requests
 import websockets
+from fixtures.session_index import (
+    ACTIVE_SESSIONS_INDEX,
+    every_worker_matches_index,
+    read_count_over_fresh_connections,
+)
 
 logger = logging.getLogger(__name__)
 
 WORKER_COUNTS = (1, 2, 4)
 IMAGE = os.environ.get("KATO_TOPOLOGY_IMAGE", "kato:latest")
 REFERENCE_CONTAINER = os.environ.get("KATO_TOPOLOGY_REFERENCE_CONTAINER", "kato")
-REDIS_URL = os.environ.get("KATO_TEST_REDIS_URL", "redis://localhost:6379/0")
-# RedisSessionManager.active_sessions_key: one SET shared by every KATO process on this Redis.
-ACTIVE_SESSIONS_INDEX = "kato:session:_active_index"
+# Each test container's own Redis (the version the stacks run).
+REDIS_IMAGE = os.environ.get("KATO_TOPOLOGY_REDIS_IMAGE", "redis:7.4.12-alpine")
 # Short cache TTL keeps the count tests fast; the contract (converges within
 # the TTL on every worker) is the same for any value.
 SESSION_COUNT_CACHE_TTL = 2.0
@@ -74,7 +88,7 @@ def _free_port() -> int:
 
 
 class KatoTopology:
-    """A throwaway KATO container running a specific number of uvicorn workers."""
+    """A throwaway KATO container, with its own Redis, running N uvicorn workers."""
 
     def __init__(self, workers: int):
         self.workers = workers
@@ -82,6 +96,9 @@ class KatoTopology:
         self.port = _free_port()
         self.base_url = f"http://127.0.0.1:{self.port}"
         self.ws_url = f"ws://127.0.0.1:{self.port}/ws/events"
+        self.redis_name = f"{self.name}-redis"
+        self.redis_port = _free_port()
+        self.redis_url = f"redis://127.0.0.1:{self.redis_port}/0"  # from the test process
         self.session_count_cache_ttl = SESSION_COUNT_CACHE_TTL
         self.worker_pids: set[int] = set()
 
@@ -91,14 +108,19 @@ class KatoTopology:
         env, network = self._reference_config()
         env["KATO_WORKERS"] = str(self.workers)
         env["SESSION_COUNT_CACHE_TTL_SECONDS"] = str(self.session_count_cache_ttl)
+        env["REDIS_URL"] = f"redis://{self.redis_name}:6379/0"
 
-        cmd = ["run", "-d", "--rm", "--name", self.name, "--network", network,
-               "-p", f"127.0.0.1:{self.port}:8000"]
-        for key, value in sorted(env.items()):
-            cmd += ["-e", f"{key}={value}"]
-        cmd.append(IMAGE)
-        _docker(*cmd)
         try:
+            _docker("run", "-d", "--rm", "--name", self.redis_name, "--network", network,
+                    "-p", f"127.0.0.1:{self.redis_port}:6379", REDIS_IMAGE,
+                    "redis-server", "--save", "", "--appendonly", "no")
+            self._wait_for_redis()
+            cmd = ["run", "-d", "--rm", "--name", self.name, "--network", network,
+                   "-p", f"127.0.0.1:{self.port}:8000"]
+            for key, value in sorted(env.items()):
+                cmd += ["-e", f"{key}={value}"]
+            cmd.append(IMAGE)
+            _docker(*cmd)
             self._wait_until_all_workers_ready()
         except Exception:
             self.stop()
@@ -106,6 +128,10 @@ class KatoTopology:
 
     def stop(self) -> None:
         _docker("rm", "-f", self.name, check=False)
+        _docker("rm", "-f", self.redis_name, check=False)
+
+    def redis(self) -> redis.Redis:
+        return redis.Redis.from_url(self.redis_url, decode_responses=True)
 
     def logs(self) -> str:
         result = _docker("logs", self.name, check=False)
@@ -136,6 +162,17 @@ class KatoTopology:
             if key not in _ENV_BLOCKLIST:
                 env[key] = value
         return env, network.strip()
+
+    def _wait_for_redis(self) -> None:
+        deadline = time.time() + 30
+        while True:
+            try:
+                if self.redis().ping():
+                    return
+            except redis.RedisError:
+                if time.time() > deadline:
+                    raise
+            time.sleep(0.2)
 
     def _wait_until_all_workers_ready(self) -> None:
         """Ready means every worker logged startup complete and /health answers."""
@@ -170,13 +207,7 @@ class KatoTopology:
 
     def read_count_from_each_worker(self) -> list[int]:
         """Read /sessions/count over fresh connections, enough to reach every worker."""
-        counts = []
-        for _ in range(8 * self.workers):
-            resp = requests.get(f"{self.base_url}/sessions/count", timeout=5,
-                                headers={"Connection": "close"})
-            resp.raise_for_status()
-            counts.append(resp.json()["active_session_count"])
-        return counts
+        return read_count_over_fresh_connections(self.base_url, reads=8 * self.workers)
 
     def health_pids(self, samples: int) -> set[int]:
         pids = set()
@@ -203,9 +234,29 @@ class WsClient:
     def __init__(self, ws, pid: int):
         self.ws = ws
         self.pid = pid
+        self.other_sessions_skipped = 0
 
-    async def next_event(self):
-        return json.loads(await asyncio.wait_for(self.ws.recv(), timeout=EVENT_TIMEOUT))
+    async def next_event_for(self, session_id: str) -> dict | None:
+        """The next event about `session_id`, or None if none arrives in EVENT_TIMEOUT.
+
+        Events about other sessions (other tests share the events channel) are
+        skipped and counted; the deadline covers the whole wait, so a flood of
+        them cannot stretch it.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + EVENT_TIMEOUT
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return None
+            try:
+                event = json.loads(await asyncio.wait_for(self.ws.recv(), timeout=remaining))
+            except asyncio.TimeoutError:
+                return None
+            data = event.get("data")
+            if isinstance(data, dict) and data.get("session_id") == session_id:
+                return event
+            self.other_sessions_skipped += 1
 
 
 async def _connect_clients_spanning_workers(topology: KatoTopology) -> list[WsClient]:
@@ -249,16 +300,19 @@ async def _close_all(clients: list[WsClient]) -> None:
 
 
 async def _collect(clients: list[WsClient], event_type: str, session_id: str) -> tuple[list[dict], list[int]]:
-    """Return (events received, pids of clients that saw nothing)."""
+    """Return (events received, pids of clients that saw nothing).
+
+    Only events about `session_id` count. The first one each client receives
+    must be `event_type`, so an out-of-order or wrong event still fails.
+    """
     received, missed = [], []
     for client in clients:
-        try:
-            event = await client.next_event()
-        except asyncio.TimeoutError:
+        event = await client.next_event_for(session_id)
+        if event is None:
             missed.append(client.pid)
             continue
-        assert event["event_type"] == event_type, event
-        assert event["data"]["session_id"] == session_id, event
+        assert event["event_type"] == event_type, (
+            f"first event for {session_id} on worker pid {client.pid} was not {event_type}: {event}")
         received.append(event)
     return received, missed
 
@@ -360,42 +414,33 @@ async def test_client_sees_full_session_lifecycle_in_order(topology: KatoTopolog
 def test_session_count_converges_on_every_worker(topology: KatoTopology):
     """After the count cache TTL, every worker reports the true active-session count.
 
-    The index is one Redis SET shared by every KATO process on this Redis, so
-    other actors (expiry sweeps, other test containers) can change it at any
-    time. Two churn-proof checks:
+    The container's own Redis holds only this module's sessions, and this
+    module's tests run one at a time in one process, so the count is exact:
 
     1. Membership: the sessions this test creates are in the index right after
-       creation and gone right after deletion - exact, whatever else moves.
-    2. Agreement: in a quiet window, every worker's /sessions/count equals the
-       index cardinality read at the same moment. Churn is bursty, so a window
-       in which the truth did not move is retried for, bounded.
+       creation and gone right after deletion.
+    2. Agreement: once the TTL has elapsed, every worker's /sessions/count
+       equals the index size (fixtures/session_index.py).
+    3. Arithmetic: the agreed count rises by exactly 5 and falls back.
     """
     settle = topology.session_count_cache_ttl + 0.5
-    r = redis.Redis.from_url(REDIS_URL, decode_responses=True)
+    r = topology.redis()
 
-    def workers_agree_with_truth(attempts: int = 5) -> int:
+    def workers_agree_with_truth() -> int:
         """Return the agreed count; fail if no quiet window is found."""
-        last = None
-        for _ in range(attempts):
-            time.sleep(settle)
-            before = r.scard(ACTIVE_SESSIONS_INDEX)
-            counts = topology.read_count_from_each_worker()
-            after = r.scard(ACTIVE_SESSIONS_INDEX)
-            if before == after and set(counts) == {before}:
-                return before
-            last = (before, after, sorted(set(counts)))
-        pytest.fail(f"no quiet window in which every worker matched the index: last (truth before, truth after, worker reports) = {last}")
+        return every_worker_matches_index(topology.read_count_from_each_worker, r, settle)
 
-    workers_agree_with_truth()
+    baseline = workers_agree_with_truth()
 
     created = [topology.create_session(f"topology_count_{i}") for i in range(5)]
     assert all(r.sismember(ACTIVE_SESSIONS_INDEX, sid) for sid in created), "created sessions missing from the index"
-    workers_agree_with_truth()
+    assert workers_agree_with_truth() == baseline + 5
 
     for session_id in created:
         topology.delete_session(session_id)
     assert not any(r.sismember(ACTIVE_SESSIONS_INDEX, sid) for sid in created), "deleted sessions still in the index"
-    workers_agree_with_truth()
+    assert workers_agree_with_truth() == baseline
+
 
 # ---------------------------------------------------------------------------
 # Per-request state: sessions on one node never see each other's STM

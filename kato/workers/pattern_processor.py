@@ -755,52 +755,6 @@ class PatternProcessor:
         logger.debug(f"Rolling window: STM maintained at length {len(self.STM)}")
         return
 
-    def symbolFrequency(self, symbol: str) -> int:
-        """Get the frequency count for a symbol.
-
-        Args:
-            symbol: Symbol name to look up.
-
-        Returns:
-            Frequency count of the symbol.
-        """
-        # Use batch query for better performance
-        # No fallback - fail fast if Redis is unavailable
-        symbol_stats = self.query_manager.get_symbol_frequencies_batch([symbol])
-        return symbol_stats.get(symbol, 0)
-
-    def symbolProbability(self, symbol: str, total_unique_patterns: int) -> float:
-        """Calculate the probability of a symbol appearing in patterns.
-
-        Args:
-            symbol: Symbol name to calculate probability for.
-            total_unique_patterns: Total number of unique patterns (NOT frequency-weighted).
-
-        Returns:
-            Probability value between 0.0 and 1.0.
-        """
-        # FIX: Use pattern_member_frequency / total_unique_patterns for compatible units
-        # This gives us the probability that a randomly selected pattern contains this symbol
-
-        # Use batch query for better performance
-        # No fallback - fail fast if Redis is unavailable
-        symbol_stats = self.query_manager.get_symbol_frequencies_batch([symbol])
-        symbol_data = symbol_stats.get(symbol, {})
-        pattern_member_frequency = symbol_data.get('pattern_member_frequency', 0)
-        return float(pattern_member_frequency / total_unique_patterns) if total_unique_patterns > 0 else 0.0
-
-    def patternProbability(self, freq: int, total_pattern_frequencies: int) -> float:
-        """Calculate the probability of a pattern based on its frequency.
-
-        Args:
-            freq: Frequency of the specific pattern.
-            total_pattern_frequencies: Total frequency across all patterns.
-
-        Returns:
-            Probability value between 0.0 and 1.0.
-        """
-        return float(freq/total_pattern_frequencies) if total_pattern_frequencies > 0 else 0.0
-
     def _compute_affinity_weights(
         self,
         state: list[str],

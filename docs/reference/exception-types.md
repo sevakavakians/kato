@@ -1,150 +1,76 @@
 # Exception Types Reference
 
-Python exception hierarchy for KATO errors.
+The Python exceptions KATO raises, all defined in `kato/exceptions/__init__.py`,
+and the HTTP status each one becomes.
 
 ## Exception Hierarchy
 
 ```
 KatoBaseException
-├── ConfigurationError
-│   ├── InvalidConfigurationError
-│   └── MissingConfigurationError
-├── ProcessingError
-│   ├── ObservationError
-│   ├── PatternError
-│   └── PredictionError
-├── StorageError
-│   ├── DatabaseError
-│   ├── VectorStoreError
-│   └── CacheError
-└── ValidationError
-    ├── VectorDimensionError
-    └── ParameterValidationError
+├── KatoV2Exception              (handled by kato_v2_exception_handler)
+│   ├── StorageError             503  a store could not answer; nothing durable happened, retry is safe
+│   ├── DataConsistencyError     500  something durable happened; context says what and how to recover
+│   ├── ValidationError          422
+│   ├── ConcurrencyError         409
+│   ├── RetiredPatternError      409  the pattern is retired on this node; un-retire it to learn it again
+│   ├── SessionNotFoundError     404
+│   ├── SessionExpiredError      410
+│   ├── SessionLimitExceededError 429
+│   ├── RateLimitExceededError   429  (with Retry-After)
+│   ├── DatabaseConnectionError  503
+│   ├── CircuitBreakerOpenError  503  (with Retry-After)
+│   ├── ResourceExhaustedError   507
+│   └── KatoTimeoutError         504
+├── VectorDimensionError         400  mapped by the observe endpoints
+├── ObservationError             500
+├── LearningError                500
+├── PatternProcessingError       500
+├── PredictionError              500
+├── ResourceNotFoundError        500
+├── MemoryOperationError         500
+└── ConfigurationError           500
 ```
+
+Some `KatoV2Exception` subclasses (session expiry, limits, rate limiting,
+circuit breaking, timeouts, resource exhaustion) are part of the error contract
+but no code path raises them today; their status mappings are kept so that a
+future raise site returns the documented status.
+
+`StorageError` and `DataConsistencyError` are the error contract for data
+safety: see [API Reference](api/README.md) for the response bodies and their
+`context` fields (`persisted`, `not_persisted`, `safe_recovery`).
 
 ## Base Exception
 
 ### KatoBaseException
 
-**Description**: Base class for all KATO exceptions
-
 **Attributes**:
-- `message`: Error message
-- `context`: Additional context dictionary
+- `message`: error message
+- `error_code`: stable code (e.g. `STORAGE_ERROR`, `VALIDATION_ERROR`)
+- `context`: dictionary of details for the client
+- `trace_id`: request trace id, when known
 
-**Usage**:
-
-```python
-class KatoBaseException(Exception):
-    def __init__(self, message: str, context: dict = None):
-        self.message = message
-        self.context = context or {}
-        super().__init__(self.message)
-```
-
-## Configuration Exceptions
-
-### ConfigurationError
-
-**Description**: Base for configuration-related errors
-
-**Subclasses**:
-- `InvalidConfigurationError`: Invalid configuration value
-- `MissingConfigurationError`: Required configuration missing
-
-**Example**:
-
-```python
-raise InvalidConfigurationError(
-    "recall_threshold must be > 0.0 and <= 1.0",
-    context={"value": 1.5}
-)
-```
-
-## Processing Exceptions
-
-### ProcessingError
-
-**Description**: Base for processing-related errors
-
-**Subclasses**:
-- `ObservationError`: Observation processing failed
-- `PatternError`: Pattern creation/retrieval failed
-- `PredictionError`: Prediction generation failed
-
-**Example**:
-
-```python
-raise ObservationError(
-    "Failed to process observation",
-    context={"observation_id": "obs_123"}
-)
-```
-
-## Storage Exceptions
-
-### StorageError
-
-**Description**: Base for storage-related errors
-
-**Subclasses**:
-- `DatabaseError`: ClickHouse operations failed
-- `VectorStoreError`: Qdrant operations failed
-- `CacheError`: Redis operations failed
-
-**Example**:
-
-```python
-raise DatabaseError(
-    "Failed to connect to ClickHouse",
-    context={"host": "localhost", "port": 8123}
-)
-```
-
-## Validation Exceptions
-
-### ValidationError
-
-**Description**: Base for validation errors
-
-**Subclasses**:
-- `VectorDimensionError`: Vector dimension mismatch
-- `ParameterValidationError`: Invalid parameter value
+`KatoV2Exception` subclasses go through `kato_v2_exception_handler`
+(`kato/exceptions/handlers.py`), which maps the class to its status, adds
+recovery suggestions, and returns `{"error": {"code", "message", "context",
+"trace_id", ...}}`. Other `KatoBaseException` subclasses reach the generic
+handler and return 500.
 
 ### VectorDimensionError
 
-**Description**: Vector dimension mismatch (expected: 768)
-
-**Attributes**:
-- `expected_dimension`: Expected dimension (768)
-- `actual_dimension`: Actual dimension
-- `vector_name`: Vector symbol name
+**Description**: an observed vector's length differs from the node's vector
+collection (or the vectors of one observation differ in length). The observe
+and observe-sequence endpoints return 400 with the expected and actual
+dimensions; nothing is staged.
 
 **Example**:
 
 ```python
 raise VectorDimensionError(
     "Vector dimension mismatch",
-    context={
-        "expected_dimension": 768,
-        "actual_dimension": 512,
-        "vector_name": "VCTR|abc123..."
-    }
+    expected_dim=768,
+    actual_dim=512,
 )
-```
-
-**HTTP Response** (400):
-
-```json
-{
-  "detail": {
-    "error": "VectorDimensionError",
-    "message": "Vector dimension mismatch",
-    "expected_dimension": 768,
-    "actual_dimension": 512,
-    "vector_name": "VCTR|abc123..."
-  }
-}
 ```
 
 ## Exception Handling
@@ -152,18 +78,15 @@ raise VectorDimensionError(
 ### Catching Specific Exceptions
 
 ```python
-from kato.exceptions import VectorDimensionError, ConfigurationError
+from kato.exceptions import StorageError, VectorDimensionError
 
 try:
-    processor.observe(observation)
+    result = await processor.observe(observation, session_state=state, config=config)
 except VectorDimensionError as e:
-    print(f"Vector dimension error: {e.message}")
-    print(f"Expected: {e.context['expected_dimension']}")
-    print(f"Got: {e.context['actual_dimension']}")
-except ConfigurationError as e:
-    print(f"Configuration error: {e.message}")
-except Exception as e:
-    print(f"Unexpected error: {e}")
+    print(f"Vector dimension error: {e.message} {e.context}")
+except StorageError:
+    # Nothing durable happened: retrying the same request is safe.
+    raise
 ```
 
 ### Logging with Context
@@ -174,32 +97,10 @@ import logging
 logger = logging.getLogger(__name__)
 
 try:
-    pattern_name = learn_pattern(stm)
-except PatternError as e:
-    logger.error(
-        f"Pattern error: {e.message}",
-        extra={"context": e.context}
-    )
+    pattern_name = pattern_operations.learn_pattern_from(stm, emotives, metadata)
+except LearningError as e:
+    logger.error(f"Learning failed: {e.message}", extra={"context": e.context})
     raise
-```
-
-### Converting to HTTP Errors
-
-```python
-from fastapi import HTTPException
-from kato.exceptions import VectorDimensionError
-
-try:
-    result = await processor.observe(observation)
-except VectorDimensionError as e:
-    raise HTTPException(
-        status_code=400,
-        detail={
-            "error": "VectorDimensionError",
-            "message": e.message,
-            **e.context
-        }
-    )
 ```
 
 ## See Also

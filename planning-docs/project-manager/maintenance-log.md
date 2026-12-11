@@ -3985,3 +3985,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - Code-hygiene programme approved (DECISION-068)
 - Updated DECISIONS.md (DECISION-068), SPRINT_BACKLOG.md (programme section H0-H5, out-of-scope items, items 70-80 and related tagged with waves, 11 stale entries closed, Last Updated) and SESSION_STATE.md (current task, Last Updated). Code untouched, nothing committed.
+
+## 2026-12-11 - Hygiene waves H0 and H1 done (PRs #52, #53)
+- Updated SPRINT_BACKLOG.md (H0/H1 marked DONE with PRs, evidence, logging_config.py deviation, bloom_filter.py moved to H2, metadata-upsert observation, Last Updated) and SESSION_STATE.md (current task, next action H2, Last Updated). H2-H5 remain NOT STARTED. Code untouched, nothing committed.

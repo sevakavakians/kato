@@ -108,29 +108,6 @@ class VectorStoreFactory:
         except ImportError:
             logger.debug("Qdrant store not available")
 
-        # MongoDB store removed - use Qdrant for vector storage
-
-        # Try to import and register FAISS (if implemented)
-        try:
-            from .faiss_store import FAISSStore
-            cls.register_store("faiss", FAISSStore)
-        except ImportError:
-            logger.debug("FAISS store not available")
-
-        # Try to import and register Milvus (if implemented)
-        try:
-            from .milvus_store import MilvusStore
-            cls.register_store("milvus", MilvusStore)
-        except ImportError:
-            logger.debug("Milvus store not available")
-
-        # Try to import and register Weaviate (if implemented)
-        try:
-            from .weaviate_store import WeaviateStore
-            cls.register_store("weaviate", WeaviateStore)
-        except ImportError:
-            logger.debug("Weaviate store not available")
-
     @classmethod
     def list_backends(cls) -> list:
         """List available vector store backends"""

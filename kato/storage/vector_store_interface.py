@@ -419,42 +419,6 @@ class VectorStore(ABC):
         """
         pass
 
-    @abstractmethod
-    async def backup_collection(
-        self,
-        collection_name: str,
-        backup_path: str
-    ) -> bool:
-        """
-        Backup a collection to a file.
-
-        Args:
-            collection_name: Name of the collection
-            backup_path: Path to save the backup
-
-        Returns:
-            True if backup successful, False otherwise
-        """
-        pass
-
-    @abstractmethod
-    async def restore_collection(
-        self,
-        collection_name: str,
-        backup_path: str
-    ) -> bool:
-        """
-        Restore a collection from a backup.
-
-        Args:
-            collection_name: Name of the collection
-            backup_path: Path to the backup file
-
-        Returns:
-            True if restore successful, False otherwise
-        """
-        pass
-
     # Synchronous convenience methods
     def add_vector_sync(
         self,

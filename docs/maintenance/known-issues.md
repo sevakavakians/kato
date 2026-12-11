@@ -44,16 +44,13 @@
 ## Feature Enhancements (Future) 💡
 
 ### 3. Additional Vector Database Backends
-**Status**: Architecture Ready
+**Status**: Not implemented
 **Priority**: Low
 
-**Current Support**:
-- ✅ Qdrant (primary, implemented)
-- ⏳ FAISS (planned)
-- ⏳ Milvus (planned)
-- ⏳ Weaviate (planned)
-
-The backend factory exists (`kato/storage/vector_store_factory.py`); only Qdrant is implemented.
+Only Qdrant is implemented. `KATO_VECTOR_DB_BACKEND` accepts only `qdrant`, and
+KATO refuses any other value at startup. A new backend would register a store
+in `kato/storage/vector_store_factory.py` and add its name to
+`SUPPORTED_BACKENDS` in `kato/config/vectordb_config.py`.
 
 ---
 

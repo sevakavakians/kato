@@ -321,6 +321,10 @@ async def _startup() -> None:
     logger.info(f"  → Total with {WORKER_COUNT} workers: {CONCURRENCY_WARNING_THRESHOLD * WORKER_COUNT} concurrent")
     logger.info("=" * 80)
 
+    # Refuse an unsupported vector backend now, not at the first vector.
+    from kato.config.vectordb_config import get_vector_db_config
+    get_vector_db_config()
+
     # Initialize Redis session manager if using Redis
     if hasattr(app_state.session_manager, 'initialize'):
         await app_state.session_manager.initialize()

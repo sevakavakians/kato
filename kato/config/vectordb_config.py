@@ -14,7 +14,9 @@ from typing import Any, Literal, Optional
 logger = logging.getLogger('kato.config.vectordb')
 
 # Type definitions for configuration options
-VectorDBBackend = Literal["qdrant", "faiss", "milvus", "weaviate"]
+# Qdrant is the only vector store KATO implements.
+VectorDBBackend = Literal["qdrant"]
+SUPPORTED_BACKENDS = ("qdrant",)
 QuantizationType = Literal["none", "scalar", "product", "binary"]
 SimilarityMetric = Literal["euclidean", "cosine", "dot", "manhattan"]
 IndexType = Literal["hnsw", "flat", "ivf", "lsh", "annoy"]
@@ -262,8 +264,7 @@ class VectorDBConfig:
         errors = []
 
         # Validate backend
-        valid_backends = ["qdrant", "faiss", "milvus", "weaviate"]
-        if self.backend not in valid_backends:
+        if self.backend not in SUPPORTED_BACKENDS:
             errors.append(f"Invalid backend: {self.backend}")
 
         # Validate vector dimensions if specified
@@ -305,6 +306,15 @@ def get_vector_db_config() -> VectorDBConfig:
                 logger.info(f"Loaded vector DB config from {config_file}")
             except Exception as e:
                 logger.warning(f"Failed to load config from {config_file}: {e}")
+
+        # An unsupported backend is a configuration error, not something to
+        # repair silently: refuse it before anything else is validated.
+        if _global_config.backend not in SUPPORTED_BACKENDS:
+            backend = _global_config.backend
+            _global_config = None
+            raise ValueError(
+                f"KATO_VECTOR_DB_BACKEND (or the vector config file) names {backend!r}; "
+                f"supported: {', '.join(SUPPORTED_BACKENDS)}")
 
         # Validate configuration
         if not _global_config.validate():

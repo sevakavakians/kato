@@ -153,7 +153,7 @@ Read by `kato/config/vectordb_config.py`.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `KATO_VECTOR_DB_BACKEND` | string | `qdrant` | Vector database backend |
+| `KATO_VECTOR_DB_BACKEND` | string | `qdrant` | Vector database backend. Only `qdrant` is supported; any other value stops KATO at startup |
 | `KATO_VECTOR_DIM` | integer | auto | Embedding dimensionality (auto-detected when unset) |
 | `KATO_SIMILARITY_METRIC` | string | `euclidean` | Similarity metric for vector search |
 | `KATO_QUANTIZATION_ENABLED` | boolean | `false` | Enable Qdrant quantization |

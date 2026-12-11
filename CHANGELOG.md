@@ -182,6 +182,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   swapping, every request that touched it waited until Redis came back. Every
   client now fails a command after `REDIS_SOCKET_TIMEOUT` seconds (default 30)
   and a connection attempt after `REDIS_SOCKET_CONNECT_TIMEOUT` (default 10).
+- **A pattern's stored `token_set` no longer depends on which process wrote
+  it.** It was the pattern's distinct tokens in Python set order, which follows
+  the process's hash seed, so the same pattern learned on two workers was
+  stored in two orders. It is now sorted. Queries on the column ignore order,
+  so no prediction changes; rows written before keep their order.
+- **A session or processor manager shut down and used again restarts its
+  cleanup loop.** Shutdown left the cancelled task in place, and the start check
+  treated it as running.
 
 ### Added
 - **An isolated live-test stack and fault-injection harness.**
@@ -195,6 +203,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ClickHouse privilege, Redis OOM or a write-denied key prefix, a paused or
   stopped store). `tests/livestack/red_green.sh` shows a live test fails on
   the unfixed build and passes on the fix. See docs/developers/testing.md.
+- **An equivalence check for changes that should alter nothing.**
+  `tests/livestack/equivalence.py` runs a fixed API scenario (about 350 steps
+  over all workers) against two builds on the live-test stack and compares
+  every response and the scenario's ClickHouse rows, Redis keys and Qdrant
+  points; intended differences are listed per change with their reasons.
+
+### Removed
+- **Code nothing reached** (no API change):
+  - the legacy stateful processor layer: `PatternProcessor.setSTM`/`learn()`/`processEvents()` and the instance STM, and the matching `KatoProcessor` and `MemoryManager` methods, several of which crashed if called. The two benchmarks that used it now drive `learn_from`/`predictPattern` and run again;
+  - `kato/storage/metrics_cache.py` (a per-learn Redis write nothing read);
+  - ten unused `RedisWriter` methods, eight unused aggregation queries, unused `Settings` exporters and session-middleware helpers;
+  - three never-raised, unmapped exception classes;
+  - the FAISS/Milvus/Weaviate imports (no such modules) and the Qdrant backup/restore placeholders.
+- **Dead tests and scripts:** `tests/stress/` (it called routes that no longer exist), a disabled performance test, an unused fixture with a Docker mode that built a missing Dockerfile, and `scripts/setup_gpu_dev.sh`.
 
 ### Changed
 - **`run_tests.sh` touches no containers by default.** It used to start and

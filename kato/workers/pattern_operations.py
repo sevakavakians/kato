@@ -324,31 +324,23 @@ class PatternOperations:
                 resource_id=name
             )
 
-    def get_predictions(self, unique_id: Optional[str] = None) -> list[dict[str, Any]]:
+    def get_predictions(self, unique_id: str) -> list[dict[str, Any]]:
         """
-        Retrieve predictions for a specific observation ID.
+        Retrieve the predictions stored for one observation.
 
-        If no ID provided, returns the most recent predictions from memory.
-        Otherwise queries the database for stored predictions.
+        Every observe that predicts stores its predictions under the
+        observation's unique_id (with a TTL); this reads them back.
 
         Args:
-            unique_id: Observation unique ID (optional)
+            unique_id: The observation's unique ID
 
         Returns:
-            List of prediction dictionaries
+            List of prediction dictionaries (empty if none are stored)
         """
         predictions = []
-
-        if not unique_id:
-            # Return current predictions from memory
-            predictions = self.pattern_processor.predictions
-        else:
-            # Query database for predictions by unique_id
-            pred_results = self.predictions_kb.find({'unique_id': unique_id})
-            for pred in pred_results:
-                if '_id' in pred:
-                    pred.pop('_id')
-                predictions.append(pred)
+        for pred in self.predictions_kb.find({'unique_id': unique_id}):
+            pred.pop('_id', None)
+            predictions.append(pred)
 
         # A stored snapshot may predate a retirement, so apply the barrier on the
         # way out rather than trusting what was cached.

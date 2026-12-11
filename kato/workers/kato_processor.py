@@ -210,9 +210,6 @@ class KatoProcessor:
     def clear_all_memory(self):
         """Clear all memory - delegates to memory manager"""
         self.memory_manager.clear_all_memory(self.pattern_processor, self.vector_processor)
-        self.predictions = []
-        # Note: In stateless architecture, we don't maintain local state
-        return
 
     async def learn(
         self,

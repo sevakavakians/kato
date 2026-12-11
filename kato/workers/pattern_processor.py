@@ -280,7 +280,6 @@ class PatternProcessor:
         self.initiateDefaults()
         self.predict = True
         self.predictions_kb = self.superkb.predictions_kb
-        self.predictions = []  # Cache for most recent predictions
         self.mood = {}
         self.target_class = None
         self.target_class_candidates = []
@@ -318,7 +317,6 @@ class PatternProcessor:
         learned patterns cache, and observation counters.
         """
         self.clear_stm()
-        self.last_learned_pattern_name: Optional[str] = None
         self.patterns_searcher.clearPatternsFromRAM()
 
         # Delete all patterns from ClickHouse for this processor
@@ -350,7 +348,6 @@ class PatternProcessor:
         self.emotives: list[dict[str, float]] = []
         self.metadata: list[dict[str, Any]] = []
         self.mood: dict[str, float] = {}
-        self.last_learned_pattern_name: Optional[str] = None
         # Patterns are loaded lazily in PatternSearcher.causalBelief() when needed
         self.trigger_predictions: bool = False
         return
@@ -401,7 +398,6 @@ class PatternProcessor:
             )
         # Invalidate symbol cache since symbol stats changed
         self.query_manager.invalidate_caches()
-        self.last_learned_pattern_name = pattern.name
         return pattern.name
 
     def learn(self) -> Optional[str]:
@@ -685,9 +681,6 @@ class PatternProcessor:
         if len(state) >= 1 and self.predict and trigger_predictions:
             predictions = (await self._predict_with_config(state, list(stm), config)).predictions
 
-            # Most recent predictions, for the legacy unique_id-less retrieval path
-            self.predictions = predictions
-
             # Store predictions for async retrieval
             if predictions:
                 self.predictions_kb.insert_one({
@@ -799,11 +792,9 @@ class PatternProcessor:
     def retire_patterns(self, pattern_names: list[str]) -> dict[str, Any]:
         """Tombstone a batch of this node's patterns.
 
-        A pure delegate. The ported version also cleared self.predictions here,
-        but that is a node-level attribute shared by every session on this
-        processor, so a session-scoped retire would have blanked another
-        session's in-flight state. The endpoint re-filters its own
-        session snapshot instead.
+        A pure delegate: predictions live in each session, not on this
+        node-level processor, so the endpoint re-filters its own session
+        snapshot.
         """
         return self.superkb.redis_writer.retire_patterns(pattern_names)
 

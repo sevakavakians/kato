@@ -86,7 +86,7 @@ class ClickHouseWriter:
         Args:
             kb_id: Knowledge base identifier (used for partitioning)
             clickhouse_client: ClickHouse client from connection manager
-            batch_size: Number of patterns to buffer before auto-flush (default: 50)
+            batch_size: Number of patterns to buffer before auto-flush (default: DEFAULT_BATCH_SIZE, 1)
         """
         self.kb_id = kb_id
         self.client = clickhouse_client

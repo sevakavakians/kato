@@ -17,9 +17,6 @@ from kato import resolve_log_level
 from kato.informatics import extractor as difflib
 from kato.representations.prediction import Prediction
 
-from ..storage.pattern_cache import PatternCache, get_cache_manager
-from .bloom_filter import get_pattern_bloom_filter
-
 # Import new optimized components
 
 # Import filter pipeline for ClickHouse/Redis hybrid architecture (REQUIRED)
@@ -623,10 +620,6 @@ class PatternSearcher:
         self.use_token_matching = kwargs.get("use_token_matching",
                                             environ.get('KATO_USE_TOKEN_MATCHING', 'true').lower() == 'true')
 
-        # Initialize Bloom filter for pattern pre-screening
-        self.use_bloom_filter = environ.get('KATO_USE_BLOOM_FILTER', 'true').lower() == 'true'
-        self.bloom_filter = get_pattern_bloom_filter() if self.use_bloom_filter else None
-
         # Note: OptimizedQueryManager removed - hybrid architecture uses FilterPipelineExecutor
 
         self.extractor = InformationExtractor(
@@ -641,48 +634,13 @@ class PatternSearcher:
         # Affinity weights for weighted similarity (set per-prediction cycle)
         self.affinity_weights: Optional[dict[str, float]] = None
 
-        # Redis pattern cache
-        self.redis_cache: Optional[PatternCache] = None
-        self._cache_enabled = environ.get('KATO_USE_REDIS_CACHE', 'true').lower() == 'true'
-
         # Patterns are loaded lazily on-demand in causalBelief() when needed
         # This avoids unnecessary database queries during initialization
 
         logger.info(f"PatternSearcher initialized: "
                    f"fast_matching={self.use_fast_matching}, "
-                   f"token_matching={self.use_token_matching}, "
-                   f"redis_cache={self._cache_enabled} "
+                   f"token_matching={self.use_token_matching} "
                    f"(lazy pattern loading enabled)")
-
-    async def initialize_redis_cache(self, session_id: Optional[str] = None) -> bool:
-        """
-        Initialize Redis cache for pattern caching.
-
-        Args:
-            session_id: Optional session identifier for cache isolation
-
-        Returns:
-            True if cache initialized successfully
-        """
-        if not self._cache_enabled:
-            return False
-
-        try:
-            cache_manager = await get_cache_manager()
-            if cache_manager and cache_manager.is_initialized():
-                self.redis_cache = cache_manager.pattern_cache
-
-                # Note: Cache warming removed - FilterPipelineExecutor handles caching in hybrid architecture
-
-                logger.info("Redis pattern cache initialized successfully")
-                return True
-            else:
-                logger.warning("Redis cache manager not available, falling back to in-memory cache")
-                return False
-
-        except Exception as e:
-            logger.warning(f"Failed to initialize Redis cache: {e}")
-            return False
 
     def getCandidatesViaFilterPipeline(self, state: list[str]) -> set[str]:
         """
@@ -711,7 +669,6 @@ class PatternSearcher:
                 clickhouse_client=self.clickhouse_client,
                 redis_client=self.redis_client,
                 kb_id=self.kb_id,  # For ClickHouse partition pruning and node isolation
-                bloom_filter=self.bloom_filter,
                 extractor=self.extractor,
                 # RESOLVED values -- the same ones the scorer uses below (see
                 # self.recall_threshold / self.use_token_matching). The recall
@@ -768,20 +725,6 @@ class PatternSearcher:
         """
         self.patterns_count += 1
         self.patterns_cache[pattern_name] = new_pattern
-
-        # Invalidate Redis cache when new patterns are learned
-        if self.redis_cache:
-            try:
-                import asyncio
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    # Schedule invalidation task
-                    asyncio.create_task(self.redis_cache.invalidate_pattern_cache())
-                else:
-                    # Run directly if no event loop is running
-                    asyncio.run(self.redis_cache.invalidate_pattern_cache())
-            except Exception as e:
-                logger.warning(f"Failed to invalidate pattern cache: {e}")
 
         logger.debug(f"Added new pattern {pattern_name} to the pattern cache")
 

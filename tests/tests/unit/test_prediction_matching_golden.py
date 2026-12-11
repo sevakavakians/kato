@@ -128,8 +128,6 @@ def _make_searcher(mode, threshold, matcher, monkeypatch, real_process_pool=Fals
     difflib = matcher in ('difflib', 'process_difflib')
     pooled = matcher in ('process', 'process_difflib')
     monkeypatch.setenv('KATO_USE_FAST_MATCHING', 'false' if difflib else 'true')
-    monkeypatch.setenv('KATO_USE_BLOOM_FILTER', 'false')
-    monkeypatch.setenv('KATO_USE_REDIS_CACHE', 'false')
     monkeypatch.setattr(
         pattern_search, 'PROCESS_POOL_CANDIDATE_THRESHOLD', 1 if pooled else 0)
     if pooled and not real_process_pool:

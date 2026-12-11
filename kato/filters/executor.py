@@ -34,7 +34,6 @@ class FilterPipelineExecutor:
                  clickhouse_client: Any,
                  redis_client: Any,
                  kb_id: str,
-                 bloom_filter: Optional[Any] = None,
                  extractor: Optional[Any] = None,
                  recall_threshold: Optional[float] = None,
                  use_token_matching: bool = False):
@@ -47,7 +46,6 @@ class FilterPipelineExecutor:
             clickhouse_client: ClickHouse database client
             redis_client: Redis client for metadata
             kb_id: Knowledge base / node / processor identifier (for isolation)
-            bloom_filter: Optional Bloom filter instance
             extractor: Optional prediction info extractor (for RapidFuzz)
             recall_threshold: The RESOLVED threshold the scorer will use. Must
                 come from PatternSearcher, not from ``config`` -- session config
@@ -72,7 +70,6 @@ class FilterPipelineExecutor:
         self.clickhouse = clickhouse_client
         self.redis = redis_client
         self.kb_id = kb_id  # For ClickHouse partition pruning
-        self.bloom_filter = bloom_filter
         self.extractor = extractor
 
         # Cache for loaded patterns
@@ -359,9 +356,9 @@ class FilterPipelineExecutor:
             if filter_name in ['jaccard', 'minhash']:
                 return filter_class(self.config, self.state)
 
-            # Bloom filter needs bloom_filter instance
+            # The bloom stage needs the resolved matching mode
             elif filter_name == 'bloom':
-                return filter_class(self.config, self.state, self.bloom_filter,
+                return filter_class(self.config, self.state,
                                     use_token_matching=self.use_token_matching)
 
             # RapidFuzz filter needs extractor

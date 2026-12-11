@@ -441,14 +441,6 @@ async def _shutdown() -> None:
         except Exception as e:
             logger.error(f"Error shutting down session manager: {e}")
 
-    # Close the metrics cache's Redis client, if one was ever created. Local
-    # import, like get_connection_manager below: this is teardown-only.
-    from kato.storage.metrics_cache import close_metrics_cache_manager
-    try:
-        await close_metrics_cache_manager()
-    except Exception as e:
-        logger.error(f"Error closing metrics cache manager: {e}")
-
     # Close all database connections LAST
     # get_connection_manager(), not OptimizedConnectionManager.get_instance():
     # there is no such classmethod, so this step raised AttributeError on every

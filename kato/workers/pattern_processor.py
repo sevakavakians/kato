@@ -35,7 +35,6 @@ from kato.storage.connection_manager import (
     get_connection_manager,
 )
 from kato.storage.identifiers import validate_kb_id, validate_pattern_name
-from kato.storage.metrics_cache import CachedMetricsCalculator, get_metrics_cache_manager
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
@@ -277,8 +276,6 @@ class PatternProcessor:
         self.query_manager = OptimizedQueryManager(self.superkb)
 
         # Initialize metrics cache
-        self.metrics_cache_manager = None
-        self.cached_calculator = None
 
         self.initiateDefaults()
         self.predict = True
@@ -358,20 +355,6 @@ class PatternProcessor:
         self.trigger_predictions: bool = False
         return
 
-    async def initialize_metrics_cache(self) -> None:
-        """Initialize the metrics cache manager and cached calculator."""
-        try:
-            self.metrics_cache_manager = await get_metrics_cache_manager()
-            if self.metrics_cache_manager:
-                self.cached_calculator = CachedMetricsCalculator(self.metrics_cache_manager)
-                logger.info(f"Metrics cache initialized for processor {self.kb_id}")
-            else:
-                logger.warning(f"Metrics cache not available for processor {self.kb_id}")
-        except Exception as e:
-            logger.warning(f"Failed to initialize metrics cache for processor {self.kb_id}: {e}")
-            self.metrics_cache_manager = None
-            self.cached_calculator = None
-
     def learn_from(
         self,
         stm: list[list[str]],
@@ -416,11 +399,6 @@ class PatternProcessor:
                 pattern.name,
                 pattern.flat_data
             )
-            # Invalidate metrics cache since patterns have changed
-            if self.metrics_cache_manager:
-                asyncio.create_task(
-                    self.metrics_cache_manager.invalidate_pattern_metrics(pattern.name)
-                )
         # Invalidate symbol cache since symbol stats changed
         self.query_manager.invalidate_caches()
         self.last_learned_pattern_name = pattern.name

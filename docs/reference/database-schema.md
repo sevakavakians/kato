@@ -240,9 +240,8 @@ TTL-based, automatically evicted.
 | `patterns:top:{session_id}:{limit}` | STRING (JSON) | 3600s | Top patterns by frequency |
 | `patterns:name:{pattern_name}` | STRING (JSON) | 3600s | Individual pattern document |
 | `symbols:probabilities` | STRING (JSON) | 1800s | Symbol probability map |
-| `kato:metrics:{metric_type}:{md5_hash}` | STRING | 3600s | Values cached by `CachedMetricsCalculator` (normalized entropy, global normalized entropy, conditional probability). The prediction path computes its metrics directly and does not use these keys |
 
-**Source**: [`kato/storage/pattern_cache.py`](../../kato/storage/pattern_cache.py), [`kato/storage/metrics_cache.py`](../../kato/storage/metrics_cache.py)
+**Source**: [`kato/storage/pattern_cache.py`](../../kato/storage/pattern_cache.py)
 
 ---
 

@@ -106,7 +106,6 @@ storage/
 ├── clickhouse_writer.py     # ClickHouse adapter (pattern storage)
 ├── qdrant_manager.py        # Qdrant adapter
 ├── redis_writer.py          # Redis adapter (sessions + metadata)
-└── metrics_cache.py         # Metrics caching
 ```
 
 **Key Files**:

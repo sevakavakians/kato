@@ -78,7 +78,6 @@ class KatoProcessor:
         self.vector_processor.default_staging_ttl = settings.session.session_ttl
 
         # Mark components that need async initialization
-        self._metrics_cache_initialized = False
         self.distributed_stm_manager = None
         self._async_initialization_pending = True
 
@@ -106,15 +105,6 @@ class KatoProcessor:
         """
         if not self._async_initialization_pending:
             return  # Already initialized
-
-        try:
-            # Initialize metrics cache for pattern processor
-            if not self._metrics_cache_initialized:
-                await self.pattern_processor.initialize_metrics_cache()
-                self._metrics_cache_initialized = True
-                logger.info(f"Metrics cache initialized for processor {self.id}")
-        except Exception as e:
-            logger.warning(f"Failed to initialize metrics cache for processor {self.id}: {e}")
 
         try:
             # Initialize distributed STM if Redis is available

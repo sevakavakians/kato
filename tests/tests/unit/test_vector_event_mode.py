@@ -71,7 +71,6 @@ def make_pattern_processor():
     processor.patterns_kb = Mock()
     processor.patterns_kb.learnPattern.return_value = True
     processor.patterns_searcher = Mock()
-    processor.metrics_cache_manager = None
     processor.query_manager = Mock()
     processor._global_metadata_cache = None
     return processor

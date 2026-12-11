@@ -274,8 +274,9 @@ class ClickHouseWriter:
             band_hash = abs(hash(tuple(band)))
             lsh_bands.append(band_hash)
 
-        # Create token_set for filtering (use pre-computed all_tokens)
-        token_set = list(set(all_tokens))
+        # Distinct tokens, sorted: a set's own order follows the process hash
+        # seed, and the stored row should not depend on which worker wrote it.
+        token_set = sorted(set(all_tokens))
 
         token_count = len(token_set)
         first_token = pattern_object.pattern_data[0][0] if pattern_object.pattern_data and pattern_object.pattern_data[0] else ''

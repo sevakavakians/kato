@@ -224,7 +224,7 @@ class DatabaseConnectionError(KatoV2Exception):
         Initialize database connection error.
 
         Args:
-            database_type: Type of database (mongodb, qdrant, redis, etc.)
+            database_type: Type of database (clickhouse, qdrant, redis)
             connection_string: Database connection string
             operation: Operation that failed
             message: Optional custom error message

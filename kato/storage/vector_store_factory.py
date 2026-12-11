@@ -26,7 +26,7 @@ class VectorStoreFactory:
         Register a vector store implementation.
 
         Args:
-            backend: Name of the backend (e.g., 'qdrant', 'mongodb')
+            backend: Name of the backend (e.g., 'qdrant')
             store_class: Class implementing VectorStore interface
         """
         cls._stores[backend] = store_class

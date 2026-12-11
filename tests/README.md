@@ -20,7 +20,7 @@ When you run the test suite, a single KATO container is automatically started vi
 ### Test Isolation
 
 Even with a single container, tests maintain complete isolation through:
-1. **Unique processor_id per test**: Each test gets its own MongoDB database and Qdrant collection
+1. **Unique processor_id per test**: Each test gets its own kb_id: its own ClickHouse partition, Redis keys and Qdrant collection
 2. **Session isolation**: Each test creates its own session with isolated STM
 3. **No shared state**: Tests can run in parallel without interference
 
@@ -157,7 +157,7 @@ def test_example(kato_fixture):
     assert result['status'] == 'observed'
     
     # Test gets unique processor_id for isolation
-    # MongoDB: test_example_<timestamp>_<uuid>
+    # ClickHouse partition and Redis keys: test_example_<timestamp>_<uuid>_kato
     # Qdrant: vectors_test_example_<timestamp>_<uuid>
 ```
 

@@ -615,13 +615,11 @@ class SuperKnowledgeBase:
 
     def close(self):
         """
-        DEPRECATED: Do not close shared database connections.
+        Release this processor's knowledge base: a no-op by design.
 
-        Individual processors share a MongoDB connection managed by OptimizedConnectionManager.
-        Closing the connection from one processor would break all other processors.
-        Connection lifecycle is managed centrally by the connection manager.
+        The ClickHouse, Redis and Qdrant clients are shared by every processor
+        in the process and owned by the connection manager, which closes them
+        at shutdown; closing them here would break the other processors.
         """
-        # DO NOT CLOSE SHARED CONNECTION - it's managed by OptimizedConnectionManager
-        # self.connection.close()  # REMOVED: This breaks other processors using same connection
         logger.debug(f"KnowledgeBase.close() called for {self.id} - connection managed centrally, no action taken")
         return

@@ -156,20 +156,23 @@ python examples/hierarchical-training.py
 
 ---
 
-### 4. multi-instance-config.yaml
+### 4. Several nodes on one KATO service
 
-**Purpose**: Configuration template for multi-instance KATO deployment
+One KATO service hosts any number of nodes: each `node_id` gets its own
+isolated memory (its kb_id), and each session carries its own configuration.
+So "multiple instances" with different settings are sessions on different
+node_ids, not separate processes:
 
-**Features**:
-- Multiple processor instances with different configurations
-- Node isolation via `kb_id` parameter
-- Independent configuration per instance
-- Load balancing and routing patterns
+```python
+import requests
 
-**Usage**:
-```bash
-# Deploy with docker-compose
-docker-compose -f docker-compose.yml -f examples/multi-instance-config.yaml up
+KATO = "http://localhost:8000"
+for node_id, config in {
+    "sentiment-analyzer": {"recall_threshold": 0.2, "max_predictions": 50, "persistence": 5},
+    "pattern-matcher": {"recall_threshold": 0.1, "max_predictions": 100, "persistence": 10},
+}.items():
+    session = requests.post(f"{KATO}/sessions", json={"node_id": node_id, "config": config}).json()
+    print(node_id, session["session_id"])
 ```
 
 **Documentation**:

@@ -84,7 +84,7 @@ def process_data(data):
 # Example debt
 class KatoProcessor:
     def __init__(self):
-        self.db = MongoClient()  # DEBT: Tight coupling
+        self.db = clickhouse_connect.get_client()  # DEBT: Tight coupling
         self.cache = Redis()
 ```
 

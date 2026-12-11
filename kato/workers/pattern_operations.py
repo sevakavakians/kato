@@ -99,7 +99,7 @@ class PatternOperations:
         Retrieve pattern information by pattern ID.
 
         Pattern IDs can be provided with or without the PTRN| prefix.
-        MongoDB stores just the hash, so we strip the prefix before querying.
+        Storage keys use the bare hash, so the prefix is stripped before the lookup.
 
         Args:
             pattern_id: Pattern ID (with or without PTRN| prefix)
@@ -114,14 +114,13 @@ class PatternOperations:
             PatternProcessingError: If pattern retrieval fails
         """
         try:
-            # Strip PTRN| prefix if present for MongoDB query
+            # Strip the PTRN| prefix if present: storage uses the bare hash
             clean_name = pattern_id[5:] if pattern_id.startswith('PTRN|') else pattern_id
 
-            # Query MongoDB with clean hash
             pattern = self.pattern_processor.superkb.getPattern(clean_name)
 
             if pattern is not None:
-                # Remove MongoDB _id for JSON serialization
+                # Drop any _id field so the pattern serialises as JSON
                 if '_id' in pattern:
                     pattern.pop('_id')
 

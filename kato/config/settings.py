@@ -55,7 +55,7 @@ class LoggingConfig(BaseSettings):
 
 
 class DatabaseConfig(BaseSettings):
-    """Database configuration for MongoDB and Qdrant."""
+    """Database configuration for ClickHouse, Redis and Qdrant."""
 
     # Qdrant settings - field names must match env vars
     QDRANT_HOST: str = Field(

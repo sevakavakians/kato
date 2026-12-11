@@ -136,7 +136,7 @@ observe({'strings': ['second']})
 Long-Term Memory (LTM) is KATO's **permanent knowledge storage** that persists across sessions and service restarts.
 
 **Storage Architecture:**
-- Stored in MongoDB database (named by `node_id`)
+- Stored per node (kb_id): ClickHouse holds the patterns, Redis the frequencies and statistics, Qdrant the vectors
 - Patterns identified by `PTRN|<sha1_hash>` format
 - Same pattern always produces same hash
 - Persists across short-term memory clears
@@ -362,7 +362,7 @@ Emotives represent emotional, utility, or contextual values associated with obse
 1. **Observation Input** → Emotives received as dictionary
 2. **STM Accumulation** → Added to list: `self.pattern_processor.emotives += [emotives]`
 3. **Current State** → Averaged across all STM emotives: `average_emotives(self.pattern_processor.emotives)`
-4. **Pattern Learning** → Averaged and stored with pattern using MongoDB `$slice`
+4. **Pattern Learning** → Appended to the pattern's stored emotives (ClickHouse `patterns_metadata`), keeping the last PERSISTENCE entries
 5. **Pattern Storage** → Maintained as rolling window arrays per emotive
 6. **Predictions** → Retrieved patterns include averaged emotives from their history
 
@@ -371,8 +371,10 @@ Emotives represent emotional, utility, or contextual values associated with obse
 The PERSISTENCE parameter controls how many historical emotive values are retained for each pattern:
 
 ```python
-# MongoDB storage with rolling window
-"$push": {"emotives": {"$each": [emotives], "$slice": -1 * self.persistence}}
+# KnowledgeBase._merge_learned_metadata: append, then keep the newest PERSISTENCE entries
+updated_emotives = existing_emotives + new_emotives
+if len(updated_emotives) > self.persistence:
+    updated_emotives = updated_emotives[-self.persistence:]
 ```
 
 **Why Rolling Windows?**

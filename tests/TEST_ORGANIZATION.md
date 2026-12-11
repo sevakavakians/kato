@@ -11,7 +11,7 @@ These tests can run without KATO services:
 
 ## KATO-Dependent Tests (Require Running Services)
 
-These tests require KATO services (MongoDB, Redis, Qdrant, KATO API):
+These tests require KATO services (ClickHouse, Redis, Qdrant, KATO API):
 
 ### Unit Tests (tests/tests/unit/)
 - test_memory_management.py
@@ -67,7 +67,7 @@ These tests require KATO services (MongoDB, Redis, Qdrant, KATO API):
 ## Service Requirements
 
 ### Required Services
-1. **MongoDB** (mongo-kb) - For long-term memory storage
+1. **ClickHouse** (clickhouse) - For long-term pattern storage
 2. **Redis** (redis-cache) - For caching and fast lookups
 3. **Qdrant** (qdrant) - For vector similarity search
 4. **KATO API** (kato-api) - The main KATO service

@@ -245,9 +245,8 @@ class PatternOperations:
             List of prediction dictionaries (empty if none are stored)
         """
         predictions = []
-        for pred in self.predictions_kb.find({'unique_id': unique_id}):
-            pred.pop('_id', None)
-            predictions.append(pred)
+        for document in self.predictions_kb.find({'unique_id': unique_id}):
+            predictions.extend(document.get('predictions', []))
 
         # A stored snapshot may predate a retirement, so apply the barrier on the
         # way out rather than trusting what was cached.

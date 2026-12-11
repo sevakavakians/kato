@@ -10,7 +10,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -1200,8 +1200,16 @@ async def observe_sequence_in_session(
 
 
 @router.get("/{session_id}/predictions", response_model=PredictionsResponse)
-async def get_session_predictions(session_id: str):
-    """Get predictions based on the session's current STM"""
+async def get_session_predictions(
+    session_id: str,
+    unique_id: Optional[str] = Query(
+        None,
+        description=("An observation's unique_id (from its observe response): return the "
+                     "predictions stored when that observation was made, instead of "
+                     "predicting from the session's current STM. Stored for the session TTL."),
+    ),
+):
+    """Get predictions based on the session's current STM, or those stored for one observation"""
     from kato.services.kato_fastapi import app_state
 
     session = await app_state.session_manager.get_session(session_id)
@@ -1211,6 +1219,22 @@ async def get_session_predictions(session_id: str):
 
     # Get node's processor (isolated per node) with session configuration
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+
+    if unique_id:
+        # Stored at observe time, keyed by the node: no session state is read
+        # or written, so no lock. Retired patterns are filtered on the way out.
+        result = await processor.get_predictions(
+            session_state=session, config=session.session_config, unique_id=unique_id)
+        if not result.predictions:
+            raise HTTPException(
+                404, detail=(f"No stored predictions for unique_id {unique_id}: the observation "
+                             "made none, or they expired with the session TTL"))
+        return PredictionsResponse(
+            predictions=result.predictions,
+            session_id=session_id,
+            unique_id=unique_id,
+            count=len(result.predictions),
+        )
 
     lock = await app_state.session_manager.get_session_lock(session_id)
     if not lock:

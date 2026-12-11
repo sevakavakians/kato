@@ -58,12 +58,12 @@ The `rank_sort_algo` parameter controls how predictions are sorted and prioritiz
 | `itfdf_similarity` | Closeness on shared symbols, scaled by frequency share | Symbol-overlap ranking |
 | `event_cohesion` | Observed events sitting together in pattern events | Co-occurrence over sequence |
 | `onset_alignment` | How early in the pattern the observation lands | Patterns that start with the observation first |
-| `weighted_similarity` | Emotive-weighted similarity | Deprecated: do not use |
-| `weighted_evidence` | Emotive-weighted evidence | Deprecated: do not use |
-| `weighted_confidence` | Emotive-weighted confidence | Deprecated: do not use |
-| `weighted_snr` | Emotive-weighted SNR | Deprecated: do not use |
+| `weighted_similarity` | Emotive-weighted similarity | Overstated for multi-symbol STMs (known limitation, being fixed) |
+| `weighted_evidence` | Emotive-weighted evidence | Overstated for multi-symbol STMs (known limitation, being fixed) |
+| `weighted_confidence` | Emotive-weighted confidence | Overstated for multi-symbol STMs (known limitation, being fixed) |
+| `weighted_snr` | Emotive-weighted SNR | Overstated for multi-symbol STMs (known limitation, being fixed) |
 
-The affinity-weighted metrics and `affinity_emotive` are deprecated: do not use them. The metrics are `null` unless `affinity_emotive` is set; a prediction with a `null` value ranks below every prediction that has one. Formulas and measured accuracy: [Prediction Object Reference](prediction-object.md#metrics-at-a-glance).
+The affinity-weighted metrics overstate the match for STMs of two or more symbols (a known limitation, being fixed). The metrics are `null` unless `affinity_emotive` is set; a prediction with a `null` value ranks below every prediction that has one. Formulas and measured accuracy: [Prediction Object Reference](prediction-object.md#metrics-at-a-glance).
 
 Which key to use when, measured on eight kinds of data: [Ranking Benchmark](ranking-benchmark.md). To measure the keys on your own instance, run the [benchmark](../../benchmarks/ranking/README.md) yourself.
 

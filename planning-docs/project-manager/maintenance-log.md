@@ -3973,3 +3973,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-09 - Bug-fix programme: all four waves code complete (PRs #47-#50)
 - Updated SPRINT_BACKLOG.md (programme section, items 40, 48-58, 62-65, 68, 78, sort_symbols, VectorObject item, B20/B21, two follow-ups) and SESSION_STATE.md (current task, Last Updated). Nothing merged, released or deployed; code untouched.
+
+## 2026-12-10 - Bug-fix programme merged (PRs #47-#50)
+- Updated SPRINT_BACKLOG.md (programme section, 20 item status notes now "merged to main 2026-12-10 (PR #n), awaiting release", proposed single-9.0.0 release plan, Last Updated) and SESSION_STATE.md (current task, next action, Last Updated). Nothing released or deployed; code untouched.
+
+## 2026-12-11 - Release deferred (DECISION-067)
+- Updated SPRINT_BACKLOG.md (release plan paragraph, Last Updated), SESSION_STATE.md (current task, next action, Last Updated) and DECISIONS.md (DECISION-067). Nothing released or deployed; code untouched.

@@ -186,7 +186,7 @@ GET /sessions/{session_id}/predictions
 GET /sessions/{session_id}/predictions?unique_id=<observation_id>
 ```
 
-Returns predictions based on the session's current STM or specific observation.
+Returns predictions based on the session's current STM, or, with `unique_id` (from an observe response), the predictions stored when that observation was made (kept for the session TTL; 404 when none are stored).
 
 **Response Model: `PredictionsResponse`**
 

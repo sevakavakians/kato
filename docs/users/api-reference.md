@@ -472,10 +472,10 @@ Retrieves effective configuration for a session (session overrides merged with s
 ### Get Percept Data
 
 ```http
-GET /percept-data
+GET /sessions/{session_id}/percept-data
 ```
 
-Returns last received observation data (input perception).
+Returns the session's last observation (input perception).
 
 **Response:**
 ```json
@@ -487,17 +487,18 @@ Returns last received observation data (input perception).
     "path": ["source-path"],
     "metadata": {}
   },
-  "session_id": "primary"
+  "session_id": "session-...",
+  "node_id": "user_alice"
 }
 ```
 
 ### Get Cognition Data
 
 ```http
-GET /cognition-data
+GET /sessions/{session_id}/cognition-data
 ```
 
-Returns current cognitive state.
+Returns the session's current cognitive state.
 
 **Response:**
 ```json
@@ -511,9 +512,11 @@ Returns current cognitive state.
     "path": [],
     "strings": [],
     "vectors": [],
-    "short_term_memory": [["stm", "events"]]
+    "short_term_memory": [["stm", "events"]],
+    "time": 2
   },
-  "session_id": "primary"
+  "session_id": "session-...",
+  "node_id": "user_alice"
 }
 ```
 

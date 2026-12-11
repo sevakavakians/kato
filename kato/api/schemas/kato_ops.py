@@ -10,18 +10,6 @@ class PatternResponse(BaseModel):
     node_id: str
 
 
-class DeprecatedPerceptDataResponse(BaseModel):
-    percept_data: Dict[str, Any]
-    node_id: str
-    warning: str
-
-
-class DeprecatedCognitionDataResponse(BaseModel):
-    cognition_data: Dict[str, Any]
-    node_id: str
-    warning: str
-
-
 class SymbolAffinitiesResponse(BaseModel):
     affinities: Dict[str, Any]
     node_id: str

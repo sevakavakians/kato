@@ -42,7 +42,6 @@ from kato.api.schemas.session_extra import (
     SessionExistsResponse,
     SessionExtendResponse,
     STMClearedResponse,
-    TestResponse,
 )
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import SESSION_TTL_MAX
@@ -134,7 +133,6 @@ _SESSION_COUNT_CACHE_TTL = float(os.getenv('SESSION_COUNT_CACHE_TTL_SECONDS', '5
 _session_count_cache: dict = {"value": None, "expires_at": 0.0}
 
 
-@router.get("/test/{test_id}", response_model=TestResponse)
 async def test_endpoint(test_id: str):
     """Simple test endpoint to verify routing works"""
     logger.debug(f"Test endpoint called: {test_id}")

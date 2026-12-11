@@ -284,14 +284,10 @@ def test_percept_data_endpoint(kato_fixture):
     kato_fixture.observe({'strings': ['percept1'], 'vectors': [], 'emotives': {'joy': 0.8}})
     kato_fixture.observe({'strings': ['percept2'], 'vectors': [], 'emotives': {'fear': 0.3}})
 
-    response = requests.get(f"{kato_fixture.base_url}/percept-data")
-    assert response.status_code == 200
-
-    data = response.json()
-    assert 'percept_data' in data
-    # Current might return empty percept_data or different structure
-    # Just verify the field exists
-    assert isinstance(data['percept_data'], dict)
+    percept = kato_fixture.get_percept_data()
+    # The session's latest observation
+    assert percept['strings'] == ['percept2']
+    assert percept['emotives'] == {'fear': 0.3}
 
 
 def test_cognition_data_endpoint(kato_fixture):
@@ -305,14 +301,9 @@ def test_cognition_data_endpoint(kato_fixture):
     kato_fixture.clear_short_term_memory()
     kato_fixture.observe({'strings': ['cog1'], 'vectors': [], 'emotives': {}})
 
-    response = requests.get(f"{kato_fixture.base_url}/cognition-data")
-    assert response.status_code == 200
-
-    data = response.json()
-    assert 'cognition_data' in data
-    # Current might have different cognition_data structure
-    # Just verify it's a dict
-    assert isinstance(data['cognition_data'], dict)
+    cognition = kato_fixture.get_cognition_data()
+    assert cognition['short_term_memory'] == [['cog1']]
+    assert isinstance(cognition['predictions'], list)
 
 
 def test_metrics_endpoint(kato_fixture):

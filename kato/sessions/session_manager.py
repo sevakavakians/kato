@@ -437,6 +437,9 @@ class SessionManager:
             self._cleanup_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._cleanup_task
+            # Cleared, so a later create can start the loop again (the start
+            # check is `if not self._cleanup_task`, and a cancelled task is truthy).
+            self._cleanup_task = None
 
         # Clear all sessions
         self.sessions.clear()

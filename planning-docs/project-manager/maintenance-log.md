@@ -3982,3 +3982,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - PR #51 parallel-safe tests; cleanup done; PR #40 merged
 - Updated SPRINT_BACKLOG.md (follow-up (a) done in PR #51 awaiting merge, cleanup done, PR #40 merged, Last Updated) and SESSION_STATE.md (current task, Last Updated). Code untouched, nothing committed.
+
+## 2026-12-11 - Code-hygiene programme approved (DECISION-068)
+- Updated DECISIONS.md (DECISION-068), SPRINT_BACKLOG.md (programme section H0-H5, out-of-scope items, items 70-80 and related tagged with waves, 11 stale entries closed, Last Updated) and SESSION_STATE.md (current task, Last Updated). Code untouched, nothing committed.

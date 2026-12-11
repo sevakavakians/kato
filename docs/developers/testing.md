@@ -93,6 +93,37 @@ tests/livestack/red_green.sh --bug B3 tests/tests/live/test_sessions_b03.py
 The evidence (JUnit XML, KATO logs, image ids) is written to
 `logs/test-runs/livetest/`.
 
+#### Equivalence: proving a change altered nothing
+
+A refactor or clean-up should leave KATO's answers and stored data exactly as
+they were. `tests/livestack/equivalence.py` checks that on the live stack.
+
+**What it runs:** the fixed API scenario in `tests/livestack/equivalence_scenario.py`, about 350 steps spread over every worker, once against each of two builds. It covers:
+- six session-config profiles;
+- strings, vectors, emotives and metadata;
+- learn, auto-learn and observe-sequence;
+- predictions, finalize-training, retire, purge and clear-all;
+- error paths.
+
+**What it compares:**
+- every response;
+- the ClickHouse rows, Redis keys and Qdrant points of the scenario's nodes.
+
+Volatile fields (timestamps, session and observation ids, timings) are normalised first.
+
+```bash
+tests/livestack/equivalence.py --base base=main --fix wt --wave <name>
+tests/livestack/equivalence.py --base wt --null-run     # a build against itself: must be identical
+```
+
+**Intended differences:** list them in `tests/livestack/equivalence_allow/<name>.py`, each with its reason. An entry that matches nothing fails the check too.
+
+**Running it:**
+- Run it alone: it swaps the stack's KATO image and restores it afterwards.
+- One comparison takes 1–2 minutes once both images are built.
+- The evidence goes to `logs/test-runs/equivalence/`.
+- `tests/tests/live/test_equivalence_selfcheck.py` checks the harness itself.
+
 ### Running Specific Tests
 ```bash
 # Run unit tests only

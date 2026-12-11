@@ -106,7 +106,7 @@ setup_error_handlers(app)
 # CORS middleware is added last, below, so it is the outermost user middleware.
 
 # Add session middleware
-app.add_middleware(SessionMiddleware, auto_create=False)
+app.add_middleware(SessionMiddleware)
 
 # Concurrency monitoring
 # Track concurrent requests per worker.

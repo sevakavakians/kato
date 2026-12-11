@@ -6,10 +6,9 @@ and type safety. All environment variables and configuration options are consoli
 here for easier management and documentation.
 """
 
-import logging
 import os
 from pathlib import Path
-from typing import Any, Literal, Optional
+from typing import Literal, Optional
 
 from pydantic import AliasChoices, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
@@ -419,34 +418,6 @@ class Settings(BaseSettings):
             return True
         return v
 
-    def to_dict(self) -> dict[str, Any]:
-        """Convert settings to dictionary."""
-        return self.dict(exclude_unset=False)
-
-    def to_yaml(self) -> str:
-        """Export settings to YAML format."""
-        import yaml
-        return yaml.safe_dump(self.to_dict(), default_flow_style=False)
-
-    def to_json(self) -> str:
-        """Export settings to JSON format."""
-        import json
-        return json.dumps(self.to_dict(), indent=2)
-
-    def save(self, filepath: Path) -> None:
-        """Save configuration to file."""
-        filepath = Path(filepath)
-
-        with open(filepath, 'w') as f:
-            if filepath.suffix == '.json':
-                f.write(self.to_json())
-            elif filepath.suffix in ['.yml', '.yaml']:
-                f.write(self.to_yaml())
-            else:
-                raise ValueError(f"Unsupported file format: {filepath.suffix}")
-
-        logging.info(f"Configuration saved to {filepath}")
-
     def validate_configuration(self) -> list[str]:
         """Validate configuration and return any warnings."""
         warnings = []
@@ -531,26 +502,3 @@ def get_settings() -> Settings:
                 logger.warning(f"Configuration warning: {warning}")
 
     return _settings
-
-
-def reload_settings() -> Settings:
-    """Force reload of settings from environment."""
-    global _settings
-    _settings = None
-    return get_settings()
-
-
-# Export commonly used settings for backward compatibility
-def get_service_config() -> ServiceConfig:
-    """Get service configuration."""
-    return get_settings().service
-
-
-def get_database_config() -> DatabaseConfig:
-    """Get database configuration."""
-    return get_settings().database
-
-
-def get_learning_config() -> LearningConfig:
-    """Get learning configuration."""
-    return get_settings().learning

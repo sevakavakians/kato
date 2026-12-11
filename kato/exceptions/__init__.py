@@ -77,7 +77,7 @@ class KatoBaseException(Exception):
 
 
 class KatoV2Exception(KatoBaseException):
-    """Base exception for all KATO v2.0 errors - extends KatoBaseException"""
+    """Base for exceptions that map to an HTTP status in kato_v2_exception_handler."""
 
     def __init__(
         self,
@@ -88,7 +88,7 @@ class KatoV2Exception(KatoBaseException):
         **kwargs
     ):
         """
-        Initialize KATO v2.0 exception.
+        Initialize the exception.
 
         Args:
             message: Human-readable error message

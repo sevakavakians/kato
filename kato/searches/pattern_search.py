@@ -94,8 +94,9 @@ def _lcs_ratio_scorer(s1: list, s2: list, **kwargs) -> float:
 # The premise was that a process pool bypasses the GIL for the matching loop,
 # but a fresh pool is built and torn down on every request -- up to four
 # interpreters started, plus pickling each batch of pattern data across the
-# boundary -- and RapidFuzz already releases the GIL, so the thread pool was
-# getting real parallelism anyway.
+# boundary -- which cost more than the parallelism repaid. (The thread pool
+# gets little parallelism either: in token mode RapidFuzz calls back into the
+# Python scorer and holds the GIL, and extract_prediction_info is pure Python.)
 #
 # Kept as a tunable rather than deleted: set PROCESS_POOL_CANDIDATE_THRESHOLD to
 # a positive candidate count to re-enable it for a workload where the per-
@@ -893,7 +894,7 @@ class PatternSearcher:
         run it on a thread as PatternProcessor.predictPattern does.
 
         Candidates come from the ClickHouse filter pipeline. They are matched
-        in batches on a thread pool (RapidFuzz releases the GIL), or on a
+        in batches on a thread pool, or on a
         process pool when PROCESS_POOL_CANDIDATE_THRESHOLD is set and exceeded.
 
         Args:
@@ -976,8 +977,8 @@ class PatternSearcher:
         # Split candidates into batches for parallel processing
         candidate_batches = [candidates[i:i + batch_size] for i in range(0, len(candidates), batch_size)]
 
-        # Choose executor: ProcessPool for large candidate sets (bypasses GIL),
-        # ThreadPool for smaller sets (lower overhead)
+        # Choose executor: a process pool only when PROCESS_POOL_CANDIDATE_THRESHOLD
+        # is set and exceeded; otherwise a thread pool (lower overhead)
         use_process_pool = (
             PROCESS_POOL_CANDIDATE_THRESHOLD > 0
             and len(candidates) > PROCESS_POOL_CANDIDATE_THRESHOLD
@@ -1003,7 +1004,7 @@ class PatternSearcher:
 
                 all_results = _collect_batch_results(futures)
         else:
-            # ThreadPoolExecutor: lower overhead, effective when RapidFuzz releases GIL
+            # ThreadPoolExecutor: lower overhead (the matching is mostly Python, so it holds the GIL)
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
                 futures = [
                     executor.submit(

@@ -7,4 +7,3 @@ This module contains the modularized FastAPI components:
 - middleware: Custom middleware components
 """
 
-__version__ = "2.0.0"

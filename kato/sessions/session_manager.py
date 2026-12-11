@@ -126,7 +126,6 @@ class SessionManager:
         Args:
             default_ttl_seconds: Default session TTL (1 hour)
         """
-        import traceback
         self.sessions: dict[str, SessionState] = {}
         self.learn_receipts: dict[str, dict[str, Any]] = {}
         self.default_ttl = default_ttl_seconds
@@ -135,8 +134,6 @@ class SessionManager:
         self._cleanup_interval = 300  # 5 minutes
 
         logger.info(f"SessionManager initialized with {default_ttl_seconds}s default TTL")
-        # Debug: log where this is being called from
-        logger.debug(f"SessionManager created from:\n{''.join(traceback.format_stack()[-5:-1])}")
 
     async def get_or_create_session(
         self,

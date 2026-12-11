@@ -1,5 +1,5 @@
 """
-KATO v2.0 Metrics Collection
+KATO Metrics Collection
 
 Provides comprehensive metrics collection for monitoring and observability.
 Supports Prometheus-format metrics and custom metrics tracking.
@@ -85,7 +85,7 @@ class Metric:
 
 class MetricsCollector:
     """
-    Centralized metrics collector for KATO v2.0.
+    Centralized metrics collector for KATO.
 
     Collects and exposes metrics in Prometheus format and
     provides APIs for custom metric tracking.

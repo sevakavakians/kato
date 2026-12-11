@@ -3988,3 +3988,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - Hygiene waves H0 and H1 done (PRs #52, #53)
 - Updated SPRINT_BACKLOG.md (H0/H1 marked DONE with PRs, evidence, logging_config.py deviation, bloom_filter.py moved to H2, metadata-upsert observation, Last Updated) and SESSION_STATE.md (current task, next action H2, Last Updated). H2-H5 remain NOT STARTED. Code untouched, nothing committed.
+
+## 2026-12-11 - H0/H1 merged; logging helpers kept; H2 started
+- Updated SPRINT_BACKLOG.md (H0/H1 MERGED, logging-helpers item resolved as kept, H2 IN PROGRESS, Last Updated), SESSION_STATE.md (current task, next action, Last Updated) and DECISIONS.md (DECISION-068 addendum, Last Updated). Code untouched, nothing committed.

@@ -217,15 +217,15 @@ class SuperKnowledgeBase:
             def update_one(self, filter, update, **kwargs):
                 """
                 Update symbol (legacy method, not used in hybrid architecture).
-                Symbol updates happen via increment methods in redis_writer.
+                Symbol updates happen in RedisWriter.batch_update_symbol_stats.
 
                 Returns:
                     UpdateResult indicating no-op
                 """
-                # Symbol updates happen via increment_symbol_frequency/increment_pattern_member_frequency
-                # This method exists for backward compatibility but is a no-op
-                logger.warning("symbols_kb.update_one() is a no-op; use increment_symbol_frequency "
-                               "or increment_pattern_member_frequency")
+                # Symbol updates happen in RedisWriter.batch_update_symbol_stats;
+                # this method exists for backward compatibility but is a no-op
+                logger.warning("symbols_kb.update_one() is a no-op; symbol statistics are "
+                               "updated by RedisWriter.batch_update_symbol_stats")
                 return type('UpdateResult', (), {'matched_count': 0, 'modified_count': 0})()
 
         return SymbolsKBInterface(self)

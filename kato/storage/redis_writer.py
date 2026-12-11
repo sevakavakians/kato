@@ -287,7 +287,6 @@ return 1
 """
 
 
-
 class RedisWriter:
     """Writes pattern metadata to Redis."""
 
@@ -411,17 +410,6 @@ class RedisWriter:
                 # unreadable record still means "retired".
                 records[name] = {'state': 'retired'}
         return records
-
-    def has_any_retired_patterns(self) -> bool:
-        """Whether this node has any tombstone at all.
-
-        The read-path barriers consult this first. On a node that has never
-        retired anything -- which is every node by default -- it is one EXISTS
-        against a key that does not exist, and the barrier then does no further
-        work. Without it, every prediction paid an HMGET sized to its candidate
-        set for a feature almost nobody has switched on.
-        """
-        return bool(self.client.exists(self.retired_patterns_key))
 
     def get_retired_pattern_ids(self, pattern_names: list[str] | None = None) -> set[str]:
         """Return tombstoned hashes, optionally restricted to candidate IDs."""
@@ -867,9 +855,8 @@ return 0
         """
         Batch all per-symbol Redis updates into a single pipeline call.
 
-        Replaces per-symbol loops of increment_symbol_frequency,
-        increment_pattern_member_frequency, and add_symbol_to_pattern_mapping
-        plus global counter updates.
+        Every per-symbol counter (frequency, pattern-member frequency, the
+        symbol-to-pattern mapping) and the global counters, in one round trip.
 
         Args:
             symbol_counts: Dict mapping symbol -> count in pattern
@@ -1013,125 +1000,6 @@ return 0
                 'total_unique_patterns': 0,
                 'stats_version': 0,
             }
-
-    def increment_global_symbol_count(self, count: int) -> int:
-        """
-        Increment global total_symbols_in_patterns_frequencies counter.
-
-        Args:
-            count: Number to increment by (number of symbols in pattern)
-
-        Returns:
-            New total value after increment
-        """
-        try:
-            symbols_key = f"{self.kb_id}:global:total_symbols_in_patterns_frequencies"
-            new_total = self.client.incrby(symbols_key, count)
-            logger.debug(f"Incremented global symbol count by {count} to {new_total}")
-            return new_total
-
-        except Exception as e:
-            logger.error(f"Failed to increment global symbol count: {e}")
-            raise
-
-    def increment_global_pattern_count(self, count: int = 1) -> int:
-        """
-        Increment global total_pattern_frequencies counter.
-
-        Args:
-            count: Number to increment by (1 for each learn of a pattern)
-
-        Returns:
-            New total value after increment
-        """
-        try:
-            patterns_key = f"{self.kb_id}:global:total_pattern_frequencies"
-            new_total = self.client.incrby(patterns_key, count)
-            logger.debug(f"Incremented global pattern count by {count} to {new_total}")
-            return new_total
-
-        except Exception as e:
-            logger.error(f"Failed to increment global pattern count: {e}")
-            raise
-
-    def increment_unique_pattern_count(self, count: int = 1) -> int:
-        """
-        Increment total unique patterns counter (NOT frequency-weighted).
-
-        This is different from total_pattern_frequencies which is frequency-weighted.
-        Used for TF-IDF IDF calculation and proper probability calculations.
-
-        Args:
-            count: Number to increment by (typically 1 for each NEW pattern)
-
-        Returns:
-            New total value after increment
-
-        Raises:
-            Exception: If increment fails
-        """
-        try:
-            key = f"{self.kb_id}:global:total_unique_patterns"
-            new_total = self.client.incrby(key, count)
-            logger.debug(f"Incremented unique pattern count by {count} to {new_total}")
-            return new_total
-
-        except Exception as e:
-            logger.error(f"Failed to increment unique pattern count: {e}")
-            raise
-
-    def increment_symbol_frequency(self, symbol: str, count: int = 1) -> int:
-        """
-        Increment symbol frequency counter.
-
-        Tracks total occurrences of this symbol across all patterns.
-        If a symbol appears 3 times in a pattern with frequency=2,
-        this increments by 3*2=6.
-
-        Args:
-            symbol: Symbol name
-            count: Number to increment by
-
-        Returns:
-            New frequency value after increment
-
-        Raises:
-            Exception: If increment fails
-        """
-        try:
-            new_freq = self.client.hincrby(f"{self.kb_id}:symbols:freq", symbol, count)
-            logger.debug(f"Incremented symbol frequency for {symbol} by {count} to {new_freq}")
-            return new_freq
-
-        except Exception as e:
-            logger.error(f"Failed to increment symbol frequency for {symbol}: {e}")
-            raise
-
-    def increment_pattern_member_frequency(self, symbol: str, count: int = 1) -> int:
-        """
-        Increment pattern member frequency for a symbol.
-
-        Tracks how many patterns contain this symbol (counted once per pattern).
-        Used for calculating symbol probability across pattern space.
-
-        Args:
-            symbol: Symbol name
-            count: Number to increment by (typically 1 per pattern)
-
-        Returns:
-            New pattern_member_frequency value after increment
-
-        Raises:
-            Exception: If increment fails
-        """
-        try:
-            new_pmf = self.client.hincrby(f"{self.kb_id}:symbols:pmf", symbol, count)
-            logger.debug(f"Incremented pattern_member_frequency for {symbol} by {count} to {new_pmf}")
-            return new_pmf
-
-        except Exception as e:
-            logger.error(f"Failed to increment pattern_member_frequency for {symbol}: {e}")
-            raise
 
     def get_symbol_stats(self, symbol: str) -> dict[str, Any]:
         """
@@ -1285,107 +1153,6 @@ return 0
         except Exception as e:
             logger.error(f"Failed to delete predictions for {self.kb_id}: {e}")
             raise
-
-    def add_symbol_to_pattern_mapping(self, symbol: str, pattern_name: str) -> int:
-        """
-        Add a symbol-to-pattern mapping in Redis.
-
-        Creates a SET containing all pattern names that contain this symbol.
-        Used for fast single-symbol prediction lookups.
-
-        Args:
-            symbol: Symbol name
-            pattern_name: Pattern name (hash)
-
-        Returns:
-            Number of elements added to the set (1 if new, 0 if already exists)
-
-        Raises:
-            Exception: If add fails
-        """
-        try:
-            key = f"{self.kb_id}:symbol_to_patterns:{symbol}"
-            result = self.client.sadd(key, pattern_name)
-            logger.debug(f"Added pattern {pattern_name} to symbol index for '{symbol}'")
-            return result
-
-        except Exception as e:
-            logger.error(f"Failed to add symbol-to-pattern mapping for {symbol}: {e}")
-            raise
-
-    def get_patterns_for_symbol(self, symbol: str) -> set[str]:
-        """
-        Get all pattern names that contain a specific symbol.
-
-        Args:
-            symbol: Symbol name
-
-        Returns:
-            Set of pattern names (hashes) that contain this symbol
-
-        Raises:
-            Exception: If retrieval fails
-        """
-        try:
-            key = f"{self.kb_id}:symbol_to_patterns:{symbol}"
-            pattern_names = self.client.smembers(key)
-            # Redis returns bytes, decode to strings
-            return {name.decode('utf-8') if isinstance(name, bytes) else name for name in pattern_names}
-
-        except Exception as e:
-            logger.error(f"Failed to get patterns for symbol {symbol}: {e}")
-            return set()
-
-    def remove_symbol_to_pattern_mapping(self, symbol: str, pattern_name: str) -> int:
-        """
-        Remove a symbol-to-pattern mapping.
-
-        Used when a pattern is deleted.
-
-        Args:
-            symbol: Symbol name
-            pattern_name: Pattern name (hash)
-
-        Returns:
-            Number of elements removed (1 if existed, 0 if didn't exist)
-
-        Raises:
-            Exception: If removal fails
-        """
-        try:
-            key = f"{self.kb_id}:symbol_to_patterns:{symbol}"
-            result = self.client.srem(key, pattern_name)
-            logger.debug(f"Removed pattern {pattern_name} from symbol index for '{symbol}'")
-            return result
-
-        except Exception as e:
-            logger.error(f"Failed to remove symbol-to-pattern mapping for {symbol}: {e}")
-            raise
-
-    def get_patterns_starting_with_symbol(self, symbol: str, max_patterns: int = 1000) -> set[str]:
-        """
-        Get pattern names that START with a specific symbol (first event, first symbol).
-
-        This is optimized for single-symbol predictions where we only want patterns
-        that could be matched by the symbol at the beginning.
-
-        Args:
-            symbol: Symbol name
-            max_patterns: Maximum number of patterns to return (default: 1000)
-
-        Returns:
-            Set of pattern names (hashes) that start with this symbol
-
-        Note:
-            For now, returns all patterns containing the symbol. Filtering by first symbol
-            requires loading pattern_data from ClickHouse. This is still faster than
-            the full filter pipeline for single-symbol queries.
-        """
-        # For initial implementation, return all patterns containing symbol
-        # The pattern_processor will filter to first-symbol matches after loading from ClickHouse
-        return self.get_patterns_for_symbol(symbol)
-
-    # ── Symbol affinity ────────────────────────────────────────────────
 
     def batch_update_symbol_affinity(self, symbol_names: list[str],
                                       averaged_emotives: dict[str, float],

@@ -3991,3 +3991,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - H0/H1 merged; logging helpers kept; H2 started
 - Updated SPRINT_BACKLOG.md (H0/H1 MERGED, logging-helpers item resolved as kept, H2 IN PROGRESS, Last Updated), SESSION_STATE.md (current task, next action, Last Updated) and DECISIONS.md (DECISION-068 addendum, Last Updated). Code untouched, nothing committed.
+
+
+## 2026-12-11 - Hygiene wave H2 done (PR #54)
+- Updated SPRINT_BACKLOG.md (H2 DONE in PR #54 with proofs and evidence, H3 NEXT, new item 83 indexer_type finding, Last Updated) and SESSION_STATE.md (current task, next action, Last Updated). Code untouched, nothing committed.

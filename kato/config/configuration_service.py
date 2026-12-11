@@ -19,11 +19,8 @@ from kato.config.session_config import (
     DEFAULT_RETURN_VECTOR_SEARCH_RESULTS,
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
-    MAX_VECTOR_SEARCH_LIMIT,
-    VALID_FILTERS,
-    VALID_RANK_SORT_ALGORITHMS,
-    VALID_VECTOR_EVENT_MODES,
     SessionConfiguration,
+    config_value_errors,
 )
 from kato.config.settings import Settings
 
@@ -259,114 +256,17 @@ class ConfigurationService:
         """
         Validate configuration updates before applying them.
 
+        The rules are session_config.config_value_errors, the same ones
+        SessionConfiguration.validate() applies, so the two cannot disagree.
+
         Args:
-            updates: Dictionary of configuration updates
+            updates: Dictionary of configuration updates (an unknown stm_mode
+                is normalised to 'CLEAR' in place)
 
         Returns:
-            Dictionary of validation errors (empty if all valid)
+            Dictionary of validation errors, field -> message (empty if all valid)
         """
-        errors = {}
-
-        # Validate recall_threshold
-        if 'recall_threshold' in updates:
-            value = updates['recall_threshold']
-            if not isinstance(value, (int, float)) or isinstance(value, bool) \
-                    or not 0.0 < value <= 1.0:
-                errors['recall_threshold'] = (
-                    'Must be a number greater than 0.0 and at most 1.0. '
-                    'A threshold of 0 accepts every pattern regardless of '
-                    'similarity and is never a useful setting.'
-                )
-
-        # Validate filter_pipeline. Without this the check falls through to
-        # SessionConfiguration.validate(), which returns a bare False and yields
-        # a generic message that names no field -- unhelpful precisely when a
-        # config carries a filter removed in a major version.
-        if 'filter_pipeline' in updates:
-            value = updates['filter_pipeline']
-            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                errors['filter_pipeline'] = 'Must be a list of filter names'
-            else:
-                unknown = [v for v in value if v not in VALID_FILTERS]
-                if unknown:
-                    # State the requirement only. Version history and the
-                    # rationale for a filter's absence belong in the changelog,
-                    # never in a runtime message.
-                    errors['filter_pipeline'] = (
-                        f'Unknown filter(s): {", ".join(repr(u) for u in unknown)}. '
-                        f'Valid filters: {", ".join(VALID_FILTERS)}.'
-                    )
-
-        # Validate persistence
-        if 'persistence' in updates:
-            value = updates['persistence']
-            if not isinstance(value, int) or not 1 <= value <= 100:
-                errors['persistence'] = 'Must be an integer between 1 and 100'
-
-        # Validate max_pattern_length
-        if 'max_pattern_length' in updates:
-            value = updates['max_pattern_length']
-            if not isinstance(value, int) or value < 0:
-                errors['max_pattern_length'] = 'Must be a non-negative integer'
-
-        # Validate max_predictions
-        if 'max_predictions' in updates:
-            value = updates['max_predictions']
-            if not isinstance(value, int) or not 1 <= value <= 10000:
-                errors['max_predictions'] = 'Must be an integer between 1 and 10000'
-
-        # Validate indexer_type
-        if 'indexer_type' in updates:
-            value = updates['indexer_type']
-            valid_indexers = ['VI', 'LSH', 'ANNOY', 'FAISS']
-            if not isinstance(value, str) or value not in valid_indexers:
-                errors['indexer_type'] = f'Must be one of: {", ".join(valid_indexers)}'
-
-        # Validate vector_event_mode
-        if 'vector_event_mode' in updates:
-            value = updates['vector_event_mode']
-            if not isinstance(value, str) or value not in VALID_VECTOR_EVENT_MODES:
-                valid_modes = ', '.join(sorted(VALID_VECTOR_EVENT_MODES))
-                errors['vector_event_mode'] = f'Must be one of: {valid_modes}'
-
-        # Validate vector_search_limit
-        if 'vector_search_limit' in updates:
-            value = updates['vector_search_limit']
-            if (isinstance(value, bool) or not isinstance(value, int) or
-                    not 1 <= value <= MAX_VECTOR_SEARCH_LIMIT):
-                errors['vector_search_limit'] = (
-                    f'Must be an integer between 1 and {MAX_VECTOR_SEARCH_LIMIT}'
-                )
-
-        # Normalize and validate stm_mode
-        if 'stm_mode' in updates:
-            value = updates['stm_mode']
-            valid_modes = ['CLEAR', 'ROLLING']
-            if not isinstance(value, str):
-                errors['stm_mode'] = 'Must be a string'
-            elif value not in valid_modes:
-                logger.warning(f"Invalid stm_mode '{value}', normalizing to 'CLEAR'")
-                updates['stm_mode'] = 'CLEAR'
-
-        # Validate boolean fields
-        for bool_field in [
-            'sort',
-            'process_predictions',
-            'use_token_matching',
-            'return_vector_search_results',
-        ]:
-            if bool_field in updates:
-                value = updates[bool_field]
-                if not isinstance(value, bool):
-                    errors[bool_field] = 'Must be a boolean (true/false)'
-
-        # Validate rank_sort_algo
-        if 'rank_sort_algo' in updates:
-            value = updates['rank_sort_algo']
-            if not isinstance(value, str) or value not in VALID_RANK_SORT_ALGORITHMS:
-                errors['rank_sort_algo'] = f'Must be one of: {", ".join(VALID_RANK_SORT_ALGORITHMS)}'
-
-        return errors
+        return config_value_errors(updates)
 
 
 # Global configuration service instance (singleton pattern)

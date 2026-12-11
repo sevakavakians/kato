@@ -68,6 +68,84 @@ CONFIG_FIELDS = frozenset({
 })
 
 
+VALID_INDEXERS = ['VI', 'LSH', 'ANNOY', 'FAISS']
+VALID_STM_MODES = ['CLEAR', 'ROLLING']
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float))
+
+
+def _in_range(value: Any, low: float, high: float, *, low_open: bool = False) -> bool:
+    if not _is_number(value):
+        return False
+    return (low < value if low_open else low <= value) and value <= high
+
+
+def config_value_errors(values: dict[str, Any]) -> dict[str, str]:
+    """The one rule set for session configuration values: field -> message.
+
+    Checks only the keys present (None means "use the default" and is always
+    allowed). Session create, config update and SessionConfiguration.validate()
+    all use it, so a value is accepted or refused the same way on every path
+    and every refusal names its field. An unknown stm_mode is normalised to
+    'CLEAR' in `values` (as before) rather than refused.
+    """
+    errors: dict[str, str] = {}
+
+    def check(key, ok, message):
+        if key in values and values[key] is not None and not ok(values[key]):
+            errors[key] = message
+
+    check('recall_threshold', lambda v: not isinstance(v, bool) and _in_range(v, 0.0, 1.0, low_open=True),
+          'Must be a number greater than 0.0 and at most 1.0. A threshold of 0 accepts every '
+          'pattern regardless of similarity and is never a useful setting.')
+    check('persistence', lambda v: isinstance(v, int) and 1 <= v <= 100, 'Must be an integer between 1 and 100')
+    check('max_pattern_length', lambda v: isinstance(v, int) and v >= 0, 'Must be a non-negative integer')
+    check('max_predictions', lambda v: isinstance(v, int) and 1 <= v <= 10000, 'Must be an integer between 1 and 10000')
+    check('fuzzy_token_threshold', lambda v: _in_range(v, 0.0, 1.0), 'Must be a number between 0.0 and 1.0')
+    check('indexer_type', lambda v: isinstance(v, str) and v in VALID_INDEXERS,
+          f'Must be one of: {", ".join(VALID_INDEXERS)}')
+    check('vector_event_mode', lambda v: isinstance(v, str) and v in VALID_VECTOR_EVENT_MODES,
+          f'Must be one of: {", ".join(sorted(VALID_VECTOR_EVENT_MODES))}')
+    check('vector_search_limit',
+          lambda v: not isinstance(v, bool) and isinstance(v, int) and 1 <= v <= MAX_VECTOR_SEARCH_LIMIT,
+          f'Must be an integer between 1 and {MAX_VECTOR_SEARCH_LIMIT}')
+    for key in ('sort', 'sort_symbols', 'process_predictions', 'use_token_matching', 'return_vector_search_results'):
+        check(key, lambda v: isinstance(v, bool), 'Must be a boolean (true/false)')
+    check('rank_sort_algo', lambda v: isinstance(v, str) and v in VALID_RANK_SORT_ALGORITHMS,
+          f'Must be one of: {", ".join(VALID_RANK_SORT_ALGORITHMS)}')
+
+    pipeline = values.get('filter_pipeline')
+    if pipeline is not None:
+        if not isinstance(pipeline, list) or not all(isinstance(v, str) for v in pipeline):
+            errors['filter_pipeline'] = 'Must be a list of filter names'
+        else:
+            unknown = [v for v in pipeline if v not in VALID_FILTERS]
+            if unknown:
+                # State the requirement only; version history belongs in the changelog.
+                errors['filter_pipeline'] = (f'Unknown filter(s): {", ".join(repr(u) for u in unknown)}. '
+                                             f'Valid filters: {", ".join(VALID_FILTERS)}.')
+
+    check('jaccard_threshold', lambda v: _in_range(v, 0.0, 1.0), 'Must be a number between 0.0 and 1.0')
+    check('jaccard_min_overlap', lambda v: _is_number(v) and v >= 1, 'Must be at least 1')
+    check('minhash_threshold', lambda v: _in_range(v, 0.0, 1.0), 'Must be a number between 0.0 and 1.0')
+    check('minhash_bands', lambda v: _in_range(v, 1, 100), 'Must be between 1 and 100')
+    check('minhash_rows', lambda v: _in_range(v, 1, 20), 'Must be between 1 and 20')
+    check('minhash_num_hashes', lambda v: _in_range(v, 10, 256), 'Must be between 10 and 256')
+    check('bloom_false_positive_rate', lambda v: _in_range(v, 0.0001, 0.1), 'Must be between 0.0001 and 0.1')
+    check('max_candidates_per_stage', lambda v: _is_number(v) and v >= 100, 'Must be at least 100')
+
+    mode = values.get('stm_mode')
+    if mode is not None:
+        if not isinstance(mode, str):
+            errors['stm_mode'] = 'Must be a string'
+        elif mode not in VALID_STM_MODES:
+            logger.warning(f"Invalid stm_mode '{mode}', normalizing to 'CLEAR'")
+            values['stm_mode'] = 'CLEAR'
+    return errors
+
+
 @dataclass
 class SessionConfiguration:
     """
@@ -126,6 +204,15 @@ class SessionConfiguration:
     updated_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     version: int = field(default=1)
 
+    def validation_errors(self) -> dict[str, str]:
+        """Field -> message for every invalid value (config_value_errors on this
+        configuration). An unknown stm_mode is normalised to 'CLEAR'."""
+        values = {key: getattr(self, key) for key in CONFIG_FIELDS}
+        errors = config_value_errors(values)
+        if values.get('stm_mode') != self.stm_mode:
+            self.stm_mode = values['stm_mode']
+        return errors
+
     def validate(self) -> bool:
         """
         Validate all configuration parameters are within acceptable ranges.
@@ -133,122 +220,10 @@ class SessionConfiguration:
         Returns:
             True if all parameters are valid, False otherwise
         """
-        try:
-            # Validate recall_threshold
-            # recall_threshold must be > 0. At 0 every pattern qualifies
-            # (similarity >= 0 always), which is never a useful setting.
-            if self.recall_threshold is not None and not 0.0 < self.recall_threshold <= 1.0:
-                logger.error(f"Invalid recall_threshold: {self.recall_threshold}")
-                return False
-
-            # Validate persistence
-            if self.persistence is not None and not 1 <= self.persistence <= 100:
-                logger.error(f"Invalid persistence: {self.persistence}")
-                return False
-
-            # Validate max_pattern_length
-            if self.max_pattern_length is not None and self.max_pattern_length < 0:
-                logger.error(f"Invalid max_pattern_length: {self.max_pattern_length}")
-                return False
-
-            # Validate max_predictions
-            if self.max_predictions is not None and not 1 <= self.max_predictions <= 10000:
-                logger.error(f"Invalid max_predictions: {self.max_predictions}")
-                return False
-
-            # Validate fuzzy_token_threshold
-            if self.fuzzy_token_threshold is not None and not 0.0 <= self.fuzzy_token_threshold <= 1.0:
-                logger.error(f"Invalid fuzzy_token_threshold: {self.fuzzy_token_threshold}")
-                return False
-
-            # Validate indexer_type
-            if self.indexer_type is not None:
-                valid_indexers = ['VI', 'LSH', 'ANNOY', 'FAISS']  # Add valid types
-                if self.indexer_type not in valid_indexers:
-                    logger.error(f"Invalid indexer_type: {self.indexer_type}")
-                    return False
-
-            # Validate vector_event_mode
-            if (self.vector_event_mode is not None and
-                    self.vector_event_mode not in VALID_VECTOR_EVENT_MODES):
-                logger.error(f"Invalid vector_event_mode: {self.vector_event_mode}")
-                return False
-
-            # Validate vector_search_limit
-            if (self.vector_search_limit is not None and
-                    (isinstance(self.vector_search_limit, bool) or
-                     not isinstance(self.vector_search_limit, int) or
-                     not 1 <= self.vector_search_limit <= MAX_VECTOR_SEARCH_LIMIT)):
-                logger.error(f"Invalid vector_search_limit: {self.vector_search_limit}")
-                return False
-
-            # Validate return_vector_search_results
-            if (self.return_vector_search_results is not None and
-                    not isinstance(self.return_vector_search_results, bool)):
-                logger.error(
-                    "Invalid return_vector_search_results: "
-                    f"{self.return_vector_search_results}"
-                )
-                return False
-
-            # Normalize and validate stm_mode
-            if self.stm_mode is not None:
-                valid_modes = ['CLEAR', 'ROLLING']
-                if self.stm_mode not in valid_modes:
-                    logger.warning(f"Invalid stm_mode '{self.stm_mode}', normalizing to 'CLEAR'")
-                    self.stm_mode = 'CLEAR'
-
-            # Validate rank_sort_algo
-            if self.rank_sort_algo is not None:
-                if self.rank_sort_algo not in VALID_RANK_SORT_ALGORITHMS:
-                    logger.error(f"Invalid rank_sort_algo: {self.rank_sort_algo}")
-                    return False
-
-            # Validate filter pipeline
-            if self.filter_pipeline is not None:
-                for filter_name in self.filter_pipeline:
-                    if filter_name not in VALID_FILTERS:
-                        logger.error(f"Invalid filter in pipeline: {filter_name}")
-                        return False
-
-            # Validate filter parameters
-            if self.jaccard_threshold is not None and not 0.0 <= self.jaccard_threshold <= 1.0:
-                logger.error(f"Invalid jaccard_threshold: {self.jaccard_threshold}")
-                return False
-
-            if self.jaccard_min_overlap is not None and self.jaccard_min_overlap < 1:
-                logger.error(f"Invalid jaccard_min_overlap: {self.jaccard_min_overlap}")
-                return False
-
-            if self.minhash_threshold is not None and not 0.0 <= self.minhash_threshold <= 1.0:
-                logger.error(f"Invalid minhash_threshold: {self.minhash_threshold}")
-                return False
-
-            if self.minhash_bands is not None and not 1 <= self.minhash_bands <= 100:
-                logger.error(f"Invalid minhash_bands: {self.minhash_bands}")
-                return False
-
-            if self.minhash_rows is not None and not 1 <= self.minhash_rows <= 20:
-                logger.error(f"Invalid minhash_rows: {self.minhash_rows}")
-                return False
-
-            if self.minhash_num_hashes is not None and not 10 <= self.minhash_num_hashes <= 256:
-                logger.error(f"Invalid minhash_num_hashes: {self.minhash_num_hashes}")
-                return False
-
-            if self.bloom_false_positive_rate is not None and not 0.0001 <= self.bloom_false_positive_rate <= 0.1:
-                logger.error(f"Invalid bloom_false_positive_rate: {self.bloom_false_positive_rate}")
-                return False
-
-            if self.max_candidates_per_stage is not None and self.max_candidates_per_stage < 100:
-                logger.error(f"Invalid max_candidates_per_stage: {self.max_candidates_per_stage}")
-                return False
-
-            return True
-
-        except Exception as e:
-            logger.error(f"Validation error: {e}")
-            return False
+        errors = self.validation_errors()
+        for key, message in errors.items():
+            logger.error(f"Invalid {key}: {getattr(self, key)!r} ({message})")
+        return not errors
 
     @staticmethod
     def ignored_keys(updates: dict[str, Any]) -> list[str]:

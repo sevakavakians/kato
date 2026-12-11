@@ -390,14 +390,14 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
     # identity fields like node_id could be overwritten. validate_configuration_update()
     # above only covers a subset of the settings.
     if not session.session_config.update(config):
+        # The request's own values passed above, so a value already stored on
+        # the session is what fails; name it like every other refusal.
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "Configuration validation failed",
-                "message": (
-                    "One or more configuration values are outside their permitted "
-                    "range. See server logs for the offending field."
-                ),
+                "validation_errors": session.session_config.validation_errors()
+                or {"config": "The configuration could not be applied"},
             },
         )
 

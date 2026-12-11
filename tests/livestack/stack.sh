@@ -152,7 +152,15 @@ verify() {
   workers=$(kato_env_value KATO_WORKERS); workers=${workers:-4}
   started=$(docker logs kato-livetest-kato 2>&1 | grep -c "Application startup complete")
   if [ "$started" -lt "$workers" ]; then
-    note "verify: $started of $workers workers report startup complete"; return 1
+    # The startup lines rotate out of the json-file log (5 x 20 MB) after a
+    # long run. Then count the uvicorn worker processes, and require Docker's
+    # healthcheck to pass, so a stack that never started still fails.
+    local running health
+    running=$(docker top kato-livetest-kato -o pid,args | grep -c "multiprocessing.spawn import spawn_main")
+    health=$(docker inspect -f '{{.State.Health.Status}}' kato-livetest-kato)
+    if [ "$running" -ne "$workers" ] || [ "$health" != "healthy" ]; then
+      note "verify: $started of $workers workers report startup complete ($running worker processes, $health)"; return 1
+    fi
   fi
   if docker logs kato-livetest-kato 2>&1 | grep -q "SYSTEM FLUSH ASYNC INSERT QUEUE was refused"; then
     note "verify: KATO latched the degraded flush mode; kato_app is missing SYSTEM FLUSH"; return 1

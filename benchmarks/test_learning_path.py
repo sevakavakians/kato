@@ -83,11 +83,15 @@ def run_learning_benchmark(tier_size: int, collector: TimingCollector,
     # Instrument RedisWriter instance
     redis_writer = pp.superkb.redis_writer
     uninstrument_fns.append(instrument_instance(redis_writer, {
-        'write_metadata': 'learn.redis.write_metadata',
-        'get_frequency': 'learn.redis.get_frequency',
+        'get_retired_pattern_ids': 'learn.redis.retired_check',
         'increment_frequency': 'learn.redis.incr_frequency',
-        'get_metadata': 'learn.redis.get_metadata_single',
         'batch_update_symbol_stats': 'learn.redis.batch_symbol_stats',
+    }, collector))
+
+    # Instrument MetadataRouter (emotives/metadata read-merge-write)
+    uninstrument_fns.append(instrument_instance(pp.superkb.metadata_router, {
+        'get_metadata_for_merge': 'learn.metadata.read_for_merge',
+        'upsert_pattern_metadata': 'learn.metadata.upsert',
     }, collector))
 
     # Instrument PatternSearcher
@@ -96,22 +100,17 @@ def run_learning_benchmark(tier_size: int, collector: TimingCollector,
         'assignNewlyLearnedToWorkers': 'learn.searcher.assign',
     }, collector))
 
-    # Ensure patterns_kb is accessible (learn() references self.patterns_kb)
-    if not hasattr(pp, 'patterns_kb') or pp.patterns_kb is None:
-        pp.patterns_kb = pp.superkb.patterns_kb
+    # KatoProcessor wires patterns_kb onto its PatternProcessor; a bare one needs it set.
+    pp.patterns_kb = pp.superkb.patterns_kb
 
     # Learn patterns
     print(f"  Learning {tier_size:,} patterns...")
     learn_start = time.perf_counter()
 
     for i, pattern in enumerate(patterns):
-        # Simulate the learn path: load STM, call learn()
+        # The request path's learn: the session's STM, emotives and metadata in, a pattern out.
         with perf_timer('learn.total', collector):
-            # Set STM to pattern data (this is what observe does before learn)
-            pp.setSTM(pattern.pattern_data)
-            pp.emotives = []
-            pp.metadata = []
-            pp.learn()
+            pp.learn_from(pattern.pattern_data, [], [])
 
         if (i + 1) % max(1, tier_size // 10) == 0:
             elapsed = (time.perf_counter() - learn_start) * 1000

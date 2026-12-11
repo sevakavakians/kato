@@ -54,53 +54,6 @@ class MemoryManager:
     # STATE CREATION AND RESET
     # =========================================================================
 
-    @staticmethod
-    def create_empty_state() -> dict[str, Any]:
-        """
-        Create an empty session state dictionary.
-
-        Returns:
-            Dictionary with all session state variables initialized to empty/zero
-        """
-        return {
-            'symbols': [],
-            'current_emotives': {},
-            'emotives_accumulator': [],
-            'metadata_accumulator': [],
-            'last_command': "",
-            'percept_data': {},
-            'percept_data_vector': None,
-            'time': 0
-        }
-
-    def clear_stm(self, pattern_processor) -> None:
-        """
-        Clear STM in pattern processor (LTM operation).
-
-        This is a side effect operation that clears the pattern processor's STM.
-        Does NOT clear session state - that should be done by caller.
-
-        Args:
-            pattern_processor: Pattern processor to clear STM from
-
-        Raises:
-            MemoryOperationError: If clearing fails
-        """
-        try:
-            # Clear STM in pattern processor (LTM side effect)
-            pattern_processor.clear_stm()
-
-            # Also clear v_identified (pattern matching state)
-            pattern_processor.v_identified = []
-
-            logger.info("Pattern processor STM cleared successfully")
-        except Exception as e:
-            raise MemoryOperationError(
-                f"Failed to clear STM: {str(e)}",
-                memory_type="STM",
-                operation="clear"
-            )
-
     def clear_all_memory(self, pattern_processor, vector_processor) -> None:
         """
         Clear all memory (both STM and LTM) - SIDE EFFECT operation.
@@ -110,7 +63,7 @@ class MemoryManager:
         - Long-term memory (patterns in database)
         - Vector memory
 
-        Session state should be reset by caller using create_empty_state().
+        The caller resets the session's own state.
 
         Args:
             pattern_processor: Pattern processor to clear
@@ -282,99 +235,3 @@ class MemoryManager:
             'path': path,
             'metadata': metadata
         }
-
-    # =========================================================================
-    # STM STATE OPERATIONS (Read operations)
-    # =========================================================================
-
-    @staticmethod
-    def get_stm_from_pattern_processor(pattern_processor) -> list[list[str]]:
-        """
-        Get STM from pattern processor.
-
-        This reads the current STM from the pattern processor.
-        Note: In stateless architecture, STM should primarily live in SessionState,
-        but pattern processor may maintain a working copy during processing.
-
-        Args:
-            pattern_processor: Pattern processor to read STM from
-
-        Returns:
-            Current STM as list of symbol lists
-        """
-        return list(pattern_processor.STM)
-
-    @staticmethod
-    def get_stm_length(stm: list[list[str]]) -> int:
-        """
-        Get the length of STM.
-
-        Args:
-            stm: Short-term memory as list of events
-
-        Returns:
-            Number of events in STM
-        """
-        return len(stm)
-
-    def set_stm_in_pattern_processor(
-        self,
-        pattern_processor,
-        stm: list[list[str]]
-    ) -> None:
-        """
-        Set STM in pattern processor (side effect operation).
-
-        This is used to load session STM into pattern processor for processing.
-        After stateless refactor, this should only be called when loading
-        session state into processor for a specific operation.
-
-        Args:
-            pattern_processor: Pattern processor to update
-            stm: STM to set
-
-        Raises:
-            MemoryOperationError: If setting fails
-        """
-        try:
-            pattern_processor.setSTM(stm)
-            logger.debug(f"STM set in pattern processor ({len(stm)} events)")
-        except Exception as e:
-            raise MemoryOperationError(
-                f"Failed to set STM in pattern processor: {str(e)}",
-                memory_type="STM",
-                operation="set_stm"
-            )
-
-    # =========================================================================
-    # SYMBOL OPERATIONS (Pure functions)
-    # =========================================================================
-
-    @staticmethod
-    def add_symbols(
-        current_symbols: list[str],
-        new_symbols: list[str]
-    ) -> list[str]:
-        """
-        Add new symbols to symbol list.
-
-        Args:
-            current_symbols: Current symbol list
-            new_symbols: New symbols to add
-
-        Returns:
-            Updated symbol list (current_symbols + new_symbols)
-        """
-        result = current_symbols.copy()
-        result.extend(new_symbols)
-        return result
-
-    @staticmethod
-    def clear_symbols() -> list[str]:
-        """
-        Create empty symbol list.
-
-        Returns:
-            Empty list
-        """
-        return []

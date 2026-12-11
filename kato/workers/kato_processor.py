@@ -124,16 +124,6 @@ class KatoProcessor:
     # __primitive_variables_reset__() removed - deprecated in stateless architecture
     # All variable resets now handled via SessionState initialization
 
-    def _process_vectors_(self, vector_data):
-        """Process vectors - delegates to observation processor"""
-        return self.observation_processor.process_vectors(vector_data)
-
-    def _process_emotives_(self, emotives):
-        """Process emotives - delegates to observation processor"""
-        self.observation_processor.process_emotives(emotives)
-        self.current_emotives = self.memory_manager.current_emotives
-        return
-
     def get_pattern(self, pattern_id):
         """Retrieve pattern information by pattern ID - delegates to pattern operations"""
         return self.pattern_operations.get_pattern(pattern_id)
@@ -141,32 +131,6 @@ class KatoProcessor:
     def get_pattern_count(self, flush: bool = True):
         """Count learned patterns in this node's LTM - delegates to pattern operations"""
         return self.pattern_operations.get_pattern_count(flush=flush)
-
-    def get_vector(self, name):
-        """Retrieve vector values - delegates to pattern operations"""
-        return self.pattern_operations.get_vector(name)
-
-    async def clear_stm(self):
-        """
-        Clear STM - delegates to memory manager.
-
-        Note: In stateless architecture, this only clears processor-level temporary state.
-        Session state (STM, emotives, predictions) is cleared separately via SessionState.
-        """
-        self.memory_manager.clear_stm()
-
-        # Publish clear event to distributed STM if available
-        if self.distributed_stm_manager:
-            try:
-                await self.distributed_stm_manager.clear_stm_distributed()
-            except Exception as e:
-                logger.warning(f"Failed to publish clear STM to distributed STM: {e}")
-        return
-
-    # -- distributed STM event log ------------------------------------------
-    # Called by the endpoints only after the session save the event describes
-    # has succeeded. Best effort: the log is a record, not the session state,
-    # so a failed publish is logged and counted, never raised.
 
     async def publish_observed(self, observation: dict, result: dict, *, session_id: str,
                                stm_mode: Optional[str] = None) -> None:
@@ -447,63 +411,3 @@ class KatoProcessor:
             'vectors': [],
             'short_term_memory': list(session_state.stm)
         }
-
-    # ========================================================================
-    # v3.0 Session State Management Methods
-    # ========================================================================
-
-    def set_stm(self, stm):
-        """
-        Set the short-term memory to a specific state.
-        Used for session isolation in v2.0.
-
-        Args:
-            stm: List of event lists representing the STM state
-        """
-        # Set the STM in the pattern processor which maintains the proper structure
-        from collections import deque
-        # Fix: Convert list to deque to maintain type consistency
-        self.pattern_processor.STM = deque(stm) if stm else deque()
-        return
-
-    def set_emotives_accumulator(self, emotives_acc):
-        """
-        Set the emotives accumulator to a specific state.
-        Used for session isolation in v2.0.
-
-        Args:
-            emotives_acc: List of emotive dictionaries
-        """
-        self.memory_manager.emotives_accumulator = emotives_acc.copy() if emotives_acc else []
-        return
-
-    def get_emotives_accumulator(self):
-        """
-        Get the current emotives accumulator state.
-        Used for session persistence in v2.0.
-
-        Returns:
-            List of emotive dictionaries
-        """
-        return self.memory_manager.emotives_accumulator.copy() if hasattr(self.memory_manager, 'emotives_accumulator') else []
-
-    def set_metadata_accumulator(self, metadata_acc):
-        """
-        Set the metadata accumulator to a specific state.
-        Used for session isolation in v2.0.
-
-        Args:
-            metadata_acc: List of metadata dictionaries
-        """
-        self.memory_manager.metadata_accumulator = metadata_acc.copy() if metadata_acc else []
-        return
-
-    def get_metadata_accumulator(self):
-        """
-        Get the current metadata accumulator state.
-        Used for session persistence in v2.0.
-
-        Returns:
-            List of metadata dictionaries
-        """
-        return self.memory_manager.metadata_accumulator.copy() if hasattr(self.memory_manager, 'metadata_accumulator') else []

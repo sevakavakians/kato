@@ -174,7 +174,7 @@ For complete details, see [Database Persistence Guide](../users/database-persist
 
 Predictions are generated when:
 1. A pattern has been learned
-2. **At least 2 strings are present in short-term memory (STM)**
+2. **At least 1 string is present in short-term memory (STM)** (a single symbol uses the single-symbol fast path)
 3. The observed pattern matches a learned pattern with similarity >= `recall_threshold`
    - Default recall_threshold: 0.1 (permissive matching)
    - **CRITICAL**: Patterns with NO matching symbols are NEVER returned regardless of threshold
@@ -187,9 +187,9 @@ Predictions are generated when:
 
 **Note**: If no patterns match above the recall_threshold, no predictions are returned even if all other conditions are met.
 
-**Important**: The 2+ string requirement is enforced in `pattern_processor.py::processEvents()` at line 154:
+**Important**: The 1+ string requirement is enforced in `pattern_processor.py::predict_from()`:
 ```python
-if len(state) >= 2 and self.predict and self.trigger_predictions:
+if len(state) >= 1 and self.predict and trigger_predictions:
 ```
 
 ### Prediction Structure

@@ -47,14 +47,10 @@ def _setup_processor(processor_id: str):
 
 def _load_patterns(pp, patterns):
     """Learn patterns into the processor's storage."""
-    # Ensure patterns_kb is accessible (learn() references self.patterns_kb)
-    if not hasattr(pp, 'patterns_kb') or pp.patterns_kb is None:
-        pp.patterns_kb = pp.superkb.patterns_kb
+    # KatoProcessor wires patterns_kb onto its PatternProcessor; a bare one needs it set.
+    pp.patterns_kb = pp.superkb.patterns_kb
     for pattern in patterns:
-        pp.setSTM(pattern.pattern_data)
-        pp.emotives = []
-        pp.metadata = []
-        pp.learn()
+        pp.learn_from(pattern.pattern_data, [], [])
 
 
 def run_prediction_benchmark(tier_size: int, collector: TimingCollector,
@@ -101,10 +97,13 @@ def run_prediction_benchmark(tier_size: int, collector: TimingCollector,
     # Instrument RedisWriter for prediction reads
     redis_writer = pp.superkb.redis_writer
     uninstrument_fns.append(instrument_instance(redis_writer, {
-        'get_patterns_for_symbol': 'predict.redis.get_patterns_for_symbol',
-        'get_metadata_batch': 'predict.redis.get_metadata_batch',
         'get_global_metadata': 'predict.redis.get_global_metadata',
         'get_all_symbols_batch': 'predict.redis.get_all_symbols_batch',
+    }, collector))
+
+    # Instrument MetadataRouter (per-candidate emotives/metadata/precomputed metrics)
+    uninstrument_fns.append(instrument_instance(pp.superkb.metadata_router, {
+        'get_metadata_batch': 'predict.metadata.get_metadata_batch',
     }, collector))
 
     # Instrument PatternSearcher
@@ -119,12 +118,13 @@ def run_prediction_benchmark(tier_size: int, collector: TimingCollector,
 
     loop = asyncio.new_event_loop()
     for i, query in enumerate(single_queries):
+        # predictPattern takes its single-symbol fast path for a one-symbol state.
         with perf_timer('predict.fast.total', collector):
             result = loop.run_until_complete(
-                pp._predict_single_symbol_fast(query['symbol'], stm_events=query['stm'])
+                pp.predictPattern([query['symbol']], stm_events=query['stm'])
             )
         if i == 0:
-            print(f"    First query: {len(result)} predictions for symbol '{query['symbol']}'")
+            print(f"    First query: {len(result.predictions)} predictions for symbol '{query['symbol']}'")
 
     single_ms = (time.perf_counter() - single_start) * 1000
     print(f"  Single-symbol total: {single_ms:.0f}ms ({single_ms/max(1,len(single_queries)):.1f}ms avg)")
@@ -134,13 +134,9 @@ def run_prediction_benchmark(tier_size: int, collector: TimingCollector,
     multi_start = time.perf_counter()
 
     for i, query in enumerate(multi_queries):
-        # Set STM and run predictions
-        pp.setSTM(query['stm'])
-        pp.trigger_predictions = True
-
         with perf_timer('predict.full.total', collector):
             result = loop.run_until_complete(
-                pp.predictPattern(query['stm_flat'], stm_events=list(pp.STM))
+                pp.predictPattern(query['stm_flat'], stm_events=query['stm'])
             )
         if i == 0:
             print(f"    First query: {len(result.predictions)} predictions for {len(query['stm_flat'])} symbols")

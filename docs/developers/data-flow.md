@@ -231,7 +231,7 @@ if len(self.stm) >= self.max_pattern_length:
 
 ### Learning Process
 
-**Location**: `workers/pattern_processor.py::learn_pattern()`
+**Location**: `workers/pattern_processor.py::learn_from()` (called through `PatternOperations.learn_pattern_from()`)
 
 ```python
 def learn_pattern(self, stm: list[list[str]], emotives: dict) -> Pattern:

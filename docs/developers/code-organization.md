@@ -473,7 +473,7 @@ rapidfuzz==3.5.2
 ### Finding Functionality
 
 **Want to understand...**
-- Pattern learning → `workers/pattern_processor.py::learn_pattern()`
+- Pattern learning → `workers/pattern_processor.py::learn_from()`
 - Pattern matching → `searches/pattern_search.py::search()`
 - Session creation → `sessions/session_manager.py::create_session()`
 - API routing → `api/main.py` + `api/endpoints/`

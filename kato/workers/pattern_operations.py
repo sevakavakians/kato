@@ -94,63 +94,6 @@ class PatternOperations:
                 auto_learn=False
             ) from e
 
-    def learn_pattern(self, keep_stm_for_rolling=False) -> str:
-        """
-        Learn a new pattern from current STM.
-
-        Creates a pattern from the current short-term memory state.
-        The pattern is stored in both RAM (for fast search) and database (for persistence).
-
-        Args:
-            keep_stm_for_rolling: If True, preserves STM for rolling window mode (new feature)
-
-        Returns:
-            Pattern name in format "PTRN|<hash>" if pattern was created,
-            empty string if STM held fewer than two symbols
-
-        Raises:
-            LearningError: If pattern learning fails
-        """
-        try:
-            # Use static method to get STM from pattern processor
-            from kato.workers.memory_manager import MemoryManager
-
-            # Learn vectors first (if any): those the STM being learned names
-            self.vector_processor.learn_from(list(self.pattern_processor.STM))
-
-            # Learn pattern from STM (this clears STM)
-            pattern_name = self.pattern_processor.learn()
-
-            if keep_stm_for_rolling:
-                # Rolling mode: DON'T restore full STM - that's handled by maintain_rolling_window
-                # The STM has already been cleared by learn(), which is correct for rolling mode
-                logger.debug("Rolling mode: STM cleared after learning, will be maintained by rolling window logic")
-
-            if pattern_name:
-                full_name = f"PTRN|{pattern_name}"
-                logger.info(f"Learned new pattern: {full_name}")
-                return full_name
-
-            # Return empty string for empty/single patterns (no pattern created)
-            logger.debug("No pattern learned (STM empty or single event)")
-            return ""
-
-        except (RetiredPatternError, StorageError, DataConsistencyError):
-            # Not learning failures to re-wrap: a retired pattern (409, the
-            # caller can un-retire it), a store that could not answer (503,
-            # nothing written, retry), a consistency problem (500 with its
-            # recovery). Wrapping them in LearningError would turn all three
-            # into a bare 500, because LearningError is absent from the
-            # handler's status map.
-            raise
-        except Exception as e:
-            stm_state = MemoryManager.get_stm_from_pattern_processor(self.pattern_processor)
-            raise LearningError(
-                f"Failed to learn pattern: {str(e)}",
-                stm_state=stm_state,
-                auto_learn=False
-            )
-
     def get_pattern(self, pattern_id: str) -> dict[str, Any]:
         """
         Retrieve pattern information by pattern ID.
@@ -287,41 +230,6 @@ class PatternOperations:
             raise PatternProcessingError(
                 f"Failed to update pattern {name}: {str(e)}",
                 pattern_name=name
-            )
-
-    def get_vector(self, name: str) -> Optional[list[float]]:
-        """
-        Retrieve vector values by vector name.
-
-        Args:
-            name: Vector name (e.g., 'VCTR|hash')
-
-        Returns:
-            Vector values as list of floats, or None if not found
-
-        Raises:
-            ResourceNotFoundError: If vector not found
-        """
-        try:
-            vector = self.pattern_processor.superkb.getVector(name)
-
-            if vector is None:
-                raise ResourceNotFoundError(
-                    f"Vector {name} not found",
-                    resource_type="vector",
-                    resource_id=name
-                )
-
-            return vector
-
-        except ResourceNotFoundError:
-            raise
-        except Exception as e:
-            logger.error(f"Failed to retrieve vector {name}: {str(e)}")
-            raise ResourceNotFoundError(
-                f"Failed to retrieve vector {name}: {str(e)}",
-                resource_type="vector",
-                resource_id=name
             )
 
     def get_predictions(self, unique_id: str) -> list[dict[str, Any]]:

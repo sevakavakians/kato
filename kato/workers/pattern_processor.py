@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections import Counter, OrderedDict, deque
+from collections import Counter, OrderedDict
 from itertools import chain
 from math import log2
 from os import environ
@@ -277,10 +277,8 @@ class PatternProcessor:
 
         # Initialize metrics cache
 
-        self.initiateDefaults()
         self.predict = True
         self.predictions_kb = self.superkb.predictions_kb
-        self.mood = {}
         self.target_class = None
         self.target_class_candidates = []
         # Per-session searchers, built from each session's stored configuration and
@@ -290,33 +288,10 @@ class PatternProcessor:
         logger.info(f"PatternProcessor {self.name} started!")
         return
 
-    def setSTM(self, x: list[list[str]]) -> None:
-        """Set the short-term memory to a specific state.
-
-        Args:
-            x: List of events, where each event is a list of symbol strings.
-        """
-        self.STM = deque(x)
-        return
-
-    def clear_stm(self) -> None:
-        """Clear the short-term memory and reset related state.
-
-        Empties the STM deque, disables prediction triggering, and clears emotives and metadata.
-        """
-        self.STM: deque[list[str]] = deque()
-        self.trigger_predictions: bool = False
-        self.emotives: list[dict[str, float]] = []
-        self.metadata: list[dict[str, Any]] = []
-        return
-
     def clear_all_memory(self) -> None:
-        """Clear all memory including STM and long-term patterns.
-
-        Resets the entire processor state including short-term memory,
-        learned patterns cache, and observation counters.
-        """
-        self.clear_stm()
+        """Clear this node's long-term memory: patterns, symbols, stored predictions,
+        the searcher's in-RAM copy and the observation counters. Session STM is
+        not here; the endpoint clears it."""
         self.patterns_searcher.clearPatternsFromRAM()
 
         # Delete all patterns from ClickHouse for this processor
@@ -332,24 +307,6 @@ class PatternProcessor:
         self.superkb.symbols_observation_count = 0
         # Invalidate caches since all data was cleared
         self.query_manager.invalidate_caches()
-        self.initiateDefaults()
-        return
-
-    def initiateDefaults(self) -> None:
-        """Initialize default values for processor state.
-
-        Sets up empty STM, emotives, metadata, mood.
-        Called during initialization and memory clearing.
-
-        Note: Patterns are loaded lazily on-demand when predictions are needed,
-        not during initialization. This avoids unnecessary database queries.
-        """
-        self.STM: deque[list[str]] = deque()
-        self.emotives: list[dict[str, float]] = []
-        self.metadata: list[dict[str, Any]] = []
-        self.mood: dict[str, float] = {}
-        # Patterns are loaded lazily in PatternSearcher.causalBelief() when needed
-        self.trigger_predictions: bool = False
         return
 
     def learn_from(
@@ -399,19 +356,6 @@ class PatternProcessor:
         # Invalidate symbol cache since symbol stats changed
         self.query_manager.invalidate_caches()
         return pattern.name
-
-    def learn(self) -> Optional[str]:
-        """
-        Learn from the processor's own STM, then clear it (legacy stateful form).
-
-        Request paths use learn_from() with per-request state; this remains for
-        callers that still drive the processor's instance STM.
-        """
-        name = self.learn_from(self.STM, self.emotives, self.metadata)
-        self.STM.clear()  # Reset short-term memory after learning (even if nothing was learned)
-        self.emotives = []
-        self.metadata = []
-        return name
 
     async def finalize_training(self) -> dict[str, Any]:
         """
@@ -691,40 +635,6 @@ class PatternProcessor:
 
         # Return empty predictions if state is too short
         return []
-
-    async def processEvents(self, current_unique_id: str) -> list[dict[str, Any]]:
-        """Predict from the processor's own STM (legacy stateful form of predict_from)."""
-        return await self.predict_from(self.STM, current_unique_id, self.trigger_predictions)
-
-    def setCurrentEvent(self, symbols: list[str]) -> None:
-        """
-        Add a new event (list of symbols) to short-term memory.
-
-        Short-term memory is a deque of events, where each event is a list of symbols
-        observed at the same time. E.g., STM = [["cat","dog"], ["bird"], ["cat"]]
-
-        Args:
-            symbols: List of symbol strings to add as a new event.
-        """
-        if symbols:
-            self.STM.append(symbols)
-        return
-
-    def maintain_rolling_window(self, max_length: int) -> None:
-        """
-        Maintain STM as a rolling window of fixed size.
-
-        If STM exceeds max_length, removes the oldest event(s) to maintain the window size.
-        Used in ROLLING mode to keep STM at a fixed size after auto-learning.
-
-        Args:
-            max_length: Maximum number of events to keep in STM
-        """
-        while len(self.STM) > max_length:
-            removed_event = self.STM.popleft()
-            logger.debug(f"Rolling window: removed oldest event {removed_event}")
-        logger.debug(f"Rolling window: STM maintained at length {len(self.STM)}")
-        return
 
     def _compute_affinity_weights(
         self,

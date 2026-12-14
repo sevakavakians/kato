@@ -68,8 +68,10 @@ predictions = processor.get_predictions(session_state=session_state, config=conf
 
 ### Dependency Management
 ```bash
-# After editing requirements.txt, regenerate lock file
-pip-compile --output-file=requirements.lock requirements.txt
+# After editing requirements.txt, regenerate the lock IN PLACE with Python 3.10,
+# so only what must move moves (a fresh output file re-resolves everything)
+docker run --rm -v "$PWD":/w -w /w python:3.10-slim sh -c \
+  "pip install -q pip-tools; pip-compile --no-strip-extras --output-file=requirements.lock requirements.txt"
 docker compose build --no-cache kato
 ```
 

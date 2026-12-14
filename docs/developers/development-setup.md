@@ -75,7 +75,7 @@ what must move moves:
 
 ```bash
 docker run --rm -v "$PWD":/w -w /w python:3.10-slim sh -c \
-  "pip install -q pip-tools; pip-compile --no-index --no-strip-extras --output-file=requirements.lock requirements.txt"
+  "pip install -q pip-tools; pip-compile --no-strip-extras --output-file=requirements.lock requirements.txt"
 ```
 
 ### 4. Environment Configuration
@@ -520,7 +520,7 @@ echo "new-package==1.0.0" >> requirements.txt
 
 # 2. Regenerate the lock file in place (see Lock File above)
 docker run --rm -v "$PWD":/w -w /w python:3.10-slim sh -c \
-  "pip install -q pip-tools; pip-compile --no-index --no-strip-extras --output-file=requirements.lock requirements.txt"
+  "pip install -q pip-tools; pip-compile --no-strip-extras --output-file=requirements.lock requirements.txt"
 
 # 3. Rebuild Docker image
 docker compose build --no-cache kato

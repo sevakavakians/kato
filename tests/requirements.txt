@@ -9,8 +9,11 @@ httpx>=0.27.0
 # tests/tests/fixtures/kato_session_client.py, which imports it directly.
 httpx2>=2.0.0
 redis>=5.0.1  # match the runtime floor in requirements.txt (aclose())
-qdrant-client>=1.7.0
+# Same cap as requirements.txt: 1.17 removed QdrantClient.search(), which KATO
+# calls and tests/tests/unit/test_qdrant_client_api.py checks for.
+qdrant-client>=1.7.0,<1.16
 websocket-client>=1.8.0
+pygments>=2.20.0  # security floor; via pytest (it is not a runtime dependency)
 
 # GPU testing (optional - requires CUDA-enabled Linux system)
 # Install with: pip install cupy-cuda12x  (for CUDA 12.x)

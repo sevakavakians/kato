@@ -47,8 +47,6 @@ def _setup_processor(processor_id: str):
 
 def _load_patterns(pp, patterns):
     """Learn patterns into the processor's storage."""
-    # KatoProcessor wires patterns_kb onto its PatternProcessor; a bare one needs it set.
-    pp.patterns_kb = pp.superkb.patterns_kb
     for pattern in patterns:
         pp.learn_from(pattern.pattern_data, [], [])
 

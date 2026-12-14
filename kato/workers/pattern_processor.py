@@ -125,8 +125,6 @@ class PatternProcessor:
         max_pattern_length: Maximum allowed pattern length.
         persistence: Number of events to retain in memory.
         recall_threshold: Minimum similarity threshold for pattern matching.
-        STM: Short-term memory deque containing observed events.
-        predictions_kb: Redis-backed interface for storing predictions.
     """
     def __init__(self, settings=None, **kwargs: Any) -> None:
         logger.debug("Starting PatternProcessor...")
@@ -284,7 +282,6 @@ class PatternProcessor:
         # Initialize metrics cache
 
         self.predict = True
-        self.predictions_kb = self.superkb.predictions_kb
         self.target_class = None
         self.target_class_candidates = []
         # Per-session searchers, built from each session's stored configuration and
@@ -302,15 +299,12 @@ class PatternProcessor:
 
         # Delete all patterns from ClickHouse for this processor
         # This ensures test isolation and prevents pattern contamination
-        self.superkb.patterns_kb.delete_many({})
+        self.superkb.clickhouse_writer.delete_all_patterns()
         logger.info(f"Deleted all patterns for processor {self.kb_id}")
 
-        # Also clear symbols and predictions
-        self.superkb.symbols_kb.delete_many({})
-        self.superkb.predictions_kb.delete_many({})
+        # Also clear the stored predictions
+        self.superkb.redis_writer.delete_all_predictions()
 
-        self.superkb.patterns_observation_count = 0
-        self.superkb.symbols_observation_count = 0
         # Invalidate caches since all data was cleared
         self.query_manager.invalidate_caches()
         return
@@ -346,7 +340,7 @@ class PatternProcessor:
         if len(pattern) <= 1:  # Pattern.__len__ counts symbols, not events
             return None
 
-        x = self.patterns_kb.learnPattern(
+        x = self.superkb.learnPattern(
             pattern,
             emotives=list(emotives),
             metadata=accumulate_metadata(metadata) if metadata else {}
@@ -624,10 +618,7 @@ class PatternProcessor:
 
             # Store predictions for async retrieval
             if predictions:
-                self.predictions_kb.insert_one({
-                    'unique_id': current_unique_id,
-                    'predictions': predictions
-                })
+                self.superkb.redis_writer.write_prediction(current_unique_id, predictions)
             return predictions
 
         # Return empty predictions if state is too short
@@ -1591,10 +1582,10 @@ class PatternProcessor:
             # Load all symbols (cached by QueryManager, validated against the
             # version above so a write from another worker invalidates it too).
             symbol_cache = self.query_manager.get_all_symbols_optimized(
-                self.superkb.symbols_kb, stats_version=stats_version
+                stats_version=stats_version
             )
             total_symbols = len(symbol_cache)
-            logger.debug(f"Loaded {total_symbols} symbols using optimized aggregation pipeline (async)")
+            logger.debug(f"Symbol table: {total_symbols} symbols (stats version {stats_version})")
 
             node = NodeStatistics(
                 symbol_cache,

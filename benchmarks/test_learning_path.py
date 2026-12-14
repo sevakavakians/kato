@@ -100,8 +100,6 @@ def run_learning_benchmark(tier_size: int, collector: TimingCollector,
         'assignNewlyLearnedToWorkers': 'learn.searcher.assign',
     }, collector))
 
-    # KatoProcessor wires patterns_kb onto its PatternProcessor; a bare one needs it set.
-    pp.patterns_kb = pp.superkb.patterns_kb
 
     # Learn patterns
     print(f"  Learning {tier_size:,} patterns...")

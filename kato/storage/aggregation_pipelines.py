@@ -1,52 +1,22 @@
 """
-Optimized Aggregation Pipelines for KATO Pattern Processing
+The node's symbol table, cached per process.
 
-These pipelines provide server-side aggregations for pattern queries,
-used through the duck-typed collection interfaces from knowledge_base.py.
+Loaded from Redis (RedisWriter.get_all_symbols_batch: two HGETALLs over the
+node's vocabulary) and validated against the node's stats version, so every
+worker process reloads it when any of them changes the statistics.
 """
 
 import logging
 from typing import Any, Optional
-from typing import Any as Collection  # the duck-typed collection interfaces from knowledge_base.py
 
 logger = logging.getLogger(__name__)
 
 
-class AggregationPipelines:
-    """Server-side aggregations over the symbol collection."""
-
-    @staticmethod
-    def get_all_symbols_optimized(collection: Collection) -> dict[str, dict[str, Any]]:
-        """
-        Get all symbols with optimized server-side processing.
-
-        Replaces: collection.find({}, {'_id': False})
-        Performance gain: 20-30% reduction in data transfer
-        """
-        pipeline = [
-            {"$project": {
-                "_id": 0,
-                "name": 1,
-                "frequency": {"$ifNull": ["$frequency", 0]},
-                "pattern_member_frequency": {"$ifNull": ["$pattern_member_frequency", 0]}
-            }},
-            # Sort by frequency for better cache performance
-            {"$sort": {"frequency": -1}}
-        ]
-
-        results = {}
-        for doc in collection.aggregate(pipeline, allowDiskUse=True):
-            results[doc["name"]] = doc
-
-        return results
-
-
 class OptimizedQueryManager:
-    """Manager class for coordinating optimized queries."""
+    """Holds this process's copy of a node's symbol table."""
 
     def __init__(self, superkb):
         self.superkb = superkb
-        self.pipelines = AggregationPipelines()
         self._symbol_cache = {}
         self._cache_valid = False
         # stats version the cached symbol table was built from; see
@@ -59,8 +29,11 @@ class OptimizedQueryManager:
         self._cache_valid = False
         self._cached_stats_version = None
 
-    def get_all_symbols_optimized(self, collection: Collection,
-                                  stats_version: Optional[int] = None) -> dict[str, dict[str, Any]]:
+    def _load_symbol_table(self) -> dict[str, dict[str, Any]]:
+        """{name: {'name', 'frequency', 'pattern_member_frequency'}} from Redis."""
+        return self.superkb.redis_writer.get_all_symbols_batch()
+
+    def get_all_symbols_optimized(self, stats_version: Optional[int] = None) -> dict[str, dict[str, Any]]:
         """
         Get all symbols, cached per process and validated against `stats_version`.
 
@@ -83,7 +56,6 @@ class OptimizedQueryManager:
         that have no version to hand.
 
         Args:
-            collection: Symbol collection to query (used on cache miss)
             stats_version: Current stats version for this kb_id, if known
 
         Returns: Dict mapping symbol names to symbol documents
@@ -99,7 +71,7 @@ class OptimizedQueryManager:
             logger.debug("Symbol table changed elsewhere (version %s -> %s), reloading",
                          self._cached_stats_version, stats_version)
 
-        self._symbol_cache = self.pipelines.get_all_symbols_optimized(collection)
+        self._symbol_cache = self._load_symbol_table()
         self._cache_valid = True
         self._cached_stats_version = stats_version
         logger.debug("Loaded and cached %d symbols at version %s",

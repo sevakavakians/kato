@@ -47,10 +47,6 @@ class PatternOperations:
         self.vector_processor = vector_processor
         self.memory_manager = memory_manager
 
-        # Quick access to knowledge base collections (hybrid architecture)
-        self.patterns_kb = pattern_processor.superkb.patterns_kb
-        self.predictions_kb = pattern_processor.superkb.predictions_kb
-
         logger.debug("PatternOperations initialized")
 
     def learn_pattern_from(
@@ -243,9 +239,7 @@ class PatternOperations:
         Returns:
             List of prediction dictionaries (empty if none are stored)
         """
-        predictions = []
-        for document in self.predictions_kb.find({'unique_id': unique_id}):
-            predictions.extend(document.get('predictions', []))
+        predictions = list(self.pattern_processor.superkb.redis_writer.get_predictions(unique_id))
 
         # A stored snapshot may predate a retirement, so apply the barrier on the
         # way out rather than trusting what was cached.
@@ -287,7 +281,7 @@ class PatternOperations:
                 writer = self.pattern_processor.superkb.clickhouse_writer
                 writer.flush_if_pending()
                 writer.flush_async_insert_queue()
-            count = self.patterns_kb.count_documents({})
+            count = self.pattern_processor.superkb.clickhouse_writer.count_patterns()
             logger.debug(f"Pattern count: {count}")
             return count
         except Exception as e:

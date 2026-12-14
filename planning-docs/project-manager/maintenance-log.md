@@ -4002,3 +4002,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-14 - Hygiene wave H3 done (PR #55)
 - Updated SESSION_STATE.md (H3 DONE, verification, incident note, next action H4) and SPRINT_BACKLOG.md (H3 DONE in PR #55). Item 83 left open. No release. Code untouched, nothing committed.
 - INCIDENT: ~15:22 UTC one `pytest tests/tests/unit` run started without the live-test env hit the deployment KATO on :8000 for ~1 minute. Nothing restarted, no non-test data changed. Residue: 3 Redis streams stm:events:test_*, 5 Qdrant collections vectors_test_*; cleanup awaits owner approval. Later runs used the live-test env.
+
+## 2026-12-14 - H3 merged (PR #55); incident resolved; H4 started
+- Updated SESSION_STATE.md (current task set to H4 IN PROGRESS on hygiene/h4-repo-tooling; H3 merged as 694437adf56c0bf82815176e8cee7c7587307d53; incident resolved) and SPRINT_BACKLOG.md (H3 MERGED, H4 IN PROGRESS). Item 83 left open; H5 follows H4; 9.0.0 release stays deferred (DECISION-067).
+- INCIDENT RESOLVED: with owner approval, deleted 3 Redis streams stm:events:test_* and 5 empty Qdrant collections vectors_test_* from the deployment stack (names in SESSION_STATE.md). Verified 0 test streams and 0 test collections remain; /health 200; no container restarted; kato:test_cleanup:idle untouched. Code untouched, nothing committed.

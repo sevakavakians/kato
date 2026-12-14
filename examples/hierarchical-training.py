@@ -17,9 +17,10 @@ Without fix:
 - Subsequent calls would fail with "Session not found"
 """
 
-import requests
-import time
 import sys
+import time
+
+import requests
 
 BASE_URL = "http://localhost:8000"
 SESSION_TTL = 60  # 60 second TTL (much shorter than 3600 default)
@@ -155,7 +156,7 @@ def main():
         print()
         print("SUCCESS - Session remained active throughout test!")
         print(f"✓ Session survived {final_elapsed / SESSION_TTL:.1f}x its TTL")
-        print(f"✓ Auto-extension working correctly")
+        print("✓ Auto-extension working correctly")
         return 0
 
 if __name__ == "__main__":

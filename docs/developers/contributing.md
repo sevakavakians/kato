@@ -18,16 +18,12 @@ Thank you for your interest in contributing to KATO! This guide will help you ge
 git clone https://github.com/your-org/kato.git
 cd kato
 
-# Create virtual environment
-python -m venv venv
+# Create the test venv with Python 3.10 (KATO itself runs only in Docker)
+python3.10 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-# Install dependencies
-pip install -r requirements.txt
-pip install -e .  # Install KATO in development mode
-
-# Build test harness container (includes all dependencies)
-./test-harness.sh build
+# Install the runtime pins, the test tools and the dev tools
+pip install -r requirements-dev.txt
 ```
 
 ## Code Structure
@@ -85,32 +81,25 @@ def test_new_feature(kato_fixture):
 
 ### 4. Run Tests
 
-KATO uses clustered testing for complete isolation:
+Tests run from the venv against the isolated live-test stack: KATO built from
+your working tree, with its own ClickHouse, Redis and Qdrant, all in Docker.
 
 ```bash
-# Build test harness (first time)
-./test-harness.sh build
+# Build the working tree, start the stack, run all tests, tear it down
+./run_tests.sh --stack up tests/tests/
 
-# Run all tests with automatic clustering
-./kato-manager.sh test
-# OR
-./test-harness.sh test
+# Keep one stack up across runs
+tests/livestack/stack.sh up
+./run_tests.sh --stack reuse tests/tests/unit/test_your_feature.py
+./run_tests.sh --stack reuse tests/tests/live/
+tests/livestack/stack.sh down
 
-# Run specific test suite (automatically clustered)
-./test-harness.sh suite unit
-
-# Run specific test file (finds appropriate cluster)
-./test-harness.sh test tests/tests/unit/test_your_feature.py
-
-# Run with detailed output
-./test-harness.sh --verbose test      # Show cluster execution
-./test-harness.sh --no-redirect test  # Direct console output
-
-# Generate coverage report
-./test-harness.sh report
+# Prove a bug fix: the test fails on base and passes on the fix
+tests/livestack/red_green.sh --bug <id> tests/tests/live/<test>.py
 ```
 
-**Important**: Tests are automatically grouped into clusters based on configuration requirements. Each cluster runs with its own KATO instance and isolated databases to prevent contamination.
+Each test uses its own `test_`-prefixed node, so tests do not see each other's
+data. See the [Testing Guide](testing.md).
 
 ### 5. Update Documentation
 
@@ -378,10 +367,10 @@ Brief description of changes
 
 ## Release Process
 
-1. Update version in setup.py
+1. Bump the version with `./bump-version.sh` (pyproject.toml, kato/__init__.py, Chart.yaml appVersion)
 2. Update CHANGELOG.md
 3. Create release branch
-4. Run full clustered test suite with `./test-harness.sh test`
+4. Run the full test suite with `./run_tests.sh --stack up tests/tests/`
 5. Create GitHub release
 6. Tag Docker images
 

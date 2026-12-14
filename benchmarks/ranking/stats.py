@@ -99,7 +99,7 @@ def paired(a: list, b: list) -> dict:
     n = len(a)
     if n == 0:
         return {"d": None, "se": None, "n": 0}
-    diffs = [x - y for x, y in zip(a, b)]
+    diffs = [x - y for x, y in zip(a, b, strict=False)]
     d = sum(diffs) / n                                  # whole numbers: exact
     variance = total((x - d) ** 2 for x in diffs) / (n - 1) if n > 1 else 0.0
     return {"d": d, "se": math.sqrt(variance / n), "n": n}
@@ -131,7 +131,7 @@ def level(difference: dict) -> bool:
 def auroc(scores: list, positives: list):
     """Area under the ROC curve of `scores` for the flags `positives`; ties count half.
     None when one of the two classes is empty."""
-    pairs = sorted(zip(scores, positives))
+    pairs = sorted(zip(scores, positives, strict=False))
     n_pos = sum(1 for _, flag in pairs if flag)
     n_neg = len(pairs) - n_pos
     if n_pos == 0 or n_neg == 0:
@@ -245,7 +245,7 @@ def key_figures(query_set: dict, threshold: str, k: int) -> dict:
         "future": share(flags(query_set, threshold, "future", k)),
         "top": share(top),
         "named": share(named),
-        "precision": share([t for t, n in zip(top, named) if n]),
+        "precision": share([t for t, n in zip(top, named, strict=False) if n]),
         "hit5": share(flags(query_set, threshold, "hit5", k)),
         "mrr": reciprocal_rank(query_set, threshold, k),
         "tied": share([entry["tied"][k] > 1 for entry in answered]),
@@ -462,7 +462,7 @@ def latency(run: dict) -> dict:
         rows = run["sets"].get(first_set, {}).get("rows", [])
         threshold = str(probe["recall_threshold"])
         candidates = [row["t"][threshold]["n"] for row in rows[:len(probe["ms"])] if threshold in row["t"]]
-        for n, ms in zip(candidates, probe["ms"]):
+        for n, ms in zip(candidates, probe["ms"], strict=False):
             points.append({"node": node_key, "candidates": n, "ms": ms})
         by_key = probe.get("by_key_ms", {})
         # The first pass asks its requests with one key; the per-key pass asks the first of them again with
@@ -476,7 +476,7 @@ def latency(run: dict) -> dict:
             "requests": len(probe["ms"]),
             "by_key": {key: median(values) for key, values in by_key.items()},
             "timed": len(next(iter(by_key.values()))) if by_key else 0,
-            "repeat": [abs(first - second) for first, second in zip(probe["ms"], again)],
+            "repeat": [abs(first - second) for first, second in zip(probe["ms"], again, strict=False)],
             "same_order": same_order(run, sets_here) if by_key else [],
         })
     fit = line_fit([(point["candidates"], point["ms"]) for point in points])

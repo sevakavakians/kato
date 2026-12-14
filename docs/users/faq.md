@@ -335,14 +335,11 @@ See [Troubleshooting Guide](troubleshooting.md).
 ### Tests are failing
 
 ```bash
-# Ensure services running
-./start.sh start
-docker compose ps  # All should be "Up"
+# Run the tests on the isolated live-test stack (builds the working tree)
+./run_tests.sh --stack up tests/tests/
 
-# Run tests
-./run_tests.sh --no-start --no-stop
-
-# Check specific test
+# Check specific test, with the stack up (tests/livestack/stack.sh up)
+eval "$(tests/livestack/stack.sh env)"
 python -m pytest tests/tests/unit/test_observations.py -v
 ```
 

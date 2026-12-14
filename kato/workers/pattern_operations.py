@@ -5,7 +5,7 @@ Extracted from KatoProcessor for better modularity.
 """
 
 import logging
-from typing import Any, Optional, Union
+from typing import Any
 
 from kato.exceptions import (
     DataConsistencyError,
@@ -181,8 +181,8 @@ class PatternOperations:
                     pattern_name=name
                 )
 
-    def update_pattern(self, name: str, frequency: Optional[int] = None,
-                      emotives: Optional[Union[dict[str, list[float]], list[dict[str, float]]]] = None
+    def update_pattern(self, name: str, frequency: int | None = None,
+                      emotives: dict[str, list[float]] | list[dict[str, float]] | None = None
                       ) -> dict[str, Any]:
         """
         Update the frequency and/or emotives of a pattern.

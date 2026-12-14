@@ -11,7 +11,7 @@ Attach it to the assertion message of any test whose emptiness would be
 surprising.
 """
 
-from typing import Any, Optional
+from typing import Any
 
 
 def _clickhouse(query: str) -> str:
@@ -24,7 +24,7 @@ def _clickhouse(query: str) -> str:
         return f"<unreachable: {type(e).__name__}: {e}>"
 
 
-def describe_prediction_miss(kato_fixture, expected_symbols: Optional[list[str]] = None) -> str:
+def describe_prediction_miss(kato_fixture, expected_symbols: list[str] | None = None) -> str:
     """Return a multi-line description of the stores behind an empty prediction.
 
     Never raises: a diagnostic that fails takes the real failure's message with

@@ -23,7 +23,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 from typing import Any as Collection  # Was pymongo.Collection; now duck-typed interface from knowledge_base.py
 
 import redis.asyncio as redis
@@ -66,7 +66,7 @@ class PatternCache:
     invalidation strategies.
     """
 
-    def __init__(self, redis_client: Redis, config: Optional[CacheConfig] = None):
+    def __init__(self, redis_client: Redis, config: CacheConfig | None = None):
         """
         Initialize pattern cache.
 
@@ -92,7 +92,7 @@ class PatternCache:
         self,
         session_id: str,
         limit: int = 100,
-        mongo_collection: Optional[Collection] = None
+        mongo_collection: Collection | None = None
     ) -> list[dict[str, Any]]:
         """
         Get top patterns for a session with caching.
@@ -144,8 +144,8 @@ class PatternCache:
     async def get_pattern_by_name(
         self,
         pattern_name: str,
-        mongo_collection: Optional[Collection] = None
-    ) -> Optional[dict[str, Any]]:
+        mongo_collection: Collection | None = None
+    ) -> dict[str, Any] | None:
         """
         Get specific pattern by name with caching.
 
@@ -196,9 +196,9 @@ class PatternCache:
 
     async def get_symbol_probabilities(
         self,
-        session_id: Optional[str] = None,
-        mongo_metadata_collection: Optional[Collection] = None,
-        mongo_symbols_collection: Optional[Collection] = None
+        session_id: str | None = None,
+        mongo_metadata_collection: Collection | None = None,
+        mongo_symbols_collection: Collection | None = None
     ) -> dict[str, float]:
         """
         Get cached symbol probabilities with fallback calculation.
@@ -249,7 +249,7 @@ class PatternCache:
     async def cache_pattern_batch(
         self,
         patterns: list[dict[str, Any]],
-        session_id: Optional[str] = None
+        session_id: str | None = None
     ) -> int:
         """
         Cache multiple patterns in a batch operation.
@@ -306,7 +306,7 @@ class PatternCache:
             logger.error(f"Error in cache_pattern_batch: {e}")
             return 0
 
-    async def invalidate_pattern_cache(self, session_id: Optional[str] = None) -> int:
+    async def invalidate_pattern_cache(self, session_id: str | None = None) -> int:
         """
         Invalidate pattern cache entries.
 
@@ -496,8 +496,8 @@ class PatternCache:
 
     async def _calculate_symbol_probabilities(
         self,
-        metadata_collection: Optional[Collection],
-        symbols_collection: Optional[Collection]
+        metadata_collection: Collection | None,
+        symbols_collection: Collection | None
     ) -> dict[str, float]:
         """Calculate symbol probabilities from MongoDB collections."""
         try:
@@ -548,11 +548,11 @@ class CacheManager:
             redis_url: Redis connection URL (deprecated - now uses connection manager)
         """
         self.redis_url = redis_url  # Keep for backward compatibility
-        self.redis_client: Optional[Redis] = None
-        self.pattern_cache: Optional[PatternCache] = None
+        self.redis_client: Redis | None = None
+        self.pattern_cache: PatternCache | None = None
         self._initialized = False
 
-    async def initialize(self, config: Optional[CacheConfig] = None) -> bool:
+    async def initialize(self, config: CacheConfig | None = None) -> bool:
         """
         Initialize Redis connection and cache instances.
 
@@ -644,10 +644,10 @@ class CacheManager:
 
 
 # Global cache manager instance
-_cache_manager: Optional[CacheManager] = None
+_cache_manager: CacheManager | None = None
 
 
-async def get_cache_manager() -> Optional[CacheManager]:
+async def get_cache_manager() -> CacheManager | None:
     """Get or create global cache manager instance."""
     global _cache_manager
 

@@ -1,6 +1,6 @@
 """Monitoring endpoint response models."""
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from pydantic import BaseModel
 
@@ -23,45 +23,45 @@ class CacheStatsResponse(BaseModel):
 
 class CacheInvalidateResponse(BaseModel):
     status: str
-    patterns_invalidated: Optional[int] = None
-    symbols_invalidated: Optional[int] = None
-    session_id: Optional[str] = None
-    reason: Optional[str] = None
+    patterns_invalidated: int | None = None
+    symbols_invalidated: int | None = None
+    session_id: str | None = None
+    reason: str | None = None
     timestamp: str
 
 
 class DistributedSTMStatsResponse(BaseModel):
     status: str
-    distributed_stm_enabled: Optional[bool] = None
-    performance_stats: Optional[Dict[str, Any]] = None
-    processor_info: Optional[Dict[str, Any]] = None
-    expected_improvements: Optional[Dict[str, str]] = None
-    reason: Optional[str] = None
-    error: Optional[str] = None
+    distributed_stm_enabled: bool | None = None
+    performance_stats: Dict[str, Any] | None = None
+    processor_info: Dict[str, Any] | None = None
+    expected_improvements: Dict[str, str] | None = None
+    reason: str | None = None
+    error: str | None = None
     timestamp: str
 
 
 class MetricsResponse(BaseModel):
     timestamp: float
-    sessions: Optional[Dict[str, Any]] = None
-    performance: Optional[Dict[str, Any]] = None
-    resources: Optional[Dict[str, Any]] = None
-    databases: Optional[Dict[str, Any]] = None
-    rates: Optional[Dict[str, Any]] = None
-    processor_manager: Optional[Dict[str, Any]] = None
-    uptime_seconds: Optional[float] = None
-    active_sessions: Optional[int] = None
-    error: Optional[str] = None
+    sessions: Dict[str, Any] | None = None
+    performance: Dict[str, Any] | None = None
+    resources: Dict[str, Any] | None = None
+    databases: Dict[str, Any] | None = None
+    rates: Dict[str, Any] | None = None
+    processor_manager: Dict[str, Any] | None = None
+    uptime_seconds: float | None = None
+    active_sessions: int | None = None
+    error: str | None = None
 
 
 class StatsResponse(BaseModel):
     time_range_minutes: int
     timestamp: float
-    processor_manager: Optional[Dict[str, Any]] = None
-    current_status: Optional[Dict[str, Any]] = None
-    time_series: Optional[Dict[str, Any]] = None
-    summary: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
+    processor_manager: Dict[str, Any] | None = None
+    current_status: Dict[str, Any] | None = None
+    time_series: Dict[str, Any] | None = None
+    summary: Dict[str, Any] | None = None
+    error: str | None = None
 
 
 class MetricStatistics(BaseModel):
@@ -81,9 +81,9 @@ class MetricHistoryResponse(BaseModel):
 
 class ConnectionPoolsResponse(BaseModel):
     status: str
-    health: Optional[Dict[str, Any]] = None
-    pool_statistics: Optional[Dict[str, Any]] = None
-    connection_optimization: Optional[Dict[str, Any]] = None
-    performance_improvements: Optional[Dict[str, str]] = None
-    error: Optional[str] = None
+    health: Dict[str, Any] | None = None
+    pool_statistics: Dict[str, Any] | None = None
+    connection_optimization: Dict[str, Any] | None = None
+    performance_improvements: Dict[str, str] | None = None
+    error: str | None = None
     timestamp: str

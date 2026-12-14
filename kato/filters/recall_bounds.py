@@ -57,7 +57,7 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 from os import environ
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger('kato.filters.recall_bounds')
 
@@ -157,7 +157,7 @@ def similarity_upper_bound(pattern_tokens, state_token_set, stm_len: int) -> Fra
 
 def compute_recall_bound(
     state: list,
-    recall_threshold: Optional[float],
+    recall_threshold: float | None,
     use_token_matching: bool,
     enabled: bool = True,
 ) -> RecallBound:

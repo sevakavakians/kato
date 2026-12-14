@@ -18,7 +18,7 @@ def _candidates():
     futures = [[["b"]], [["b"]], [["c"]], [], [["c", "d"]], [["d", "c"]], [], [["e"]], [["b"]]]
     potentials = [1.25, -0.5, 1.25, 2.0, 0.0, 0.0, -3.75, 0.3, 7.5]
     out = []
-    for i, (future, potential) in enumerate(zip(futures, potentials)):
+    for i, (future, potential) in enumerate(zip(futures, potentials, strict=False)):
         out.append({
             "name": f"{(i * 7919) % 97:02d}{i}", "future": future, "potential": potential,
             "good_odds": potential * 1.7 - 2.0, "frequency": (i % 4) + 1,

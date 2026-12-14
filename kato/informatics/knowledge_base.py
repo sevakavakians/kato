@@ -318,8 +318,8 @@ class SuperKnowledgeBase:
         except KatoV2Exception:
             # Propagate unchanged (RetiredPatternError, StorageError, ...). The
             # bare `except Exception` below would re-raise it as a plain
-            # Exception, which upstream then wraps in LearningError, and the
-            # typed error that carries its status code (409, 503) and recovery
+            # Exception, which upstream then wraps in LearningError, and
+            # the typed error that carries its status code (409, 503) and recovery
             # suggestions would be lost three frames from where it was raised.
             raise
         except Exception as e:

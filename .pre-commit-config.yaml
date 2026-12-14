@@ -3,40 +3,46 @@
 # Run manually: pre-commit run --all-files
 
 repos:
-  # Ruff - Fast Python linter (replaces flake8, isort, and more)
+  # Ruff - Fast Python linter (replaces flake8, isort, and more).
+  # Same version as CI (.github/workflows/ci.yml). There is no ruff-format hook:
+  # the codebase is not ruff-formatted, and the hook would rewrite every file a
+  # commit touches, burying the real change.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.1.9
+    rev: v0.13.3
     hooks:
       - id: ruff
         args: [--fix, --exit-non-zero-on-fix]
+        # The paths CI and `make lint` check.
+        files: ^(kato|tests|benchmarks|scripts|examples)/
         name: "Ruff linter"
         description: "Run Ruff linter with auto-fix"
 
-      - id: ruff-format
-        name: "Ruff formatter"
-        description: "Format Python code with Ruff"
-
-  # Bandit - Security linter
+  # Bandit - Security linter. Same version and scope as CI: kato/ only.
   - repo: https://github.com/PyCQA/bandit
-    rev: 1.7.6
+    rev: 1.8.6
     hooks:
       - id: bandit
         args: ["-c", "pyproject.toml"]
+        files: ^kato/
         additional_dependencies: ["bandit[toml]"]
         name: "Bandit security check"
         description: "Check for common security issues"
 
   # Basic file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.5.0
+    rev: v5.0.0
     hooks:
       - id: trailing-whitespace
+        # Keep Markdown hard line breaks (two trailing spaces).
+        args: [--markdown-linebreak-ext=md]
         name: "Trim trailing whitespace"
 
       - id: end-of-file-fixer
         name: "Fix end of files"
 
       - id: check-yaml
+        # Helm templates are Go templates that render to YAML, not YAML.
+        exclude: ^charts/kato/templates/
         name: "Check YAML syntax"
 
       - id: check-json
@@ -52,7 +58,9 @@ repos:
       - id: debug-statements
         name: "Check for debug statements"
 
-  # Check for common Python issues
+  # Check for common Python issues. No python-no-eval hook: its regex also
+  # matches Redis EVAL calls (client.eval(script, ...)), and bandit's B307
+  # already flags the eval() builtin.
   - repo: https://github.com/pre-commit/pygrep-hooks
     rev: v1.10.0
     hooks:
@@ -61,9 +69,6 @@ repos:
 
       - id: python-check-blanket-type-ignore
         name: "Check for blanket type ignore"
-
-      - id: python-no-eval
-        name: "Check for eval() usage"
 
       - id: python-use-type-annotations
         name: "Enforce type annotations"

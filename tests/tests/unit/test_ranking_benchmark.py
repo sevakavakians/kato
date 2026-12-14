@@ -627,7 +627,7 @@ def test_asking_each_key_separately_gives_what_one_full_response_gives(finished)
     full, per_key = records(tmp_path), records(tmp_path, "capped")
     went_per_key = 0
     for name, rows in full.items():
-        for a, b in zip(rows, per_key[name]):
+        for a, b in zip(rows, per_key[name], strict=False):
             for threshold in a["t"]:
                 one, other = a["t"][threshold], b["t"][threshold]
                 assert [one[field] for field in ("fp_p", "ends_here", "chance")] == [
@@ -807,7 +807,7 @@ def test_keys_that_rank_alike_are_found_from_the_records(finished):
     record = json.loads((tmp_path / "results" / "smoke" / "run.json").read_text())["nodes"][node["node"]]["latency"]
     assert record["rank_sort_algo"] == "potential"
     assert node["timed"] == 5 and node["repeat"] == [
-        abs(a - b) for a, b in zip(record["ms"], record["by_key_ms"]["potential"])]
+        abs(a - b) for a, b in zip(record["ms"], record["by_key_ms"]["potential"], strict=False)]
 
 
 def test_two_runs_of_the_same_thing_agree_response_by_response(finished, tmp_path):

@@ -1,9 +1,13 @@
-# Development and code quality tools
-ruff>=0.1.0
-bandit>=1.7.5
+# Development tools for the test venv (python3.10; see CLAUDE.md, Development
+# Environment). `make install-dev` installs this file.
+
+# The pinned runtime set and the test tools
+-r requirements.lock
+-r tests/requirements.txt
+
+# Code quality. ruff and bandit match the versions CI runs (.github/workflows/ci.yml).
+ruff==0.13.3
+bandit[toml]==1.8.6
 vulture>=2.10
 pytest-cov>=4.1.0
 pre-commit>=3.5.0
-
-# Include base requirements
--r requirements.txt

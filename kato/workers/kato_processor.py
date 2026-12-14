@@ -2,7 +2,7 @@
 import logging
 import os
 from multiprocessing import cpu_count
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
@@ -130,7 +130,7 @@ class KatoProcessor:
         return self.pattern_operations.get_pattern_count(flush=flush)
 
     async def publish_observed(self, observation: dict, result: dict, *, session_id: str,
-                               stm_mode: Optional[str] = None) -> None:
+                               stm_mode: str | None = None) -> None:
         """Log an observation (and the auto-learn it triggered, if any)."""
         manager = self.distributed_stm_manager
         if not manager:
@@ -146,7 +146,7 @@ class KatoProcessor:
         except Exception as e:
             logger.warning(f"Failed to publish observation to distributed STM: {e}")
 
-    async def publish_learned(self, *, session_id: str, pattern_name: Optional[str],
+    async def publish_learned(self, *, session_id: str, pattern_name: str | None,
                               events_learned: int) -> None:
         """Log a learn from a session's STM."""
         if not self.distributed_stm_manager:

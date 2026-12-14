@@ -91,8 +91,8 @@ The container-manager performs these steps automatically:
 - Increments version based on bump type (major/minor/patch)
 - Updates version in:
   - `pyproject.toml`
-  - `setup.py`
   - `kato/__init__.py`
+  - `charts/kato/Chart.yaml` (`appVersion`)
 
 ### Step 2: Git Operations
 - Commits version changes with message: `chore: bump version to X.Y.Z`
@@ -334,7 +334,7 @@ Did any change break backward compatibility?
                   │
 ┌─────────────────▼───────────────────────────────────────┐
 │ 3. Agent bumps version                                  │
-│    - Updates pyproject.toml, setup.py, __init__.py     │
+│    - Updates pyproject.toml, __init__.py, Chart.yaml   │
 │    - Creates git commit: "chore: bump version to X.Y.Z" │
 │    - Creates git tag: vX.Y.Z                            │
 └─────────────────┬───────────────────────────────────────┘

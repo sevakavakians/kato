@@ -1,3 +1,12 @@
+[build-system]
+# The package definition lives here alone (there is no setup.py). KATO itself runs
+# from its Docker image, which installs requirements.lock and copies kato/; this
+# section is what `pip install git+https://github.com/sevakavakians/kato@<tag>`
+# builds, as kato-language-lab does. setuptools 77 is the first to read the
+# SPDX `license` string and `license-files` below.
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "kato"
 version = "8.1.0"
@@ -6,12 +15,20 @@ authors = [{name = "Sevak Avakians", email = "sevakavakians@gmail.com"}]
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
+# No `dependencies`: the built package has never declared any (this table
+# overrode setup.py's install_requires), and a consumer that installs it from
+# git brings its own. The runtime set is requirements.txt / requirements.lock.
+
+[tool.setuptools.packages.find]
+# Only the kato package. Flat-layout discovery would also pick up benchmarks/,
+# which the setup.py build shipped as a stray top-level package.
+include = ["kato", "kato.*"]
 
 [tool.ruff]
 # Same as Black (120 is more readable for modern displays)
 line-length = 120
-target-version = "py39"
+target-version = "py310"
 
 # Exclude common directories
 exclude = [
@@ -86,8 +103,10 @@ exclude_dirs = [
     "build",
     "dist"
 ]
+# B101 (assert_used) is not skipped: kato/ has no asserts, and an assert there
+# would vanish under `python -O`. tests/ is excluded above, so its asserts are
+# not scanned.
 skips = [
-    "B101",  # assert_used - we use asserts in tests
     "B601",  # paramiko_calls - not applicable
 ]
 
@@ -101,34 +120,6 @@ exclude = [
 ]
 min_confidence = 80
 sort_by_size = true
-
-[tool.pytest.ini_options]
-# Test discovery
-testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-
-# Output options
-addopts = [
-    "-v",
-    "--strict-markers",
-    "--tb=short",
-    "--disable-warnings",
-]
-
-# Async support
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-
-# Markers
-markers = [
-    "unit: Unit tests",
-    "integration: Integration tests",
-    "api: API tests",
-    "slow: Slow tests",
-    "performance: Performance tests",
-]
 
 [tool.coverage.run]
 source = ["kato"]

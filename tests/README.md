@@ -176,8 +176,8 @@ python -m pytest tests/tests/unit/ -s
 # Check KATO logs during test
 docker logs kato --tail 20
 
-# Run tests without starting/stopping KATO
-./run_tests.sh --no-start --no-stop tests/
+# Run tests against a live-test stack that is already up
+./run_tests.sh --stack reuse tests/
 ```
 
 ## More Information

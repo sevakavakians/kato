@@ -14,7 +14,7 @@ import logging
 import uuid
 from dataclasses import fields as dataclass_fields
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any
 
 import redis.asyncio as redis
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -75,7 +75,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
         self.redis_url = redis_url
         self.key_prefix = key_prefix
         self.auto_extend = auto_extend
-        self.redis_client: Optional[redis.Redis] = None
+        self.redis_client: redis.Redis | None = None
         self._connected = False
         self._init_lock = asyncio.Lock()  # serialises the one-time client initialisation
         # Active session index (SET of active session_ids). SCARD avoids the
@@ -226,9 +226,9 @@ class RedisSessionManager(session_manager_module.SessionManager):
     async def get_or_create_session(
         self,
         node_id: str,
-        config: Optional[dict[str, Any]] = None,
-        metadata: Optional[dict[str, Any]] = None,
-        ttl_seconds: Optional[int] = None
+        config: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+        ttl_seconds: int | None = None
     ) -> SessionState:
         """
         Get existing session for a node or create a new one.
@@ -278,9 +278,9 @@ class RedisSessionManager(session_manager_module.SessionManager):
     async def create_session(
         self,
         node_id: str,
-        config: Optional[dict[str, Any]] = None,
-        metadata: Optional[dict[str, Any]] = None,
-        ttl_seconds: Optional[int] = None
+        config: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+        ttl_seconds: int | None = None
     ) -> SessionState:
         """
         Create a new session and store in Redis.
@@ -375,7 +375,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
         return session
 
-    async def get_session(self, session_id: str, check_only: bool = False) -> Optional[SessionState]:
+    async def get_session(self, session_id: str, check_only: bool = False) -> SessionState | None:
         """
         Get session from Redis.
 
@@ -536,7 +536,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
     def _learn_receipt_key(self, session_id: str) -> str:
         return f"kato:learn_receipt:{session_id}"
 
-    async def get_learn_receipt(self, session_id: str) -> Optional[dict[str, Any]]:
+    async def get_learn_receipt(self, session_id: str) -> dict[str, Any] | None:
         """The receipt of this session's last learn, if one was written."""
         try:
             raw = await self.redis_client.get(self._learn_receipt_key(session_id))
@@ -748,7 +748,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
                 return len(self.session_locks)
         return len(self.session_locks)  # Approximate based on local locks
 
-    async def get_session_lock(self, session_id: str) -> Optional[asyncio.Lock]:
+    async def get_session_lock(self, session_id: str) -> asyncio.Lock | None:
         """
         Get the lock for a specific session.
 
@@ -911,7 +911,7 @@ class RedisSessionManager(session_manager_module.SessionManager):
         if not await self.redis_client.set(key, payload, ex=ttl_seconds, nx=True):
             raise RuntimeError(f"Session key {key} already exists")
 
-    async def _write_existing_session(self, session: SessionState, ttl_seconds: Optional[int]) -> bool:
+    async def _write_existing_session(self, session: SessionState, ttl_seconds: int | None) -> bool:
         """
         Overwrite a live session record (SET XX).
 
@@ -952,11 +952,11 @@ class RedisSessionManager(session_manager_module.SessionManager):
 
 
 # Singleton instance management
-_redis_session_manager: Optional[RedisSessionManager] = None
+_redis_session_manager: RedisSessionManager | None = None
 
 
 def get_redis_session_manager(
-    redis_url: Optional[str] = None,
+    redis_url: str | None = None,
     **kwargs
 ) -> RedisSessionManager:
     """

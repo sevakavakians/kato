@@ -6,7 +6,6 @@ based on configuration.
 """
 
 import logging
-from typing import Optional
 
 from ..config.vectordb_config import VectorDBConfig, get_vector_db_config
 from .vector_store_interface import VectorStore
@@ -35,8 +34,8 @@ class VectorStoreFactory:
     @classmethod
     def create_store(
         cls,
-        config: Optional[VectorDBConfig] = None,
-        backend: Optional[str] = None
+        config: VectorDBConfig | None = None,
+        backend: str | None = None
     ) -> VectorStore:
         """
         Create a vector store instance.
@@ -78,8 +77,8 @@ class VectorStoreFactory:
     def get_store(
         cls,
         name: str = "default",
-        config: Optional[VectorDBConfig] = None,
-        backend: Optional[str] = None
+        config: VectorDBConfig | None = None,
+        backend: str | None = None
     ) -> VectorStore:
         """
         Get or create a named vector store instance (singleton pattern).
@@ -123,8 +122,8 @@ class VectorStoreFactory:
 
 def get_vector_store(
     name: str = "default",
-    config: Optional[VectorDBConfig] = None,
-    backend: Optional[str] = None
+    config: VectorDBConfig | None = None,
+    backend: str | None = None
 ) -> VectorStore:
     """
     Convenience function to get a vector store instance.
@@ -141,8 +140,8 @@ def get_vector_store(
 
 
 def create_vector_store(
-    config: Optional[VectorDBConfig] = None,
-    backend: Optional[str] = None
+    config: VectorDBConfig | None = None,
+    backend: str | None = None
 ) -> VectorStore:
     """
     Convenience function to create a new vector store instance.

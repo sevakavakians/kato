@@ -71,9 +71,9 @@ def read_ranked(predictions: list, answer, keys: tuple = KEYS) -> dict:
         order = [rank_key(prediction, key) for prediction in predictions]
         best = max(order)
         result["top"].append(outcomes[order.index(best)])
-        with_future = [k for k, outcome in zip(order, outcomes) if outcome != NO_EVENT]
+        with_future = [k for k, outcome in zip(order, outcomes, strict=False) if outcome != NO_EVENT]
         result["future"].append(outcomes[order.index(max(with_future))] if with_future else NO_EVENT)
-        right = [k for k, outcome in zip(order, outcomes) if outcome == RIGHT]
+        right = [k for k, outcome in zip(order, outcomes, strict=False) if outcome == RIGHT]
         if right:
             first_right = max(right)
             result["rank"].append(1 + sum(1 for k in order if k > first_right))

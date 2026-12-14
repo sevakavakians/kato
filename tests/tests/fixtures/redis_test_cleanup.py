@@ -124,7 +124,7 @@ def clear_test_session_state(client, prefixes: tuple[str, ...] | None = None) ->
         pipe = client.pipeline(transaction=False)
         for key in chunk:
             pipe.get(key)
-        for key, raw in zip(chunk, pipe.execute()):
+        for key, raw in zip(chunk, pipe.execute(), strict=False):
             try:
                 record = json.loads(raw) if raw else {}
                 node_id = record.get("node_id", "")

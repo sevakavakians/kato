@@ -13,11 +13,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from logging import LogRecord
-from typing import Any, Optional, Union
+from typing import Any
 
 # Context variable for storing trace ID across async boundaries
-trace_id_var: ContextVar[Optional[str]] = ContextVar('trace_id', default=None)
-request_start_var: ContextVar[Optional[float]] = ContextVar('request_start', default=None)
+trace_id_var: ContextVar[str | None] = ContextVar('trace_id', default=None)
+request_start_var: ContextVar[float | None] = ContextVar('request_start', default=None)
 
 
 class StructuredFormatter(logging.Formatter):
@@ -143,7 +143,7 @@ def generate_trace_id() -> str:
     return f"kato-{uuid.uuid4().hex}"
 
 
-def set_trace_id(trace_id: Optional[str] = None) -> str:
+def set_trace_id(trace_id: str | None = None) -> str:
     """
     Set a trace ID in the context.
 
@@ -159,7 +159,7 @@ def set_trace_id(trace_id: Optional[str] = None) -> str:
     return trace_id
 
 
-def get_trace_id() -> Optional[str]:
+def get_trace_id() -> str | None:
     """
     Get the current trace ID from context.
 
@@ -170,7 +170,7 @@ def get_trace_id() -> Optional[str]:
 
 
 @contextmanager
-def trace_context(trace_id: Optional[str] = None) -> Generator[str, None, None]:
+def trace_context(trace_id: str | None = None) -> Generator[str, None, None]:
     """
     Context manager for setting trace ID within a scope.
 
@@ -202,7 +202,7 @@ def start_request_timer() -> None:
     request_start_var.set(time.time())
 
 
-def get_request_duration() -> Optional[float]:
+def get_request_duration() -> float | None:
     """
     Get the duration of the current request in milliseconds.
 
@@ -249,10 +249,10 @@ class ProcessorLoggerAdapter(logging.LoggerAdapter):
 
 
 def configure_logging(
-    level: Union[str, int] = "INFO",
+    level: str | int = "INFO",
     format_type: str = "human",
     output: str = "stdout",
-    processor_id: Optional[str] = None
+    processor_id: str | None = None
 ) -> None:
     """
     Configure the logging system with structured output.
@@ -300,7 +300,7 @@ def configure_logging(
     )
 
 
-def get_logger(name: str, processor_id: Optional[str] = None) -> Union[logging.Logger, ProcessorLoggerAdapter]:
+def get_logger(name: str, processor_id: str | None = None) -> logging.Logger | ProcessorLoggerAdapter:
     """
     Get a logger instance with optional processor_id adapter.
 
@@ -321,7 +321,7 @@ def get_logger(name: str, processor_id: Optional[str] = None) -> Union[logging.L
 
 # Performance logging utilities
 def log_performance(logger: logging.Logger, operation: str, duration_ms: float,
-                    metadata: Optional[dict[str, Any]] = None) -> None:
+                    metadata: dict[str, Any] | None = None) -> None:
     """
     Log performance metrics for an operation.
 
@@ -365,7 +365,7 @@ class PerformanceTimer:
     """
 
     def __init__(self, logger: logging.Logger, operation: str,
-                 metadata: Optional[dict[str, Any]] = None):
+                 metadata: dict[str, Any] | None = None):
         """
         Initialize the performance timer.
 

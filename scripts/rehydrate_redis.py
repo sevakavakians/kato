@@ -89,12 +89,12 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     ))
     if existing_freq_count > 0:
         print(f"  WARNING: {existing_freq_count} frequency keys already exist for {kb_id}")
-        print(f"  These will be overwritten with frequency=1")
+        print("  These will be overwritten with frequency=1")
 
     # Step 1: Query all patterns from ClickHouse
-    print(f"\n  [1/5] Querying patterns from ClickHouse...")
+    print("\n  [1/5] Querying patterns from ClickHouse...")
     result = ch_client.query(
-        f"SELECT name, pattern_data FROM kato.patterns_data WHERE kb_id = %(kb_id)s",
+        "SELECT name, pattern_data FROM kato.patterns_data WHERE kb_id = %(kb_id)s",
         parameters={'kb_id': kb_id}
     )
 
@@ -115,7 +115,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
         }
 
     # Step 2: Write frequency metadata + accumulate symbol stats
-    print(f"\n  [2/5] Writing frequency metadata and accumulating symbol stats...")
+    print("\n  [2/5] Writing frequency metadata and accumulating symbol stats...")
     total_symbol_occurrences = 0
     # Global accumulators
     symbol_freq = Counter()       # symbol -> total occurrences across all patterns
@@ -156,7 +156,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     print(f"         {unique_symbols:,} unique symbols found")
 
     # Step 3: Write symbol stats to Redis
-    print(f"\n  [3/5] Writing symbol stats...")
+    print("\n  [3/5] Writing symbol stats...")
     symbol_list = list(symbol_freq.keys())
     for batch_start in range(0, len(symbol_list), batch_size):
         batch_end = min(batch_start + batch_size, len(symbol_list))
@@ -182,7 +182,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     print(f"         {len(symbol_list):,}/{len(symbol_list):,} symbols written")
 
     # Step 4: Write global metadata
-    print(f"\n  [4/5] Writing global metadata...")
+    print("\n  [4/5] Writing global metadata...")
     pipe = redis_client.pipeline(transaction=False)
     pipe.set(f"{kb_id}:global:total_unique_patterns", pattern_count)
     pipe.set(f"{kb_id}:global:total_pattern_frequencies", pattern_count)
@@ -193,7 +193,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     print(f"         total_symbols_in_patterns_frequencies = {total_symbol_occurrences:,}")
 
     # Step 5: Compute and write pre-computed metrics (entropy, TF vectors)
-    print(f"\n  [5/5] Computing pre-computed metrics (entropy, TF vectors)...")
+    print("\n  [5/5] Computing pre-computed metrics (entropy, TF vectors)...")
 
     # Build symbol probability cache: P(symbol) = pmf / total_unique_patterns
     symbol_probability_cache = {}
@@ -399,9 +399,9 @@ def main():
         print(f"  {r['kb_id']}: {status} ({r.get('patterns', 0):,} patterns)")
 
     if not args.dry_run:
-        print(f"\nRedis metadata successfully rehydrated.")
-        print(f"NOTE: All frequencies set to 1 (historical frequency data is unrecoverable).")
-        print(f"NOTE: Emotives and per-pattern metadata are unrecoverable.")
+        print("\nRedis metadata successfully rehydrated.")
+        print("NOTE: All frequencies set to 1 (historical frequency data is unrecoverable).")
+        print("NOTE: Emotives and per-pattern metadata are unrecoverable.")
 
 
 if __name__ == '__main__':

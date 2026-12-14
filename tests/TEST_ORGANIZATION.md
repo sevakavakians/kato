@@ -44,24 +44,23 @@ These tests require KATO services (ClickHouse, Redis, Qdrant, KATO API):
 
 ## Test Execution Strategies
 
+Tests run from a Python 3.10 venv against KATO and its stores in Docker, on the
+isolated live-test stack (compose project `kato-livetest`, KATO on 127.0.0.1:18000).
+
 ### Run All Tests (Default)
 ```bash
-./test-harness.sh test  # Automatically starts/stops services
+./run_tests.sh --stack up tests/tests/   # builds the working tree, starts and stops the stack
 ```
 
-### Run Only Standalone Tests
+### Run Against a Stack That Is Already Up
 ```bash
-./test-harness.sh --standalone test
+tests/livestack/stack.sh up
+./run_tests.sh --stack reuse tests/tests/unit/
 ```
 
-### Run Tests Without Service Management
+### Keep the Stack Running After Tests
 ```bash
-./test-harness.sh --no-start --no-stop test
-```
-
-### Keep Services Running After Tests
-```bash
-./test-harness.sh --no-stop test
+./run_tests.sh --stack up --keep tests/tests/
 ```
 
 ## Service Requirements
@@ -74,8 +73,7 @@ These tests require KATO services (ClickHouse, Redis, Qdrant, KATO API):
 
 ### Service Management Commands
 ```bash
-./test-harness.sh start-services   # Start all services
-./test-harness.sh stop-services    # Stop all services
-./test-harness.sh check-services   # Check service status
+tests/livestack/stack.sh up       # Start the live-test stack
+tests/livestack/stack.sh down     # Stop it
+tests/livestack/stack.sh verify   # Check its status
 ```
-EOF < /dev/null

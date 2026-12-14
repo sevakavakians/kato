@@ -7,7 +7,7 @@ All vector database implementations must conform to this interface.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 try:
     import numpy as np
@@ -27,8 +27,8 @@ class VectorSearchResult:
     """Result from a vector similarity search"""
     id: str  # Vector ID
     score: float  # Similarity score (distance or similarity depending on metric)
-    vector: Optional[np.ndarray] = None  # The vector itself (optional)
-    payload: Optional[dict[str, Any]] = None  # Additional metadata
+    vector: np.ndarray | None = None  # The vector itself (optional)
+    payload: dict[str, Any] | None = None  # Additional metadata
 
     def __lt__(self, other):
         """For sorting by score"""
@@ -40,7 +40,7 @@ class VectorBatch:
     """Batch of vectors for bulk operations"""
     ids: list[str]
     vectors: np.ndarray  # Shape: (n_vectors, vector_dim)
-    payloads: Optional[list[dict[str, Any]]] = None
+    payloads: list[dict[str, Any]] | None = None
 
     def __post_init__(self):
         """Validate batch consistency"""
@@ -154,7 +154,7 @@ class VectorStore(ABC):
         collection_name: str,
         vector_id: str,
         vector: np.ndarray,
-        payload: Optional[dict[str, Any]] = None
+        payload: dict[str, Any] | None = None
     ) -> bool:
         """
         Add a single vector to the store.
@@ -194,7 +194,7 @@ class VectorStore(ABC):
         collection_name: str,
         vector_id: str,
         include_vector: bool = True
-    ) -> Optional[VectorSearchResult]:
+    ) -> VectorSearchResult | None:
         """
         Retrieve a vector by ID.
 
@@ -233,8 +233,8 @@ class VectorStore(ABC):
         self,
         collection_name: str,
         vector_id: str,
-        vector: Optional[np.ndarray] = None,
-        payload: Optional[dict[str, Any]] = None
+        vector: np.ndarray | None = None,
+        payload: dict[str, Any] | None = None
     ) -> bool:
         """
         Update a vector and/or its payload.
@@ -306,7 +306,7 @@ class VectorStore(ABC):
         collection_name: str,
         query_vector: np.ndarray,
         limit: int = 10,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
         **kwargs
     ) -> list[VectorSearchResult]:
@@ -332,7 +332,7 @@ class VectorStore(ABC):
         collection_name: str,
         query_vectors: np.ndarray,
         limit: int = 10,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
         **kwargs
     ) -> list[list[VectorSearchResult]]:
@@ -356,7 +356,7 @@ class VectorStore(ABC):
     async def count_vectors(
         self,
         collection_name: str,
-        filter: Optional[dict[str, Any]] = None
+        filter: dict[str, Any] | None = None
     ) -> int:
         """
         Count vectors in a collection.
@@ -425,7 +425,7 @@ class VectorStore(ABC):
         collection_name: str,
         vector_id: str,
         vector: np.ndarray,
-        payload: Optional[dict[str, Any]] = None
+        payload: dict[str, Any] | None = None
     ) -> bool:
         """Synchronous wrapper for add_vector"""
         import asyncio
@@ -436,7 +436,7 @@ class VectorStore(ABC):
         collection_name: str,
         query_vector: np.ndarray,
         limit: int = 10,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
         **kwargs
     ) -> list[VectorSearchResult]:
@@ -451,7 +451,7 @@ class VectorStore(ABC):
         collection_name: str,
         vector_id: str,
         include_vector: bool = True
-    ) -> Optional[VectorSearchResult]:
+    ) -> VectorSearchResult | None:
         """Synchronous wrapper for get_vector"""
         import asyncio
         return asyncio.run(self.get_vector(collection_name, vector_id, include_vector))

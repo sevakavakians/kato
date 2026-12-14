@@ -1,18 +1,33 @@
 #!/usr/bin/env python3
 """
-Stress test for vector operations to verify performance and reliability
-of the new vector database architecture.
+Stress tests for vector observations: timing is reported, correctness is asserted.
+
+What KATO does with an observed vector (session default vector_event_mode
+'neighbors_plus_self', vector_search_limit 3): the vectors of one observation
+are summed into one percept vector, named VCTR|<hash>, and staged; its event
+gets that name plus the names of its nearest stored vectors (cosine), at most
+`vector_search_limit` of them. A learn stores the staged vectors in the node's
+Qdrant collection, whose dimension is fixed by the first vector stored.
 """
 
+import math
 import os
 import random
 import statistics
 import sys
 import time
 
+import pytest
+import requests
+
 # Add path for fixtures
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from fixtures.kato_fixtures import kato_fixture
+from fixtures.kato_fixtures import kato_fixture as kato_fixture  # the fixture, by name
+
+from kato.config.session_config import DEFAULT_VECTOR_SEARCH_LIMIT
+
+# Nearest stored vectors added to an observed vector's event.
+SEARCH_LIMIT = DEFAULT_VECTOR_SEARCH_LIMIT
 
 
 def generate_random_vector(dim: int = 4) -> list[float]:
@@ -48,8 +63,30 @@ def get_predictions(kato_fixture):
     return timed(kato_fixture.get_predictions)
 
 
+def vector_symbols(event: list[str]) -> list[str]:
+    """The VCTR| symbols of one STM event."""
+    return sorted(s for s in event if s.startswith('VCTR|'))
+
+
+def bare(pattern_name: str) -> str:
+    """A pattern name without its display prefix (learn returns PTRN|<hash>)."""
+    return pattern_name.removeprefix('PTRN|')
+
+
+def cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b, strict=True))
+    return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
+
+
+def only_event(kato_fixture) -> list[str]:
+    """The single event in STM."""
+    stm = kato_fixture.get_stm()
+    assert len(stm) == 1, stm
+    return stm[0]
+
+
 def test_vector_performance(kato_fixture):
-    """Test vector operation performance"""
+    """Vectors of several dimensions are observed, learned and searched."""
     print("\n1. PERFORMANCE TEST")
     print("=" * 50)
 
@@ -69,17 +106,22 @@ def test_vector_performance(kato_fixture):
         # Observe multiple vectors
         for i in range(num_vectors):
             vector = generate_random_vector(size)
-            _, elapsed = observe_vector(kato_fixture, vector, f"vec_{size}_{i}")
+            result, elapsed = observe_vector(kato_fixture, vector, f"vec_{size}_{i}")
+            assert result['status'] == 'observed', result
             observe_times.append(elapsed)
+        assert len(kato_fixture.get_stm()) == num_vectors
 
         # Learn model
-        _, learn_time = learn_model(kato_fixture)
+        pattern_name, learn_time = learn_model(kato_fixture)
+        assert pattern_name.startswith('PTRN|'), pattern_name
 
-        # Get predictions
+        # A new vector's event holds its own name and its nearest stored
+        # vectors, all of which belong to the one learned pattern.
         kato_fixture.clear_stm()
-        test_vector = generate_random_vector(size)
-        observe_vector(kato_fixture, test_vector, "test")
-        _, predict_time = get_predictions(kato_fixture)
+        observe_vector(kato_fixture, generate_random_vector(size), "test")
+        assert len(vector_symbols(only_event(kato_fixture))) == 1 + SEARCH_LIMIT
+        predictions, predict_time = get_predictions(kato_fixture)
+        assert {bare(p['name']) for p in predictions} <= {bare(pattern_name)}
 
         # Report results
         avg_observe = statistics.mean(observe_times)
@@ -89,7 +131,7 @@ def test_vector_performance(kato_fixture):
 
 
 def test_vector_scalability(kato_fixture):
-    """Test scalability with large number of vectors"""
+    """Nearest-neighbour search keeps working as a node's vectors grow to 860."""
     print("\n2. SCALABILITY TEST")
     print("=" * 50)
 
@@ -98,21 +140,28 @@ def test_vector_scalability(kato_fixture):
 
     vector_counts = [10, 50, 100, 200, 500]
     vector_dim = 16
+    learned = set()
 
     for count in vector_counts:
         print(f"\nTesting with {count} vectors...")
+        kato_fixture.clear_stm()
 
         start_batch = time.time()
 
         # Observe batch of vectors
         for i in range(count):
             vector = generate_random_vector(vector_dim)
-            observe_vector(kato_fixture, vector, f"batch_{count}_{i}")
+            result, _ = observe_vector(kato_fixture, vector, f"batch_{count}_{i}")
+            assert result['status'] == 'observed', result
 
         batch_time = time.time() - start_batch
+        assert len(kato_fixture.get_stm()) == count
 
         # Learn and measure
-        _, learn_time = learn_model(kato_fixture)
+        pattern_name, learn_time = learn_model(kato_fixture)
+        assert pattern_name.startswith('PTRN|'), pattern_name
+        assert bare(pattern_name) not in learned, "random batches must learn distinct patterns"
+        learned.add(bare(pattern_name))
 
         # Test search performance
         search_times = []
@@ -120,7 +169,9 @@ def test_vector_scalability(kato_fixture):
             kato_fixture.clear_stm()
             test_vector = generate_random_vector(vector_dim)
             observe_vector(kato_fixture, test_vector, "search_test")
-            _, search_time = get_predictions(kato_fixture)
+            assert len(vector_symbols(only_event(kato_fixture))) == 1 + SEARCH_LIMIT
+            predictions, search_time = get_predictions(kato_fixture)
+            assert {bare(p['name']) for p in predictions} <= learned
             search_times.append(search_time)
 
         avg_search = statistics.mean(search_times)
@@ -132,7 +183,7 @@ def test_vector_scalability(kato_fixture):
 
 
 def test_vector_accuracy(kato_fixture):
-    """Test accuracy of vector similarity search"""
+    """An observed vector's event names exactly its nearest stored vectors (cosine)."""
     print("\n3. ACCURACY TEST")
     print("=" * 50)
 
@@ -152,9 +203,19 @@ def test_vector_accuracy(kato_fixture):
 
     print("\nObserving base vectors...")
     for vector, label in base_vectors:
-        observe_vector(kato_fixture, vector, label)
+        result, _ = observe_vector(kato_fixture, vector, label)
+        assert result['status'] == 'observed', result
 
-    learn_model(kato_fixture)
+    # Nothing is stored yet, so each event is just its vector's name and label.
+    name_of = {}
+    for event, (_, label) in zip(kato_fixture.get_stm(), base_vectors, strict=True):
+        (name,) = vector_symbols(event)
+        assert event == [name, label]
+        name_of[label] = name
+    assert len(set(name_of.values())) == len(base_vectors)
+
+    pattern_name, _ = learn_model(kato_fixture)
+    assert pattern_name.startswith('PTRN|'), pattern_name
 
     # Test similar vectors
     test_cases = [
@@ -164,34 +225,28 @@ def test_vector_accuracy(kato_fixture):
     ]
 
     print("\nTesting similarity matching...")
-    correct = 0
     for test_vector, expected in test_cases:
+        ranked = sorted(base_vectors, key=lambda vl, tv=test_vector: -cosine(tv, vl[0]))
+        assert ranked[0][1] == expected
+        nearest = {name_of[label] for _, label in ranked[:SEARCH_LIMIT]}
+
         kato_fixture.clear_stm()
         observe_vector(kato_fixture, test_vector, "test")
+        event = only_event(kato_fixture)
+        symbols = set(vector_symbols(event))
+
+        # Its own name plus exactly the SEARCH_LIMIT nearest base vectors.
+        assert len(symbols) == 1 + SEARCH_LIMIT, event
+        assert nearest <= symbols, f"{test_vector}: expected neighbours {nearest}, event {event}"
+        assert 'test' in event
+
         predictions, _ = get_predictions(kato_fixture)
-
-        if predictions:
-            # Check if expected label is in predictions
-            pred_symbols = []
-            for pred in predictions:
-                if 'future' in pred:
-                    for future_item in pred['future']:
-                        if isinstance(future_item, list):
-                            pred_symbols.extend(future_item)
-
-            found = any(expected in str(s) for s in pred_symbols)
-            if found:
-                correct += 1
-                print(f"  ✓ {test_vector[:2]}... correctly matched to {expected}")
-            else:
-                print(f"  ✗ {test_vector[:2]}... failed to match {expected}")
-
-    accuracy = (correct / len(test_cases)) * 100
-    print(f"\nAccuracy: {accuracy:.1f}%")
+        assert bare(pattern_name) in [bare(p['name']) for p in predictions]
+        print(f"  ✓ {test_vector[:2]}... nearest is {expected}")
 
 
 def test_vector_persistence(kato_fixture):
-    """Test vector persistence across multiple learning cycles"""
+    """Patterns learned in successive cycles stay stored and distinct."""
     print("\n4. PERSISTENCE TEST")
     print("=" * 50)
 
@@ -210,10 +265,12 @@ def test_vector_persistence(kato_fixture):
         # Add new vectors
         for i in range(vectors_per_cycle):
             vector = generate_random_vector(8)
-            observe_vector(kato_fixture, vector, f"cycle_{cycle}_vec_{i}")
+            result, _ = observe_vector(kato_fixture, vector, f"cycle_{cycle}_vec_{i}")
+            assert result['status'] == 'observed', result
 
         # Learn model
         pattern_name, learn_time = learn_model(kato_fixture)
+        assert pattern_name.startswith('PTRN|'), pattern_name
         models_created.append(pattern_name)
         print(f"  Created model: {pattern_name[:30]}...")
         print(f"  Learn time: {learn_time*1000:.2f}ms")
@@ -221,99 +278,97 @@ def test_vector_persistence(kato_fixture):
         # Clear short-term memory for next cycle
         kato_fixture.clear_short_term_memory()
 
-    # Check that all models are different
-    unique_models = set(models_created)
-    print(f"\nTotal models created: {len(models_created)}")
-    print(f"Unique models: {len(unique_models)}")
+    assert len(set(models_created)) == num_cycles, "every cycle must learn a distinct pattern"
 
-    if len(unique_models) == len(models_created):
-        print("✓ All models are unique (good persistence)")
-    else:
-        print("✗ Some models are duplicated (persistence issue)")
+    # Every pattern is still stored after the later cycles, learned once, with
+    # one event per observed vector.
+    for name in models_created:
+        stored = kato_fixture.get_pattern(name)
+        assert stored is not None, f"{name} is no longer stored"
+        pattern = stored['pattern']
+        assert len(pattern['pattern_data']) == vectors_per_cycle, pattern
+        assert pattern['frequency'] == 1, pattern
 
 
-def test_vector_edge_cases(kato_fixture):
-    """Test edge cases and error handling"""
-    print("\n5. EDGE CASES TEST")
-    print("=" * 50)
-
-    # Clear memory
+@pytest.mark.parametrize('label,vectors', [
+    ('zero_vector', [[0.0] * 10]),
+    ('large_vector', [[0.5] * 1000]),
+    ('negative_vector', [[-1.0, 0.5, -0.5, 1.0]]),
+    ('multi_vector', [[1, 0, 0], [0, 1, 0], [0, 0, 1]]),
+])
+def test_vector_edge_cases(kato_fixture, label, vectors):
+    """Unusual but valid vectors are observed as one VCTR symbol and learned."""
     kato_fixture.clear_all_memory()
 
-    print("\nTesting edge cases...")
+    result = kato_fixture.observe({'strings': [label], 'vectors': vectors, 'emotives': {}})
+    assert result['status'] == 'observed', result
 
-    # Test 1: Empty vector
-    try:
-        observe_vector(kato_fixture, [], "empty_vector")
-        print("  ✓ Empty vector handled")
-    except Exception as e:
-        print(f"  ✗ Empty vector failed: {e}")
+    # The first vector on a node has no stored neighbours: its event is its own
+    # name and the label. Several vectors in one observation are one vector.
+    event = only_event(kato_fixture)
+    (name,) = vector_symbols(event)
+    assert event == [name, label]
 
-    # Test 2: Very large vector
-    try:
-        large_vector = generate_random_vector(1000)
-        observe_vector(kato_fixture, large_vector, "large_vector")
-        print("  ✓ 1000-dim vector handled")
-    except Exception as e:
-        print(f"  ✗ Large vector failed: {e}")
+    assert kato_fixture.learn().startswith('PTRN|')
 
-    # Test 3: Zero vector
-    try:
-        zero_vector = [0.0] * 10
-        observe_vector(kato_fixture, zero_vector, "zero_vector")
-        print("  ✓ Zero vector handled")
-    except Exception as e:
-        print(f"  ✗ Zero vector failed: {e}")
-
-    # Test 4: Negative values
-    try:
-        neg_vector = [-1.0, 0.5, -0.5, 1.0]
-        observe_vector(kato_fixture, neg_vector, "negative_vector")
-        print("  ✓ Negative values handled")
-    except Exception as e:
-        print(f"  ✗ Negative values failed: {e}")
-
-    # Test 5: Multiple vectors in one observation
-    try:
-        obs = {
-            'strings': ['multi_1', 'multi_2', 'multi_3'],
-            'vectors': [
-                [1, 0, 0],
-                [0, 1, 0],
-                [0, 0, 1]
-            ],
-            'emotives': {}
-        }
-        kato_fixture.observe(obs)
-        print("  ✓ Multiple vectors handled")
-    except Exception as e:
-        print(f"  ✗ Multiple vectors failed: {e}")
+    # Observed again, it is found stored under the same name.
+    kato_fixture.clear_stm()
+    kato_fixture.observe({'strings': [label], 'vectors': vectors, 'emotives': {}})
+    assert only_event(kato_fixture) == [name, label]
 
 
-if __name__ == "__main__":
-    print("=" * 60)
-    print("VECTOR STRESS TEST SUITE")
-    print("Testing new vector database architecture")
-    print("=" * 60)
+def test_vectors_in_one_observation_are_summed(kato_fixture):
+    """Several vectors in one observation are their sum: the same VCTR name."""
+    kato_fixture.clear_all_memory()
 
-    # Check if services are available (fixture handles this automatically)
-    if kato_fixture.services_available:
-        print("✓ KATO is running\n")
-    else:
-        print("ERROR: KATO services not available")
-        exit(1)
+    kato_fixture.observe({'strings': ['parts'], 'vectors': [[1, 0, 0], [0, 1, 0], [0, 0, 1]], 'emotives': {}})
+    kato_fixture.observe({'strings': ['sum'], 'vectors': [[1, 1, 1]], 'emotives': {}})
 
-    # Run all tests
-    start_time = time.time()
+    parts, total = kato_fixture.get_stm()
+    assert vector_symbols(parts) == vector_symbols(total)
 
-    test_vector_performance()
-    test_vector_scalability()
-    test_vector_accuracy()
-    test_vector_persistence()
-    test_vector_edge_cases()
 
-    total_time = time.time() - start_time
+def test_vector_of_another_dimension_is_rejected(kato_fixture):
+    """Once a node has stored vectors, a vector of another dimension is a 400."""
+    kato_fixture.clear_all_memory()
 
-    print("\n" + "=" * 60)
-    print(f"✅ ALL STRESS TESTS COMPLETED in {total_time:.1f} seconds")
-    print("=" * 60)
+    kato_fixture.observe({'strings': ['four'], 'vectors': [[1.0, 0.0, 0.0, 0.0]], 'emotives': {}})
+    kato_fixture.observe({'strings': ['more'], 'vectors': [[0.0, 1.0, 0.0, 0.0]], 'emotives': {}})
+    assert kato_fixture.learn().startswith('PTRN|')
+
+    with pytest.raises(requests.HTTPError) as exc_info:
+        kato_fixture.observe({'strings': ['big'], 'vectors': [[0.5] * 1000], 'emotives': {}})
+
+    response = exc_info.value.response
+    assert response.status_code == 400
+    detail = response.json()['detail']
+    assert detail['error'] == 'VectorDimensionError'
+    assert (detail['expected_dimension'], detail['actual_dimension']) == (4, 1000)
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Backlog item 84: an empty vector is accepted (200) and, once learned, locks "
+    "the node's vector dimension at 0, so every later vector on the node is "
+    "refused. Intended: refused at observe with a 400."))
+def test_empty_vector_is_rejected(kato_fixture):
+    kato_fixture.clear_all_memory()
+
+    with pytest.raises(requests.HTTPError) as exc_info:
+        kato_fixture.observe({'strings': ['empty'], 'vectors': [[]], 'emotives': {}})
+
+    assert exc_info.value.response.status_code == 400
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Backlog item 85: before a node's first learn, vectors of different dimensions "
+    "are all accepted, and the learn then stores only those of the first "
+    "dimension, silently. Intended: the second dimension is refused at observe "
+    "with a 400, as it is once the node has stored vectors."))
+def test_second_dimension_before_first_learn_is_rejected(kato_fixture):
+    kato_fixture.clear_all_memory()
+
+    kato_fixture.observe({'strings': ['four'], 'vectors': [[1.0, 0.0, 0.0, 0.0]], 'emotives': {}})
+    with pytest.raises(requests.HTTPError) as exc_info:
+        kato_fixture.observe({'strings': ['ten'], 'vectors': [[0.1] * 10], 'emotives': {}})
+
+    assert exc_info.value.response.status_code == 400

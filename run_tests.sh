@@ -75,16 +75,26 @@ case "$STACK" in
 esac
 
 if [ ! -d venv ]; then
-  echo -e "${YELLOW}Virtual environment not found. Creating...${NC}"
-  python3 -m venv venv
+  # The venv is temporary (`make clean-venv` removes it), so this path must work
+  # on every run after a cleanup. It must be Python 3.10: requirements.lock is
+  # compiled for it, as are the image and CI, and newer interpreters cannot
+  # install some of its pins.
+  if ! command -v python3.10 >/dev/null 2>&1; then
+    echo -e "${RED}python3.10 not found. The test venv must be Python 3.10 to match requirements.lock; install it and rerun.${NC}" >&2
+    exit 2
+  fi
+  echo -e "${YELLOW}Virtual environment not found. Creating it with python3.10...${NC}"
+  python3.10 -m venv venv || exit 2
   # shellcheck disable=SC1091
   source venv/bin/activate
-  pip install -q --upgrade pip
-  pip install -q -r requirements.txt
-  pip install -q -r tests/requirements.txt
+  pip install -q --upgrade pip || exit 2
+  pip install -q -r requirements.lock -r tests/requirements.txt || exit 2
 else
   # shellcheck disable=SC1091
   source venv/bin/activate
+  if ! python -c 'import sys; sys.exit(sys.version_info[:2] != (3, 10))'; then
+    echo -e "${YELLOW}Warning: venv/ is $(python -V 2>/dev/null), not Python 3.10; run 'make clean-venv' to rebuild it.${NC}" >&2
+  fi
 fi
 
 SNAP="$(mktemp -t kato-deploy-snap.XXXXXX)"

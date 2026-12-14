@@ -112,7 +112,7 @@ def refine_alignment_by_events(pattern_events, stm_events, pattern_positions, st
     and this pass never adds matches; two equal-cost alignments with no event
     evidence and equal tightness keep difflib's choice.
     """
-    pairs = list(zip(pattern_positions, state_positions))
+    pairs = list(zip(pattern_positions, state_positions, strict=False))
     if not pairs:
         return list(pattern_positions), list(state_positions)
 

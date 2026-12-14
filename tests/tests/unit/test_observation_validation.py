@@ -8,6 +8,8 @@ never be reported as validation failures. It went unnoticed because the error
 handlers were not registered either, so everything became a 500 regardless.
 """
 
+import copy
+
 import pytest
 
 from kato.exceptions import ValidationError
@@ -41,11 +43,20 @@ def test_invalid_observations_raise_validation_error(validator, data, expected_f
     assert exc.message, "ValidationError must carry a human-readable message"
 
 
-def test_valid_observation_passes(validator):
-    validator.validate_observation({
+@pytest.mark.parametrize("data", [
+    {
         "unique_id": "obs-1",
         "strings": ["alpha", "beta"],
         "vectors": [[0.1, 0.2]],
         "emotives": {"joy": 0.5},
         "metadata": {"source": "test"},
-    })
+    },
+    {"unique_id": "obs-2"},
+    {"unique_id": "obs-3", "strings": None, "vectors": None, "emotives": None, "metadata": None},
+    {"unique_id": "obs-4", "strings": [], "vectors": [[1, 2.5, -3]]},
+])
+def test_valid_observation_passes(validator, data):
+    before = copy.deepcopy(data)
+
+    assert validator.validate_observation(data) is None
+    assert data == before, "validation must not modify the observation"

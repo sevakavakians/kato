@@ -58,20 +58,17 @@ in `kato/storage/vector_store_factory.py` and add its name to
 
 ### Running Tests
 ```bash
-# Services must be running
-./start.sh start
+# Run all tests on the live-test stack (builds the working tree)
+./run_tests.sh --stack up tests/tests/
 
-# Run all tests
-./run_tests.sh --no-start --no-stop
-
-# Run specific suites
-./run_tests.sh --no-start --no-stop tests/tests/unit/
-./run_tests.sh --no-start --no-stop tests/tests/integration/
-./run_tests.sh --no-start --no-stop tests/tests/api/
+# Run specific suites on a stack that is already up (tests/livestack/stack.sh up)
+./run_tests.sh --stack reuse tests/tests/unit/
+./run_tests.sh --stack reuse tests/tests/integration/
+./run_tests.sh --stack reuse tests/tests/api/
 ```
 
 ### Test Architecture
-- Tests run in local Python environment
+- Tests run from a Python 3.10 venv against KATO and its stores in Docker
 - Each test uses a unique `test_`-prefixed node_id for isolation
 - Services must be running before tests
 

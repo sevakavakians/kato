@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 import redis
 
@@ -41,8 +41,8 @@ class ConnectionHealth:
     is_healthy: bool = False
     last_check: float = field(default_factory=time.time)
     error_count: int = 0
-    last_error: Optional[str] = None
-    response_time_ms: Optional[float] = None
+    last_error: str | None = None
+    response_time_ms: float | None = None
 
 
 @dataclass
@@ -87,9 +87,9 @@ class OptimizedConnectionManager:
         self.settings = get_settings()
 
         # Connection instances
-        self._redis_client: Optional[redis.Redis] = None
-        self._qdrant_client: Optional[QdrantClient] = None
-        self._clickhouse_client: Optional[Any] = None
+        self._redis_client: redis.Redis | None = None
+        self._qdrant_client: QdrantClient | None = None
+        self._clickhouse_client: Any | None = None
 
         # Connection state tracking
         self._connections_closed = False
@@ -123,7 +123,7 @@ class OptimizedConnectionManager:
         logger.info("OptimizedConnectionManager initialized")
 
     @property
-    def redis(self) -> Optional[redis.Redis]:
+    def redis(self) -> redis.Redis | None:
         """Get optimized Redis client with connection pooling."""
         if not self.settings.database.redis_enabled:
             return None
@@ -143,7 +143,7 @@ class OptimizedConnectionManager:
             return self._redis_client
 
     @property
-    def qdrant(self) -> Optional[QdrantClient]:
+    def qdrant(self) -> QdrantClient | None:
         """Get optimized Qdrant client."""
         if not QDRANT_AVAILABLE:
             return None
@@ -279,7 +279,7 @@ class OptimizedConnectionManager:
             raise
 
     @property
-    def clickhouse(self) -> Optional[Any]:
+    def clickhouse(self) -> Any | None:
         """Get optimized ClickHouse client."""
         if not CLICKHOUSE_AVAILABLE:
             return None
@@ -298,7 +298,7 @@ class OptimizedConnectionManager:
 
             return self._clickhouse_client
 
-    def build_clickhouse_client(self) -> Optional[Any]:
+    def build_clickhouse_client(self) -> Any | None:
         """Build a brand-new ClickHouse client, outside the shared one.
 
         Built without a ClickHouse session, so one client accepts concurrent
@@ -563,7 +563,7 @@ class OptimizedConnectionManager:
 
 
 # Global connection manager instance
-_connection_manager: Optional[OptimizedConnectionManager] = None
+_connection_manager: OptimizedConnectionManager | None = None
 _manager_lock = threading.Lock()
 
 
@@ -578,16 +578,16 @@ def get_connection_manager() -> OptimizedConnectionManager:
 
 
 # Convenience functions for backward compatibility
-def get_redis_client() -> Optional[redis.Redis]:
+def get_redis_client() -> redis.Redis | None:
     """Get optimized Redis client."""
     return get_connection_manager().redis
 
 
-def get_qdrant_client() -> Optional[QdrantClient]:
+def get_qdrant_client() -> QdrantClient | None:
     """Get optimized Qdrant client."""
     return get_connection_manager().qdrant
 
 
-def get_clickhouse_client() -> Optional[Any]:
+def get_clickhouse_client() -> Any | None:
     """Get optimized ClickHouse client."""
     return get_connection_manager().clickhouse

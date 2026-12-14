@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any
 
 from kato.config.session_config import SessionConfiguration
 from kato.exceptions import ValidationError
@@ -152,9 +152,9 @@ class SessionManager:
     async def get_or_create_session(
         self,
         node_id: str,
-        config: Optional[dict[str, Any]] = None,
-        metadata: Optional[dict[str, Any]] = None,
-        ttl_seconds: Optional[int] = None
+        config: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+        ttl_seconds: int | None = None
     ) -> SessionState:
         """
         Get existing session for a node or create a new one.
@@ -182,9 +182,9 @@ class SessionManager:
     async def create_session(
         self,
         node_id: str,
-        config: Optional[dict[str, Any]] = None,
-        metadata: Optional[dict[str, Any]] = None,
-        ttl_seconds: Optional[int] = None
+        config: dict[str, Any] | None = None,
+        metadata: dict[str, Any] | None = None,
+        ttl_seconds: int | None = None
     ) -> SessionState:
         """
         Create a new isolated session with its own configuration.
@@ -248,7 +248,7 @@ class SessionManager:
 
         return session
 
-    async def get_session(self, session_id: str) -> Optional[SessionState]:
+    async def get_session(self, session_id: str) -> SessionState | None:
         """
         Retrieve session by ID.
 
@@ -274,7 +274,7 @@ class SessionManager:
 
         return session
 
-    async def get_session_lock(self, session_id: str) -> Optional[asyncio.Lock]:
+    async def get_session_lock(self, session_id: str) -> asyncio.Lock | None:
         """
         Get the lock for a specific session.
 
@@ -312,7 +312,7 @@ class SessionManager:
         self.sessions[session.session_id] = session
         return True
 
-    async def get_learn_receipt(self, session_id: str) -> Optional[dict[str, Any]]:
+    async def get_learn_receipt(self, session_id: str) -> dict[str, Any] | None:
         """The receipt of this session's last learn, if one was recorded."""
         return self.learn_receipts.get(session_id)
 
@@ -463,7 +463,7 @@ class SessionManager:
 
 
 # Global session manager instance (singleton pattern)
-_session_manager: Optional[SessionManager] = None
+_session_manager: SessionManager | None = None
 
 
 def get_session_manager() -> SessionManager:

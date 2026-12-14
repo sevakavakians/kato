@@ -4002,3 +4002,13 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-14 - Hygiene wave H3 done (PR #55)
 - Updated SESSION_STATE.md (H3 DONE, verification, incident note, next action H4) and SPRINT_BACKLOG.md (H3 DONE in PR #55). Item 83 left open. No release. Code untouched, nothing committed.
 - INCIDENT: ~15:22 UTC one `pytest tests/tests/unit` run started without the live-test env hit the deployment KATO on :8000 for ~1 minute. Nothing restarted, no non-test data changed. Residue: 3 Redis streams stm:events:test_*, 5 Qdrant collections vectors_test_*; cleanup awaits owner approval. Later runs used the live-test env.
+
+## 2026-12-14 - H3 merged (PR #55); incident resolved; H4 started
+- Updated SESSION_STATE.md (current task set to H4 IN PROGRESS on hygiene/h4-repo-tooling; H3 merged as 694437adf56c0bf82815176e8cee7c7587307d53; incident resolved) and SPRINT_BACKLOG.md (H3 MERGED, H4 IN PROGRESS). Item 83 left open; H5 follows H4; 9.0.0 release stays deferred (DECISION-067).
+- INCIDENT RESOLVED: with owner approval, deleted 3 Redis streams stm:events:test_* and 5 empty Qdrant collections vectors_test_* from the deployment stack (names in SESSION_STATE.md). Verified 0 test streams and 0 test collections remain; /health 200; no container restarted; kato:test_cleanup:idle untouched. Code untouched, nothing committed.
+
+## 2026-12-14 - Items 84-86 filed (found in H4)
+- Updated SPRINT_BACKLOG.md (new items 84 empty vector disables a node's vectors, 85 mixed vector dimensions before first learn, 86 docs note on error-codes.md "768 dimensions"; Last Updated). Items 84 and 85 are open P2 bugs, not fixed in H4; strict xfail tests in tests/tests/performance/test_vector_stress.py will flip when fixed. Intended behaviour (400 at observe) awaits owner confirmation. Code untouched, nothing committed.
+
+## 2026-12-14 - Hygiene wave H4 done (PR #56, complete-pending-merge)
+- Updated SESSION_STATE.md (H4 DONE, PR #56 open awaiting owner merge, content and verification, next action: owner merge then H5) and SPRINT_BACKLOG.md (H4 status line; new items 87 stale emotives doc, 88 flaky B16 live test). Items 83 (owner decision), 84/85 (vector bugs, await owner confirmation and a fix wave) left open. 9.0.0 release stays deferred (DECISION-067). Code untouched, nothing committed.

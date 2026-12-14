@@ -16,7 +16,7 @@ except ImportError:
         def dot(a, b):
             if hasattr(b, 'transpose'):
                 b = b.transpose()
-            return sum(x * y for x, y in zip(a, b))
+            return sum(x * y for x, y in zip(a, b, strict=False))
         @staticmethod
         def sqrt(x):
             return x ** 0.5

@@ -277,7 +277,7 @@ def stacked_bars(title: str, subtitle: str, rows: list, series: list, standalone
         by = y + (pitch - thick) / 2
         chart.text(left - 10, by + thick - 3, row["label"], "", "end")
         start = 0.0
-        for (cls, _), part, tip in zip(series, row["parts"], row["tips"]):
+        for (cls, _), part, tip in zip(series, row["parts"], row["tips"], strict=False):
             if part and part > 0:
                 x0, x1 = scale(start), scale(start + part)
                 if x1 - x0 > gap:

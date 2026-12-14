@@ -105,4 +105,6 @@ def test_evicting_a_test_named_node_never_deletes_its_data(processor_id):
 def test_evicting_an_empty_manager_is_a_noop():
     manager = ProcessorManager.__new__(ProcessorManager)
     manager.processors = OrderedDict()
-    manager._evict_oldest()  # must not raise
+
+    assert manager._evict_oldest() is None  # must not raise
+    assert manager.processors == OrderedDict()

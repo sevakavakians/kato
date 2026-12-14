@@ -14,6 +14,7 @@ pydantic-settings>=2.0.0
 python-dotenv>=1.2.2  # .env loading for non-Docker runs (kato/env_loader.py)
 redis>=5.0.1  # 5.0.1 added aclose(); the async close() is deprecated
 psutil>=5.9.0
+pyyaml>=6.0  # YAML config files (KATO_CONFIG_FILE, VectorDBConfig.from_file)
 
 # Performance optimization
 rapidfuzz>=3.0.0  # Fast string matching (5-10x speedup over difflib)
@@ -26,7 +27,6 @@ xxhash>=3.0.0  # Optional: faster MinHash hashing (set MINHASH_HASH_FUNC=xxhash 
 # starlette below the versions that fix its advisories.
 fastapi>=0.141.1,<1.0.0
 uvicorn[standard]>=0.30.0
-python-multipart>=0.0.31
 websockets>=12.0
 
 # Security floors for transitive dependencies.
@@ -49,4 +49,3 @@ certifi>=2026.10.18      # via clickhouse-connect, httpcore, httpx
 anyio>=4.10,<4.15        # via starlette, httpx
 protobuf>=6.33.5,<7      # via qdrant-client; 6.x fix line
 click>=8.3.3             # via uvicorn
-pygments>=2.20.0         # via pytest tooling

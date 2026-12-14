@@ -157,7 +157,7 @@ def timed_async_method(label: str, collector: TimingCollector) -> Callable:
 
 def instrument_class(cls, method_map: dict[str, str],
                      collector: TimingCollector,
-                     async_methods: Optional[set[str]] = None) -> Callable:
+                     async_methods: set[str] | None = None) -> Callable:
     """Monkey-patch class methods with timing instrumentation.
 
     Applied at benchmark runtime only — no changes to source files.
@@ -194,7 +194,7 @@ def instrument_class(cls, method_map: dict[str, str],
 
 def instrument_instance(instance, method_map: dict[str, str],
                         collector: TimingCollector,
-                        async_methods: Optional[set[str]] = None) -> Callable:
+                        async_methods: set[str] | None = None) -> Callable:
     """Monkey-patch instance methods with timing instrumentation.
 
     Like instrument_class but patches a specific instance, not the class.

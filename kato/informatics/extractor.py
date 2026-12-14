@@ -14,7 +14,7 @@ Functions:
 from collections import namedtuple as _namedtuple
 from collections.abc import Generator, Sequence
 from functools import reduce
-from typing import Any, Optional
+from typing import Any
 
 __all__ = ['SequenceMatcher', 'Match']
 
@@ -62,12 +62,12 @@ class SequenceMatcher:
             a: First sequence to compare (elements must be hashable).
             b: Second sequence to compare (elements must be hashable).
         """
-        self.a: Optional[Sequence[Any]] = None
-        self.b: Optional[Sequence[Any]] = None
+        self.a: Sequence[Any] | None = None
+        self.b: Sequence[Any] | None = None
         self.b2j: dict[Any, list[int]] = {}
-        self.fullbcount: Optional[dict[Any, int]] = None
-        self.matching_blocks: Optional[list[tuple[int, int, int]]] = None
-        self.opcodes: Optional[list[tuple[str, int, int, int, int]]] = None
+        self.fullbcount: dict[Any, int] | None = None
+        self.matching_blocks: list[tuple[int, int, int]] | None = None
+        self.opcodes: list[tuple[str, int, int, int, int]] | None = None
         self.set_seqs(a, b)
 
     def set_seqs(self, a: Sequence[Any], b: Sequence[Any]) -> None:
@@ -429,8 +429,15 @@ class SequenceMatcher:
 
         Yields:
             Diff lines showing the replacement.
+
+        Raises:
+            ValueError: If either range is empty. get_opcodes() never produces
+                a 'replace' over an empty range, so this means a caller bug.
         """
-        assert alo < ahi and blo < bhi
+        # An explicit check rather than an assert, which `python -O` strips.
+        if not (alo < ahi and blo < bhi):
+            raise ValueError(
+                f"replace needs two non-empty ranges, got a[{alo}:{ahi}] and b[{blo}:{bhi}]")
 
         # Dump shorter block first to reduce memory burden
         if bhi - blo < ahi - alo:

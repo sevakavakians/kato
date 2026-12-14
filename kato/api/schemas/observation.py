@@ -2,7 +2,7 @@
 Observation-related Pydantic models for KATO API
 """
 
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -18,20 +18,20 @@ class ObservationData(BaseModel):
 class ObservationResult(BaseModel):
     """Result of an observation"""
     status: str = Field(..., description="Status of the operation")
-    session_id: Optional[str] = Field(None, description="Session ID")
-    processor_id: Optional[str] = Field(None, description="Processor ID for v1 compatibility")
-    stm_length: Optional[int] = Field(None, description="Current STM length")
+    session_id: str | None = Field(None, description="Session ID")
+    processor_id: str | None = Field(None, description="Processor ID for v1 compatibility")
+    stm_length: int | None = Field(None, description="Current STM length")
     time: int = Field(..., description="Session time counter")
-    unique_id: Optional[str] = Field(None, description="Unique observation ID")
-    auto_learned_pattern: Optional[str] = Field(None, description="Auto-learned pattern name if any")
-    auto_learn_refused_pattern: Optional[str] = Field(
+    unique_id: str | None = Field(None, description="Unique observation ID")
+    auto_learned_pattern: str | None = Field(None, description="Auto-learned pattern name if any")
+    auto_learn_refused_pattern: str | None = Field(
         None,
         description=(
             "Set when auto-learn fired on a pattern retired on this node: the name "
             "of that pattern. Nothing was learned; the STM moved on as stm_mode says."
         ),
     )
-    vector_search: Optional[dict[str, Any]] = Field(
+    vector_search: dict[str, Any] | None = Field(
         None,
         description="Request-local vector search results when explicitly enabled",
     )
@@ -40,12 +40,12 @@ class ObservationResult(BaseModel):
 class STMResponse(BaseModel):
     """Short-term memory response"""
     stm: list[list[str]] = Field(..., description="Current STM state")
-    session_id: Optional[str] = Field(None, description="Session ID")
-    length: Optional[int] = Field(None, description="Number of events in STM")
+    session_id: str | None = Field(None, description="Session ID")
+    length: int | None = Field(None, description="Number of events in STM")
 
 
 class ObservationDataItem(ObservationData):
-    unique_id: Optional[str] = None
+    unique_id: str | None = None
 
 class ObservationSequenceRequest(BaseModel):
     """Request for processing multiple observations in sequence"""
@@ -70,5 +70,5 @@ class ObservationSequenceResult(BaseModel):
         default_factory=list,
         description="Retired patterns that auto-learn fired on and did not learn, in order",
     )
-    final_learned_pattern: Optional[str] = Field(None, description="Pattern learned from final STM state")
+    final_learned_pattern: str | None = Field(None, description="Pattern learned from final STM state")
     isolated: bool = Field(..., description="Whether isolation was used")

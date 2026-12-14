@@ -9,7 +9,7 @@ import logging
 import time
 from itertools import chain
 from os import environ
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Set
 
 from kato.filters.base import PatternFilter
 from kato.filters.recall_bounds import build_pattern_query, compute_recall_bound
@@ -35,8 +35,8 @@ class FilterPipelineExecutor:
                  clickhouse_client: Any,
                  redis_client: Any,
                  kb_id: str,
-                 extractor: Optional[Any] = None,
-                 recall_threshold: Optional[float] = None,
+                 extractor: Any | None = None,
+                 recall_threshold: float | None = None,
                  use_token_matching: bool = False):
         """
         Initialize filter pipeline executor.
@@ -223,7 +223,7 @@ class FilterPipelineExecutor:
             logger.debug("Empty filter pipeline, querying all patterns from database")
             return self._get_all_patterns()
 
-        candidates: Optional[Set[str]] = None
+        candidates: Set[str] | None = None
         pipeline_start = time.time()
 
         for filter_name in self.filter_pipeline:
@@ -342,7 +342,7 @@ class FilterPipelineExecutor:
 
         return candidates if candidates else set()
 
-    def _create_filter_instance(self, filter_class: type, filter_name: str) -> Optional[PatternFilter]:
+    def _create_filter_instance(self, filter_class: type, filter_name: str) -> PatternFilter | None:
         """
         Create filter instance with appropriate dependencies.
 
@@ -380,7 +380,7 @@ class FilterPipelineExecutor:
     def _execute_database_filter(
         self,
         filter_instance: PatternFilter,
-        existing_candidates: Optional[Set[str]]
+        existing_candidates: Set[str] | None
     ) -> Set[str]:
         """
         Execute database-side filter.

@@ -3,7 +3,7 @@ import logging
 from collections import Counter, OrderedDict
 from itertools import chain
 from os import environ
-from typing import Any, NamedTuple, Optional, Union
+from typing import Any, NamedTuple
 
 from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
@@ -108,8 +108,8 @@ class PredictionResult(NamedTuple):
     """
     predictions: list[dict[str, Any]]
     future_potentials: list[dict[str, Any]]
-    chance_posterior: Optional[float] = None
-    ends_here: Optional[float] = None
+    chance_posterior: float | None = None
+    ends_here: float | None = None
 
 
 class PatternProcessor:
@@ -314,7 +314,7 @@ class PatternProcessor:
         stm: list[list[str]],
         emotives: list[dict[str, float]],
         metadata: list[dict[str, Any]],
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Convert the given short-term memory into a persistent pattern.
 
@@ -518,9 +518,9 @@ class PatternProcessor:
     def update_pattern(
         self,
         name: str,
-        frequency: Optional[int] = None,
-        emotives: Optional[Union[dict[str, list[float]], list[dict[str, float]]]] = None,
-    ) -> Optional[dict[str, Any]]:
+        frequency: int | None = None,
+        emotives: dict[str, list[float]] | list[dict[str, float]] | None = None,
+    ) -> dict[str, Any] | None:
         """Admin update of a pattern's frequency and/or emotives window.
 
         Args:
@@ -561,7 +561,7 @@ class PatternProcessor:
         return {'name': name, 'frequency': frequency, 'emotives': emotives,
                 'stored_emotives': stored_emotives}
 
-    def _emotives_window(self, emotives) -> Optional[list[dict[str, float]]]:
+    def _emotives_window(self, emotives) -> list[dict[str, float]] | None:
         """An emotives argument in the stored shape (list of dicts), validated."""
         if emotives is None:
             return None
@@ -584,7 +584,7 @@ class PatternProcessor:
         stm: list[list[str]],
         current_unique_id: str,
         trigger_predictions: bool = True,
-        config: Optional[SessionConfiguration] = None,
+        config: SessionConfiguration | None = None,
     ) -> list[dict[str, Any]]:
         """
         Generate predictions by matching the given short-term memory against learned patterns.
@@ -628,8 +628,8 @@ class PatternProcessor:
         self,
         state: list[str],
         candidate_patterns: list[dict] = None,
-        searcher: Optional[PatternSearcher] = None,
-    ) -> Optional[dict[str, float]]:
+        searcher: PatternSearcher | None = None,
+    ) -> dict[str, float] | None:
         """
         Compute affinity-weighted token weights for pattern matching.
 
@@ -702,7 +702,7 @@ class PatternProcessor:
 
     async def purge_retired_patterns(
         self,
-        pattern_names: Optional[list[str]] = None,
+        pattern_names: list[str] | None = None,
         max_patterns: int = 1000,
         vector_indexer=None,
     ) -> dict[str, Any]:
@@ -788,7 +788,7 @@ class PatternProcessor:
         self,
         redis_writer,
         clickhouse_writer,
-        pattern_names: Optional[list[str]],
+        pattern_names: list[str] | None,
         max_patterns: int,
         vector_indexer=None,
     ) -> dict[str, Any]:
@@ -902,7 +902,7 @@ class PatternProcessor:
         )
 
     def _collect_purge_candidates(
-        self, pattern_names: Optional[list[str]], max_patterns: int
+        self, pattern_names: list[str] | None, max_patterns: int
     ) -> tuple[list[str], dict[str, str]]:
         """Resolve the batch: retired, not already purged, and well-formed.
 
@@ -1233,7 +1233,7 @@ class PatternProcessor:
         self,
         symbol: str,
         settings: PredictionSettings,
-        stm_events: Optional[list[list[str]]] = None,
+        stm_events: list[list[str]] | None = None,
     ) -> list[Any]:
         """Select candidate patterns for a single-symbol state, cheaply.
 
@@ -1385,7 +1385,7 @@ class PatternProcessor:
         return predictions
 
 
-    async def predictPattern(self, state: list[str], stm_events: Optional[list[list[str]]] = None, max_workers: Optional[int] = None, batch_size: int = 100, settings: Optional[PredictionSettings] = None) -> PredictionResult:
+    async def predictPattern(self, state: list[str], stm_events: list[list[str]] | None = None, max_workers: int | None = None, batch_size: int = 100, settings: PredictionSettings | None = None) -> PredictionResult:
         """Predict patterns matching the given state (async with caching support).
 
         Provides 3-10x performance improvement through:
@@ -1467,8 +1467,8 @@ class PatternProcessor:
     def _predict_pattern(
         self,
         state: list[str],
-        stm_events: Optional[list[list[str]]],
-        max_workers: Optional[int],
+        stm_events: list[list[str]] | None,
+        max_workers: int | None,
         batch_size: int,
         settings: PredictionSettings,
     ) -> PredictionResult:
@@ -1748,7 +1748,7 @@ class PatternProcessor:
         self,
         state: list[str],
         stm_events: list[list[str]],
-        config: Optional[SessionConfiguration],
+        config: SessionConfiguration | None,
     ) -> PredictionResult:
         """predictPattern with the session's settings, releasing what it loaded."""
         settings = self._prediction_settings(config)
@@ -1758,7 +1758,7 @@ class PatternProcessor:
             if settings.searcher is not self.patterns_searcher:
                 settings.searcher.release_request_data()
 
-    def _prediction_settings(self, config: Optional[SessionConfiguration]) -> PredictionSettings:
+    def _prediction_settings(self, config: SessionConfiguration | None) -> PredictionSettings:
         """Resolve a request's prediction settings from its session configuration.
 
         Settings live in the session's stored configuration; this reads them.

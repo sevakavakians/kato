@@ -55,7 +55,7 @@ class TestMatcherDeterminism:
             # Similarity scores should be identical
             sorted_1 = sorted(predictions_1, key=lambda x: x['name'])
             sorted_2 = sorted(predictions_2, key=lambda x: x['name'])
-            for p1, p2 in zip(sorted_1, sorted_2):
+            for p1, p2 in zip(sorted_1, sorted_2, strict=False):
                 assert p1['name'] == p2['name']
                 assert abs(p1.get('similarity', 0) - p2.get('similarity', 0)) < 0.001, \
                     f"Similarity scores should match: {p1.get('similarity')} vs {p2.get('similarity')}"

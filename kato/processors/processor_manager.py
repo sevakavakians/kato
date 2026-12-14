@@ -13,7 +13,7 @@ import contextlib
 import logging
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any
 
 from kato.config.configuration_service import get_configuration_service
 from kato.config.session_config import SessionConfiguration
@@ -92,7 +92,7 @@ class ProcessorManager:
         # ALTER DELETE statement text downstream, where it cannot be bound.
         return build_kb_id(node_id, self.base_processor_id)
 
-    async def get_processor(self, node_id: str, session_config: Optional[SessionConfiguration] = None) -> KatoProcessor:
+    async def get_processor(self, node_id: str, session_config: SessionConfiguration | None = None) -> KatoProcessor:
         """
         Get or create a processor for a specific node.
 
@@ -342,7 +342,7 @@ class ProcessorManager:
 
 
 # Global processor manager instance (singleton pattern)
-_processor_manager: Optional[ProcessorManager] = None
+_processor_manager: ProcessorManager | None = None
 
 
 def get_processor_manager(base_processor_id: str) -> ProcessorManager:

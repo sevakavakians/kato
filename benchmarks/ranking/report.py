@@ -242,13 +242,13 @@ def chart_grid(run: dict, columns: list, threshold: str, measure: str, title: st
         row_labels.append(column["label"])
         values.append([c["p"] for c in cells])
         tips.append([f"{pct(c['p'])} ({pct(c['lo'])} to {pct(c['hi'])}) · {name} · {column['label']} · "
-                     f"{c['n']} queries" for c, name in zip(cells, labels)])
-    per_key = list(zip(*[[cell(run, c, threshold, measure, k) for c in columns] for k in [None] + order]))
+                     f"{c['n']} queries" for c, name in zip(cells, labels, strict=False)])
+    per_key = list(zip(*[[cell(run, c, threshold, measure, k) for c in columns] for k in [None] + order], strict=False))
     means = [mean_cell([row[i] for row in per_key]) for i in range(len(labels))] if per_key else []
     row_labels.append(mean_label)
     values.append([m["p"] for m in means])
     tips.append([f"{pct(m['p'])} ({pct(m['lo'])} to {pct(m['hi'])}) · {name} · {mean_label.lower()}"
-                 for m, name in zip(means, labels)])
+                 for m, name in zip(means, labels, strict=False)])
     return charts.grid(title, f"{MEASURES[measure][1]}, in percent. recall_threshold {threshold}.",
                        row_labels, labels, values, tips, standalone, row_breaks=(len(row_labels) - 1,),
                        column_breaks=(1,))
@@ -278,7 +278,7 @@ def chart_top(run: dict, threshold: str, standalone: bool) -> str:
         by_column = [top_outcomes(run, c, threshold, k) for c in columns]
         parts = [stats.mean(p[i] for p in by_column) for i in range(4)]
         rows.append({"label": run["keys"][k], "parts": parts,
-                     "tips": [f"{pct(part)} · {name} · {run['keys'][k]}" for part, (_, name) in zip(parts, TOP_SERIES)]})
+                     "tips": [f"{pct(part)} · {name} · {run['keys'][k]}" for part, (_, name) in zip(parts, TOP_SERIES, strict=False)]})
     return charts.stacked_bars(
         "What the top prediction does, by ranking key",
         f"Share of queries, {kinds_phrase(columns).lower()}. recall_threshold {threshold}.",
@@ -309,7 +309,7 @@ def chart_thresholds(run: dict, key_name: str, standalone: bool) -> str:
             parts = future_outcomes(run, column, threshold, k)
             rows.append({"label": f"{column['label']}, {threshold}", "parts": parts, "gap_before": i == 0 and bool(rows),
                          "tips": [f"{pct(part)} · {name} · {column['label']} · recall_threshold {threshold}"
-                                  for part, (_, name) in zip(parts, FUTURE_SERIES)]})
+                                  for part, (_, name) in zip(parts, FUTURE_SERIES, strict=False)]})
     return charts.stacked_bars(
         f"What a higher recall_threshold does, ranked by {key_name}",
         "Share of queries by outcome of the top prediction that has a future, at each threshold.",
@@ -389,7 +389,7 @@ def chart_endings(run: dict, threshold: str, standalone: bool) -> str:
         total = sum(counts) or 1
         return {"name": name, "class": cls, "values": [c / total for c in counts],
                 "tips": [f"{pct(c / total)} of the queries where {name} ({c} of {total}) · ends_here {label}%"
-                         for c, label in zip(counts, categories)]}
+                         for c, label in zip(counts, categories, strict=False)]}
 
     return charts.grouped_columns(
         "ends_here where the sequence ended and where it went on",
@@ -1001,9 +1001,9 @@ def md_table_to_html(markdown: str) -> str:
         return text
 
     aligns = ["right" if c.endswith(":") else "left" for c in cells(lines[1])]
-    head = "".join(f'<th style="text-align:{a}">{inline(c)}</th>' for c, a in zip(cells(lines[0]), aligns))
+    head = "".join(f'<th style="text-align:{a}">{inline(c)}</th>' for c, a in zip(cells(lines[0]), aligns, strict=False))
     body = "".join(
-        "<tr>" + "".join(f'<td style="text-align:{a}">{inline(c)}</td>' for c, a in zip(cells(line), aligns)) + "</tr>"
+        "<tr>" + "".join(f'<td style="text-align:{a}">{inline(c)}</td>' for c, a in zip(cells(line), aligns, strict=False)) + "</tr>"
         for line in lines[2:])
     return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 

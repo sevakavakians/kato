@@ -5,7 +5,7 @@ Extracted from KatoProcessor for better modularity.
 """
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from kato.config.session_config import (
     DEFAULT_RETURN_VECTOR_SEARCH_RESULTS,
@@ -172,10 +172,10 @@ class ObservationProcessor:
         vector_data: list[list[float]],
         vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
         vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
-        staging_ttl: Optional[int] = None,
-        sort: Optional[bool] = None,
+        staging_ttl: int | None = None,
+        sort: bool | None = None,
         include_search_results: bool = False,
-    ) -> tuple[list[str], Optional[dict[str, Any]]]:
+    ) -> tuple[list[str], dict[str, Any] | None]:
         """
         Process vectors through vector processor to get symbolic representations.
 
@@ -228,7 +228,7 @@ class ObservationProcessor:
                 observation_data={"vector_count": len(vector_data)}
             )
 
-    def process_strings(self, string_data: list[str], sort: Optional[bool] = None) -> list[str]:
+    def process_strings(self, string_data: list[str], sort: bool | None = None) -> list[str]:
         """
         Process string symbols.
 
@@ -286,7 +286,7 @@ class ObservationProcessor:
         metadata: list[dict[str, Any]],
         max_pattern_length: int,
         stm_mode: str,
-    ) -> tuple[Optional[str], list[list[str]], bool, Optional[str]]:
+    ) -> tuple[str | None, list[list[str]], bool, str | None]:
         """
         Auto-learn from the given STM if it has reached max_pattern_length.
 
@@ -360,9 +360,9 @@ class ObservationProcessor:
         config=None,
         *,
         stm: list[list[str]],
-        emotives: Optional[list[dict[str, float]]] = None,
-        metadata: Optional[list[dict[str, Any]]] = None,
-        vector_staging_ttl: Optional[int] = None,
+        emotives: list[dict[str, float]] | None = None,
+        metadata: list[dict[str, Any]] | None = None,
+        vector_staging_ttl: int | None = None,
     ) -> dict[str, Any]:
         """
         Process a complete observation including strings, vectors, and emotives.

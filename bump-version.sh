@@ -2,7 +2,7 @@
 set -e
 
 # Version Bump Utility for KATO
-# Bumps semantic version across pyproject.toml, setup.py, and kato/__init__.py
+# Bumps semantic version across pyproject.toml, kato/__init__.py and the Helm chart's appVersion
 # Usage: ./bump-version.sh [major|minor|patch] ["commit message"]
 
 # Colors for output
@@ -103,13 +103,6 @@ echo "Updating pyproject.toml..."
 sed -i.bak "s/^version = \"${CURRENT_VERSION}\"/version = \"${NEW_VERSION}\"/" pyproject.toml
 rm -f pyproject.toml.bak
 
-# Update setup.py
-if [[ -f "setup.py" ]]; then
-    echo "Updating setup.py..."
-    sed -i.bak "s/version=\"${CURRENT_VERSION}\"/version=\"${NEW_VERSION}\"/" setup.py
-    rm -f setup.py.bak
-fi
-
 # Update kato/__init__.py
 if [[ -f "kato/__init__.py" ]]; then
     echo "Updating kato/__init__.py..."
@@ -131,7 +124,7 @@ echo ""
 
 # Show what changed
 echo "Files updated:"
-git diff --stat pyproject.toml setup.py kato/__init__.py charts/kato/Chart.yaml 2>/dev/null || true
+git diff --stat pyproject.toml kato/__init__.py charts/kato/Chart.yaml 2>/dev/null || true
 echo ""
 
 # Ask about committing
@@ -139,7 +132,7 @@ read -p "Create git commit? (y/N) " -n 1 -r
 echo
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     FULL_COMMIT_MSG="${COMMIT_MSG} ${NEW_VERSION}"
-    git add pyproject.toml setup.py kato/__init__.py charts/kato/Chart.yaml
+    git add pyproject.toml kato/__init__.py charts/kato/Chart.yaml
     git commit -m "$FULL_COMMIT_MSG"
     echo -e "${GREEN}Committed changes${NC}"
     echo ""

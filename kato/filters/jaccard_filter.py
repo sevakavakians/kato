@@ -6,7 +6,7 @@ for efficient Jaccard similarity calculation.
 """
 
 import logging
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Set
 
 from kato.filters.base import PatternFilter
 
@@ -57,7 +57,7 @@ class JaccardFilter(PatternFilter):
             f"threshold={self.threshold}, min_overlap={self.min_overlap}"
         )
 
-    def get_db_query(self) -> Optional[str]:
+    def get_db_query(self) -> str | None:
         """
         Generate ClickHouse SQL query for Jaccard similarity filtering.
 

@@ -6,8 +6,8 @@ This recreates the original problem scenario to show that token-level
 matching correctly filters patterns with few token matches.
 """
 
+
 import requests
-import time
 
 BASE_URL = "http://localhost:8000"
 

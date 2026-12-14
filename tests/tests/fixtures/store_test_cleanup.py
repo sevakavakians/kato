@@ -41,7 +41,6 @@ import json
 import os
 import re
 import time
-from typing import Optional
 
 import requests
 from fixtures.endpoints import clickhouse_http, get_endpoints
@@ -173,7 +172,7 @@ def _partition_activity(prefixes: tuple[str, ...]) -> dict[str, dict[str, bool]]
     return activity
 
 
-def existing_partitions(prefixes: Optional[tuple[str, ...]] = None) -> dict[str, list[str]]:
+def existing_partitions(prefixes: tuple[str, ...] | None = None) -> dict[str, list[str]]:
     """Map table -> kb_ids whose data may be dropped: quiet in every table.
 
     A kb_id is judged as a whole. Judging each table on its own would drop a
@@ -195,7 +194,7 @@ def existing_partitions(prefixes: Optional[tuple[str, ...]] = None) -> dict[str,
     return by_table
 
 
-def find_test_kb_ids(prefixes: Optional[tuple[str, ...]] = None) -> list[str]:
+def find_test_kb_ids(prefixes: tuple[str, ...] | None = None) -> list[str]:
     """Return kb_ids holding learned patterns that the suite created."""
     by_table = existing_partitions(prefixes)
     return sorted({kb_id for kb_ids in by_table.values() for kb_id in kb_ids})
@@ -326,7 +325,7 @@ def plan_idle_cleanup(
 
 def purge_test_patterns(
     redis_client=None,
-    prefixes: Optional[tuple[str, ...]] = None,
+    prefixes: tuple[str, ...] | None = None,
     dry_run: bool = False,
 ) -> dict:
     """Remove data the suite created and has since stopped using.

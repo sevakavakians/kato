@@ -13,7 +13,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 import psutil
 
@@ -45,7 +45,7 @@ class Metric:
             labels=labels or {}
         ))
 
-    def get_current(self) -> Optional[float]:
+    def get_current(self) -> float | None:
         """Get most recent value"""
         if self.values:
             return self.values[-1].value
@@ -256,7 +256,7 @@ class MetricsCollector:
             if name in self.metrics:
                 self.metrics[name].add_value(value, labels)
 
-    def get_metric(self, name: str) -> Optional[Metric]:
+    def get_metric(self, name: str) -> Metric | None:
         """Get a specific metric"""
         with self._lock:
             return self.metrics.get(name)
@@ -591,7 +591,7 @@ class MetricsCollector:
         path: str,
         status_code: int,
         duration: float,
-        session_id: Optional[str] = None
+        session_id: str | None = None
     ):
         """
         Record HTTP request metrics.
@@ -623,7 +623,7 @@ class MetricsCollector:
 
 
 # Singleton instance
-_metrics_collector: Optional[MetricsCollector] = None
+_metrics_collector: MetricsCollector | None = None
 
 
 def get_metrics_collector() -> MetricsCollector:

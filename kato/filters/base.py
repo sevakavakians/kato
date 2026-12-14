@@ -6,7 +6,7 @@ Provides abstract interface that all filters must implement.
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Set
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ class PatternFilter(ABC):
         self.stm_token_list = list(self.stm_tokens)
 
     @abstractmethod
-    def get_db_query(self) -> Optional[str]:
+    def get_db_query(self) -> str | None:
         """
         Return ClickHouse SQL query for database-side filtering.
 

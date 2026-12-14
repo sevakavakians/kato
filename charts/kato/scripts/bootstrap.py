@@ -98,7 +98,7 @@ def bootstrap_redis() -> None:
         log.info("Redis is disabled (REDIS_ENABLED=false); skipping.")
         return
 
-    import redis  # type: ignore
+    import redis  # type: ignore[import-not-found]
 
     url = _env("REDIS_URL")
     if url:
@@ -127,7 +127,7 @@ def bootstrap_redis() -> None:
 
 
 def bootstrap_qdrant() -> None:
-    from qdrant_client import QdrantClient  # type: ignore
+    from qdrant_client import QdrantClient  # type: ignore[import-not-found]
 
     host = _env("QDRANT_HOST", required=True)
     port = int(_env("QDRANT_PORT", "6333"))

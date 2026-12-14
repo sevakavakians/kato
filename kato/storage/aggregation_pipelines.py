@@ -7,7 +7,7 @@ worker process reloads it when any of them changes the statistics.
 """
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ class OptimizedQueryManager:
         """{name: {'name', 'frequency', 'pattern_member_frequency'}} from Redis."""
         return self.superkb.redis_writer.get_all_symbols_batch()
 
-    def get_all_symbols_optimized(self, stats_version: Optional[int] = None) -> dict[str, dict[str, Any]]:
+    def get_all_symbols_optimized(self, stats_version: int | None = None) -> dict[str, dict[str, Any]]:
         """
         Get all symbols, cached per process and validated against `stats_version`.
 

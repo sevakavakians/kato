@@ -9,7 +9,7 @@ import json
 import logging
 import os
 from dataclasses import asdict, dataclass, field
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 logger = logging.getLogger('kato.config.vectordb')
 
@@ -111,7 +111,7 @@ class QdrantConfig:
     vector_size: int = 512
     distance: SimilarityMetric = "euclidean"
     on_disk_payload: bool = True
-    api_key: Optional[str] = None
+    api_key: str | None = None
     https: bool = False
     optimizers: dict[str, Any] = field(default_factory=lambda: {
         "deleted_threshold": 0.2,
@@ -138,7 +138,7 @@ class QdrantConfig:
 class VectorDBConfig:
     """Main vector database configuration"""
     backend: VectorDBBackend = "qdrant"
-    vector_dim: Optional[int] = None  # Auto-detected if None
+    vector_dim: int | None = None  # Auto-detected if None
     similarity_metric: SimilarityMetric = "euclidean"
 
     # Backend-specific configurations
@@ -287,7 +287,7 @@ class VectorDBConfig:
 
 
 # Global configuration instance
-_global_config: Optional[VectorDBConfig] = None
+_global_config: VectorDBConfig | None = None
 
 
 def get_vector_db_config() -> VectorDBConfig:

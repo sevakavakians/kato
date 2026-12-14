@@ -31,7 +31,6 @@ no bind mounts, so no file is found. Even if one were present, compose's
 
 import os
 from pathlib import Path
-from typing import Optional
 
 # Set once per process so uvicorn --reload / --workers re-imports are free.
 _loaded = False
@@ -53,7 +52,7 @@ def _candidate_paths() -> list[Path]:
     return [_REPO_ROOT / ".env", Path.cwd() / ".env"]
 
 
-def load_env_file() -> Optional[Path]:
+def load_env_file() -> Path | None:
     """Load the first .env file found into os.environ.
 
     Idempotent and never raises -- configuration loading must not be able to

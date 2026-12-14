@@ -3,7 +3,7 @@ Session-related Pydantic models for KATO API
 """
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -13,11 +13,11 @@ from kato.config.settings import SESSION_TTL_MAX
 class CreateSessionRequest(BaseModel):
     """Request to create a new session"""
     node_id: str = Field(..., description="Node identifier (required for processor isolation)")
-    metadata: Optional[dict[str, Any]] = Field(default_factory=dict, description="Session metadata")
-    ttl_seconds: Optional[int] = Field(
+    metadata: dict[str, Any] | None = Field(default_factory=dict, description="Session metadata")
+    ttl_seconds: int | None = Field(
         None, ge=1, le=SESSION_TTL_MAX,
         description="Session TTL in seconds (uses the server's SESSION_TTL if not specified)")
-    config: Optional[dict[str, Any]] = Field(None, description="Initial session configuration (optional)")
+    config: dict[str, Any] | None = Field(None, description="Initial session configuration (optional)")
 
 
 class SessionResponse(BaseModel):
@@ -112,7 +112,7 @@ class PurgePatternsRequest(BaseModel):
     reaches ALTER ... DELETE statement text, so the SHA1 shape is a hard
     requirement, not a courtesy.
     """
-    pattern_ids: Optional[list[str]] = Field(
+    pattern_ids: list[str] | None = Field(
         default=None, max_length=1000,
         description="Retired pattern IDs to purge. Omit to purge every retired pattern."
     )
@@ -123,7 +123,7 @@ class PurgePatternsRequest(BaseModel):
 
     @field_validator('pattern_ids')
     @classmethod
-    def validate_pattern_ids(cls, pattern_ids: Optional[list[str]]) -> Optional[list[str]]:
+    def validate_pattern_ids(cls, pattern_ids: list[str] | None) -> list[str] | None:
         if pattern_ids is None:
             return None
         if not pattern_ids:

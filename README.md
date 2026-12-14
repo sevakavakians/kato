@@ -431,8 +431,8 @@ docker compose down         # Stop all services
 docker compose ps           # Check status
 docker compose logs kato    # View logs
 
-# Run the test suite (services must be running)
-./run_tests.sh --no-start --no-stop
+# Run the test suite on the isolated live-test stack (builds the working tree)
+./run_tests.sh --stack up tests/tests/
 ```
 
 Tests run in local Python against the running services — no Docker-in-Docker, automatic per-test isolation, parallel-safe. **Current status**: 445+ tests across unit, integration, API, and performance suites. See the [Testing Guide](docs/developers/testing.md).

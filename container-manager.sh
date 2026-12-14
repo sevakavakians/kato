@@ -148,11 +148,6 @@ NEW_VERSION="${V_MAJOR}.${V_MINOR}.${V_PATCH}"
 sed -i.bak "s/^version = \"${CURRENT_VERSION}\"/version = \"${NEW_VERSION}\"/" pyproject.toml
 rm -f pyproject.toml.bak
 
-if [[ -f "setup.py" ]]; then
-    sed -i.bak "s/version=\"${CURRENT_VERSION}\"/version=\"${NEW_VERSION}\"/" setup.py
-    rm -f setup.py.bak
-fi
-
 if [[ -f "kato/__init__.py" ]]; then
     sed -i.bak "s/__version__ = '${CURRENT_VERSION}'/__version__ = '${NEW_VERSION}'/" kato/__init__.py
     rm -f kato/__init__.py.bak
@@ -165,7 +160,7 @@ if [[ -f "charts/kato/Chart.yaml" ]]; then
 fi
 
 # Commit and tag
-git add pyproject.toml setup.py kato/__init__.py charts/kato/Chart.yaml
+git add pyproject.toml kato/__init__.py charts/kato/Chart.yaml
 git commit -m "chore: bump version to ${NEW_VERSION}"
 git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}: ${DESCRIPTION}"
 

@@ -65,7 +65,7 @@ since the loader only tops the corpus up to the requested tier.
 | column | what it times |
 |---|---|
 | `scan` | the exact unfiltered `SELECT` that `FilterPipelineExecutor._get_all_patterns` issues, which is the default path because `filter_pipeline` defaults to `[]` |
-| `meta/chunk` | one `patterns_metadata` lookup of `METADATA_CHUNK_SIZE` names — the prediction path issues one per chunk of matched patterns, so multiply, don't read it as a total |
+| `meta/chunk` | one `patterns_metadata` lookup of `PATTERN_NAMES_PER_STATEMENT` names — the prediction path issues one per chunk of matched patterns, so multiply, don't read it as a total |
 | `predict` | `GET /sessions/{id}/predictions`, end to end, median of 12 samples after a warm-up |
 
 Splitting them out settles where the time goes. Measured 2026-09-16 at 6000

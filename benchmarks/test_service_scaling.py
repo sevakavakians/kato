@@ -12,7 +12,7 @@ It reports three numbers per corpus tier so a change can be attributed:
     scan      the exact `SELECT name, pattern_data, length ... WHERE kb_id = ?`
               that `FilterPipelineExecutor._get_all_patterns` issues when
               `filter_pipeline` is empty (the default)
-    metadata  one `patterns_metadata` lookup of METADATA_CHUNK_SIZE names, the
+    metadata  one `patterns_metadata` lookup of PATTERN_NAMES_PER_STATEMENT names, the
               unit the prediction path repeats per chunk
     predict   GET /sessions/{id}/predictions, end to end
 
@@ -152,16 +152,16 @@ def measure_scan(collector: TimingCollector, tier: int) -> int:
 
 
 def measure_metadata_chunk(collector: TimingCollector, tier: int) -> int:
-    """Time one metadata lookup of METADATA_CHUNK_SIZE names.
+    """Time one metadata lookup of PATTERN_NAMES_PER_STATEMENT names.
 
-    The prediction path issues ceil(matched / METADATA_CHUNK_SIZE) of these, so
+    The prediction path issues ceil(matched / PATTERN_NAMES_PER_STATEMENT) of these, so
     this is the unit to multiply, not a whole-corpus figure.
     """
-    from kato.searches.pattern_search import METADATA_CHUNK_SIZE
+    from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
 
     names = clickhouse(
         f"SELECT name FROM kato.patterns_data WHERE kb_id = '{KB_ID}' "
-        f"LIMIT {METADATA_CHUNK_SIZE}"
+        f"LIMIT {PATTERN_NAMES_PER_STATEMENT}"
     ).split("\n")
     names = [n for n in names if n]
     if not names:

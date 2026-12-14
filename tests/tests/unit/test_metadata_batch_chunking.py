@@ -13,7 +13,8 @@ build are far below the limit -- hence this unit test, which does not need one.
 
 import pytest
 
-from kato.searches.pattern_search import METADATA_CHUNK_SIZE, PatternSearcher
+from kato.searches.pattern_search import PatternSearcher
+from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT as METADATA_CHUNK_SIZE
 
 
 class _RecordingRouter:

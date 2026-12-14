@@ -16,6 +16,7 @@ from typing import Any, Optional
 from kato import resolve_log_level
 from kato.informatics import extractor as difflib
 from kato.representations.prediction import Prediction
+from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
 
 # Import new optimized components
 
@@ -99,12 +100,6 @@ def _lcs_ratio_scorer(s1: list, s2: list, **kwargs) -> float:
 # a positive candidate count to re-enable it for a workload where the per-
 # candidate work is heavy enough to repay the setup cost. 0 disables it.
 PROCESS_POOL_CANDIDATE_THRESHOLD = int(environ.get('PROCESS_POOL_CANDIDATE_THRESHOLD', '0'))
-
-# Pattern names per metadata lookup. They are expanded into the statement text
-# as an IN list (~42 bytes each quoted), and ClickHouse rejects a statement over
-# max_query_size (262144 bytes by default).
-METADATA_CHUNK_SIZE = 500
-
 
 async def run_in_thread(func, *args):
     """Run blocking ``func(*args)`` on a thread; return only once the thread is done.
@@ -1095,8 +1090,8 @@ class PatternSearcher:
         costs ~42 bytes quoted, so a whole-corpus lookup blows the limit at
         roughly 6000 patterns -- and the resulting failure is silent from the
         caller's point of view: metadata comes back empty and every prediction
-        falls back to frequency=1 and default metrics. Same 500-per-chunk
-        convention as FilterPipelineExecutor._execute_chunked_query.
+        falls back to frequency=1 and default metrics. Chunked at
+        PATTERN_NAMES_PER_STATEMENT, like every statement that names patterns.
         """
         if not pattern_hashes:
             return {}
@@ -1105,8 +1100,8 @@ class PatternSearcher:
             return {}
 
         metadata: dict[str, Any] = {}
-        for start in range(0, len(pattern_hashes), METADATA_CHUNK_SIZE):
-            chunk = pattern_hashes[start:start + METADATA_CHUNK_SIZE]
+        for start in range(0, len(pattern_hashes), PATTERN_NAMES_PER_STATEMENT):
+            chunk = pattern_hashes[start:start + PATTERN_NAMES_PER_STATEMENT]
             metadata.update(metadata_router.get_metadata_batch(chunk))
         return metadata
 

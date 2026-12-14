@@ -21,6 +21,14 @@ KB_ID_RE = re.compile(r'^[A-Za-z0-9_]{1,60}$')
 PATTERN_NAME_RE = re.compile(r'^[0-9a-f]{40}$')
 
 
+# Pattern names per ClickHouse statement. Every statement that names patterns
+# expands them into its text as an IN list (~42 bytes each, quoted), and
+# ClickHouse rejects a statement over max_query_size (262144 bytes by default),
+# so each such read or delete is chunked at this size whatever a caller asks for.
+# 500 names is ~21 KB, far under the limit with room for the rest of the query.
+PATTERN_NAMES_PER_STATEMENT = 500
+
+
 class UnsafeIdentifierError(ValueError):
     """Raised when an identifier would be unsafe to inline into SQL text."""
 

@@ -18,7 +18,8 @@ with chunking on, and return {} with it disabled, logging
 
 import pytest
 
-from kato.storage.clickhouse_writer import METADATA_QUERY_CHUNK, ClickHouseWriter
+from kato.storage.clickhouse_writer import ClickHouseWriter
+from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT as METADATA_QUERY_CHUNK
 
 # ClickHouse's default max_query_size, and the cost of one quoted SHA1 name plus
 # its separator in the IN list. These are properties of the server and the data,

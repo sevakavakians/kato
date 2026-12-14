@@ -69,14 +69,28 @@ class SessionState:
         self.last_accessed = datetime.now(timezone.utc)
         self.access_count += 1
 
+    def apply_observe_result(self, result: dict[str, Any]) -> None:
+        """
+        Take on the state an observe returned (KatoProcessor.observe's result).
+
+        The request-local result['vector_search'] diagnostics are deliberately
+        not kept: they belong to the response, not to the session.
+        """
+        self.stm = result['stm']
+        self.emotives_accumulator = result['emotives_accumulator']
+        self.metadata_accumulator = result['metadata_accumulator']
+        self.time = result['time']
+        self.percept_data = result['percept_data']
+        self.predictions = result.get('predictions', [])
+
     def apply_learn_result(self) -> None:
         """
         Apply the outcome of a learn to this session.
 
         Learning consumes everything accumulated for the pattern: the STM is
         emptied and the emotives and metadata accumulators are reset, so they
-        cannot leak into the next pattern. This is what the legacy stateful
-        learn() did; clear-stm resets the same accumulators.
+        cannot leak into the next pattern. clear-stm resets the same
+        accumulators (discard_stm).
         """
         self.stm = []
         self.emotives_accumulator = []

@@ -45,7 +45,12 @@ from kato.api.schemas.session_extra import (
 )
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import SESSION_TTL_MAX
-from kato.exceptions import DataConsistencyError, RetiredPatternError, StorageError
+from kato.exceptions import (
+    DataConsistencyError,
+    RetiredPatternError,
+    StorageError,
+    VectorDimensionError,
+)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger('kato.api.sessions')
@@ -126,17 +131,38 @@ def _stm_digest(session) -> str:
     )
     return hashlib.sha1(material.encode(), usedforsecurity=False).hexdigest()
 
+
+def _observation(data, unique_id: str, source: str) -> dict[str, Any]:
+    """The observation processor.observe takes, from one request item."""
+    return {
+        'strings': data.strings,
+        'vectors': data.vectors,
+        'emotives': data.emotives,
+        'metadata': data.metadata,
+        'unique_id': unique_id,
+        'source': source,
+    }
+
+
+def _vector_dimension_error(e: VectorDimensionError, **position: Any) -> HTTPException:
+    """The 400 for a vector of the wrong dimension. ``position`` places it in a batch."""
+    return HTTPException(
+        status_code=400,
+        detail={
+            "error": "VectorDimensionError",
+            "message": str(e),
+            **position,
+            "expected_dimension": e.context.get('expected_dimension'),
+            "actual_dimension": e.context.get('actual_dimension'),
+            "vector_name": e.context.get('vector_name'),
+        },
+    )
+
 # Per-process TTL cache for /sessions/count. Dashboard polls this every few
 # seconds; the underlying Redis lookup is cheap with the active-sessions
 # index, but back-to-back polls collapse here for free.
 _SESSION_COUNT_CACHE_TTL = float(os.getenv('SESSION_COUNT_CACHE_TTL_SECONDS', '5'))
 _session_count_cache: dict = {"value": None, "expires_at": 0.0}
-
-
-async def test_endpoint(test_id: str):
-    """Simple test endpoint to verify routing works"""
-    logger.debug(f"Test endpoint called: {test_id}")
-    return {"test_id": test_id, "message": "endpoint works"}
 
 
 @router.post("", response_model=SessionResponse)
@@ -471,14 +497,7 @@ async def observe_in_session(
 
         # Process observation - NO PROCESSOR LOCK NEEDED (stateless processor)
         # Processor accepts session state as parameter and returns new state
-        observation = {
-            'strings': data.strings,
-            'vectors': data.vectors,
-            'emotives': data.emotives,
-            'metadata': data.metadata,
-            'unique_id': f"obs-{uuid.uuid4().hex}",
-            'source': 'session'
-        }
+        observation = _observation(data, f"obs-{uuid.uuid4().hex}", 'session')
 
         try:
             # Call stateless observe() - pass session state, get new state back
@@ -487,35 +506,12 @@ async def observe_in_session(
                 session_state=session,
                 config=session.session_config
             )
-        except Exception as e:
-            # Import VectorDimensionError to check exception type
-            from kato.exceptions import VectorDimensionError
-
-            # Check if this is a vector dimension error
-            if isinstance(e, VectorDimensionError):
-                logger.error(f"Vector dimension error in session {session_id}: {e}")
-                raise HTTPException(
-                    status_code=400,
-                    detail={
-                        "error": "VectorDimensionError",
-                        "message": str(e),
-                        "expected_dimension": e.context.get('expected_dimension'),
-                        "actual_dimension": e.context.get('actual_dimension'),
-                        "vector_name": e.context.get('vector_name')
-                    }
-                )
-            # Re-raise other exceptions
-            raise
+        except VectorDimensionError as e:
+            logger.error(f"Vector dimension error in session {session_id}: {e}")
+            raise _vector_dimension_error(e) from e
 
         # Update session with new state returned by processor
-        logger.debug("Updating session with new state from processor")
-        session.stm = result['stm']
-        session.emotives_accumulator = result['emotives_accumulator']
-        session.metadata_accumulator = result['metadata_accumulator']
-        session.time = result['time']
-        session.percept_data = result['percept_data']
-        session.predictions = result.get('predictions', [])
-        # Deliberately do not persist result['vector_search']; it is request-local.
+        session.apply_observe_result(result)
 
         # Save updated session (outside processor lock but inside session lock).
         # If auto-learn fired, a pattern is already learned; a failed save must
@@ -1006,14 +1002,8 @@ async def observe_sequence_in_session(
                     current_state.discard_stm()
                     logger.debug(f"Cleared STM and accumulators for isolated observation {i}")
 
-                observation = {
-                    'strings': obs_data.strings,
-                    'vectors': obs_data.vectors,
-                    'emotives': obs_data.emotives,
-                    'metadata': obs_data.metadata,
-                    'unique_id': obs_data.unique_id or f"seq-obs-{uuid.uuid4().hex}",
-                    'source': 'sequence'
-                }
+                observation = _observation(
+                    obs_data, obs_data.unique_id or f"seq-obs-{uuid.uuid4().hex}", 'sequence')
 
                 try:
                     # Stateless observe() - pass current state, get new state back
@@ -1022,34 +1012,15 @@ async def observe_sequence_in_session(
                         session_state=current_state,
                         config=session.session_config
                     )
+                except VectorDimensionError as e:
+                    logger.error(f"Vector dimension error at observation {i} in session {session_id}: {e}")
+                    raise _vector_dimension_error(e, observation_index=i) from e
                 except Exception as e:
-                    # Import VectorDimensionError to check exception type
-                    from kato.exceptions import VectorDimensionError
-
-                    # Check if this is a vector dimension error
-                    if isinstance(e, VectorDimensionError):
-                        logger.error(f"Vector dimension error at observation {i} in session {session_id}: {e}")
-                        raise HTTPException(
-                            status_code=400,
-                            detail={
-                                "error": "VectorDimensionError",
-                                "message": str(e),
-                                "observation_index": i,
-                                "expected_dimension": e.context.get('expected_dimension'),
-                                "actual_dimension": e.context.get('actual_dimension'),
-                                "vector_name": e.context.get('vector_name')
-                            }
-                        ) from e
                     batch_error = e
                     break
 
                 # Update current state with result (stateless chaining)
-                current_state.stm = result['stm']
-                current_state.time = result['time']
-                current_state.emotives_accumulator = result['emotives_accumulator']
-                current_state.metadata_accumulator = result['metadata_accumulator']
-                current_state.percept_data = result['percept_data']
-                current_state.predictions = result.get('predictions', [])
+                current_state.apply_observe_result(result)
                 log_events.append(("observe", observation, result))
 
                 # Learn after each if requested
@@ -1126,13 +1097,7 @@ async def observe_sequence_in_session(
             # as it was, so the whole request can simply be sent again.
             raise batch_error
 
-        # Update session with final state (current_state has all updates from sequence)
-        session.stm = current_state.stm
-        session.emotives_accumulator = current_state.emotives_accumulator
-        session.metadata_accumulator = current_state.metadata_accumulator
-        session.time = current_state.time
-        session.percept_data = current_state.percept_data
-        session.predictions = current_state.predictions
+        # current_state is session itself: the loop above updated it in place.
 
         learned = {"learned_patterns": auto_learned_patterns} if auto_learned_patterns else None
         if batch_error is not None:

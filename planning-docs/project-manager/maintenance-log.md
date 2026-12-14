@@ -4012,3 +4012,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-14 - Hygiene wave H4 done (PR #56, complete-pending-merge)
 - Updated SESSION_STATE.md (H4 DONE, PR #56 open awaiting owner merge, content and verification, next action: owner merge then H5) and SPRINT_BACKLOG.md (H4 status line; new items 87 stale emotives doc, 88 flaky B16 live test). Items 83 (owner decision), 84/85 (vector bugs, await owner confirmation and a fix wave) left open. 9.0.0 release stays deferred (DECISION-067). Code untouched, nothing committed.
+
+## 2026-12-14 - H4 merged, wave H5 started
+- Updated SESSION_STATE.md (current task set to H5 IN PROGRESS on hygiene/h5-monitoring; H4 marked MERGED, PR #56 as 068ff05e020b03474c096eb09310a3e0cd8805bc) and SPRINT_BACKLOG.md (H4 MERGED, H5 IN PROGRESS, Last Updated). Items 83 (owner decision), 84/85 (await owner confirmation and a fix wave), 86-88 (P3 notes) left open. 9.0.0 release stays deferred (DECISION-067). Code untouched, nothing committed.

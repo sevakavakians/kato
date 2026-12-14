@@ -90,27 +90,52 @@ docker compose logs kato      # View logs
 - **Redis**: redis://localhost:6379
 
 ### Testing
+Tests run from a Python 3.10 venv on the host against KATO in Docker. Point them at
+the isolated live-test stack (compose project `kato-livetest`, KATO on 127.0.0.1:18000).
+Every suite needs a running KATO, `tests/tests/unit/` included, and a run with no
+stack address goes to `localhost:8000`, whatever KATO is running there.
 ```bash
-./start.sh start  # Services must be running first!
+# Build the working tree, start the stack, run, tear the stack down
+./run_tests.sh --stack up tests/tests/
 
-# Run all tests
-./run_tests.sh --no-start --no-stop
+# Or keep one stack up across runs
+tests/livestack/stack.sh up              # builds the working tree (--image wt)
+./run_tests.sh --stack reuse tests/tests/unit/
+./run_tests.sh --stack reuse tests/tests/live/   # real faults on real stores
+tests/livestack/stack.sh down
 
-# Run specific test suites
-./run_tests.sh --no-start --no-stop tests/tests/unit/
-./run_tests.sh --no-start --no-stop tests/tests/integration/
-./run_tests.sh --no-start --no-stop tests/tests/api/
-
-# Direct pytest
+# Direct pytest: load the stack's addresses first
+eval "$(tests/livestack/stack.sh env)"   # KATO_BASE_URL=http://127.0.0.1:18000
 python -m pytest tests/tests/unit/ -v
 
-# Live tests: real KATO (working tree, 4 workers) + real stores + real faults,
-# on the isolated kato-livetest stack (never the deployment on :8000)
-./run_tests.sh --stack up tests/tests/live/
-tests/livestack/red_green.sh --bug <id> tests/tests/live/<test>.py   # fails on base, passes on fix
+# Prove a fix: the test fails on base and passes on the fix
+tests/livestack/red_green.sh --bug <id> tests/tests/live/<test>.py
 ```
 
 **Details**: See [docs/developers/testing.md](docs/developers/testing.md)
+
+## Development Environment
+
+Keep the development machine clean and KATO instances portable.
+
+- **KATO runs only in Docker.** Never start it as a local process: no `uvicorn`
+  on the host. Use `./start.sh start` for a development stack and
+  `tests/livestack/stack.sh up` for tests.
+- **Tests run from a virtual environment** made with `python3.10`, the version of
+  the image and of `requirements.lock`. The venv connects to the Docker services.
+  `./run_tests.sh` creates `venv/` when it is missing. Remove it when the work is
+  done: `make clean-venv`.
+- **Clean up generated files** with `make clean`. It removes `__pycache__/`,
+  `*.py[co]`, `*.egg-info/`, `.pytest_cache/`, `.ruff_cache/`, `htmlcov/` and
+  `.coverage`. Do this before analysing the repository with an AI assistant,
+  weekly during active development, and before opening a pull request.
+- **Red flags.** None of these should exist in the checkout:
+  - `node_modules/`, `.tox/` or `.nox/`;
+  - a leftover `*.egg-info/`;
+  - more than one `htmlcov/`;
+  - any virtual environment other than the test venv.
+- **`.gitignore` keeps them out of git.** It must keep covering virtual
+  environments (`venv/`, `**/venv/`), `htmlcov/`, `.coverage` and `logs/*.log`.
 
 ## Architecture Quick Reference
 
@@ -160,8 +185,8 @@ Storage Layer (Hybrid Architecture)
 
 ### Testing
 - `tests/tests/fixtures/kato_fixtures.py` - Test fixtures
-- `./start.sh start` - Service startup
-- `./run_tests.sh` - Test runner
+- `tests/livestack/stack.sh` - Isolated live-test stack (KATO on 127.0.0.1:18000)
+- `./run_tests.sh` - Test runner (`--stack up|reuse`)
 
 **Code Organization**: See [docs/developers/code-organization.md](docs/developers/code-organization.md)
 
@@ -238,8 +263,8 @@ POST /sessions/{session_id}/config
 ### Test Isolation
 - Each test gets unique `processor_id` for complete database isolation
 - Format: `test_{test_name}_{timestamp}_{uuid}`
-- Tests run in local Python, connect to Docker services
-- Fast iteration - no container rebuilds for tests
+- Tests run from a Python 3.10 venv and connect to KATO and its stores in Docker
+- Changing a test needs no rebuild; changing `kato/` needs a new image (`stack.sh up` builds the working tree)
 
 ### Test Organization
 - `tests/tests/unit/` - Component tests
@@ -265,10 +290,9 @@ POST /sessions/{session_id}/config
 
 ## Test Execution Protocol
 
-### Local Testing (Recommended)
+### Live-Test Stack (Recommended)
 ```bash
-./start.sh start  # Ensure services running
-./run_tests.sh --no-start --no-stop
+./run_tests.sh --stack up tests/tests/       # build the working tree, run, tear down
 ```
 
 ### test-analyst Agent (Only for Docker-based testing)
@@ -313,10 +337,10 @@ Claude Code automatically:
 ## Common Development Workflow
 
 1. Make changes to source files in `kato/`
-2. Restart services: `docker compose restart`
-3. Run tests: `./run_tests.sh --no-start --no-stop`
-4. Debug with print statements or debugger (tests run locally)
-5. Commit changes when tests pass
+2. Build and test on the live-test stack: `./run_tests.sh --stack up tests/tests/`
+3. Debug from the tests (they run in the venv) and the server log (`tests/livestack/stack.sh logs kato`)
+4. Commit changes when tests pass
+5. Remove the venv when the work is done: `make clean-venv`
 6. Trigger project-manager agent to update planning docs
 
 ## Critical Reminders
@@ -324,7 +348,8 @@ Claude Code automatically:
 - **ALWAYS** update `requirements.lock` after modifying `requirements.txt`
 - **NEVER** edit `planning-docs/` files directly (use project-manager agent)
 - **ALWAYS** rebuild KATO docker image after code updates: `docker compose build --no-cache kato`
-- **Services must be running** before tests: `./start.sh start` (ClickHouse, Redis, Qdrant)
+- **Tests need a running KATO**: use the live-test stack (`./run_tests.sh --stack up`), never a KATO you did not start for testing
+- **KATO runs only in Docker**; tests run from a Python 3.10 venv (see Development Environment)
 - **Each test needs unique processor_id** for isolation
 - **Do NOT use MCPs** for this project
 - **Architecture**: ClickHouse + Redis hybrid is MANDATORY (no MongoDB fallback)

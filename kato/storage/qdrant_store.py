@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from kato.monitoring.instrument import timed_call
+from kato.monitoring.instrument import qdrant_answered, timed_call
 
 try:
     from qdrant_client import QdrantClient
@@ -744,4 +744,5 @@ class QdrantStore(VectorStore):
             func = functools.partial(func, **kwargs)
         # Timed inside the thread, so the executor's queueing is not counted
         # as Qdrant's time (kato/monitoring).
-        return await loop.run_in_executor(None, timed_call, 'qdrant', 'vectors', op, func, *args)
+        call = functools.partial(timed_call, 'qdrant', 'vectors', op, func, _answered=qdrant_answered)
+        return await loop.run_in_executor(None, call, *args)

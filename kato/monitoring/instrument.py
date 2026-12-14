@@ -33,8 +33,14 @@ def _record(store: str, client: str, op: str, started: float, failed: bool) -> N
     recorder.observe('store_seconds', (store, client), time.perf_counter() - started)
 
 
-def timed_call(store: str, client: str, op: str, fn: Callable, *args: Any, **kwargs: Any) -> Any:
-    """Call fn, recording it as one call to `store`."""
+def timed_call(store: str, client: str, op: str, fn: Callable, *args: Any,
+               _answered: Callable[[BaseException], bool] | None = None, **kwargs: Any) -> Any:
+    """Call fn, recording it as one call to `store`.
+
+    `_answered(exc)` marks an exception that is the store's answer rather than
+    a failure (e.g. Qdrant's 404 for a collection not created yet): the call is
+    counted, not as an error.
+    """
     recorder.level('store_inflight', (store,), 1)
     started = time.perf_counter()
     failed = True
@@ -42,8 +48,19 @@ def timed_call(store: str, client: str, op: str, fn: Callable, *args: Any, **kwa
         result = fn(*args, **kwargs)
         failed = False
         return result
+    except BaseException as e:
+        failed = not (_answered is not None and _answered(e))
+        raise
     finally:
         _record(store, client, op, started, failed)
+
+
+def qdrant_answered(exc: BaseException) -> bool:
+    """A 404 (collection or point not found) is an answer KATO handles, not a failure.
+
+    A node's first observations search a collection its first learn creates.
+    """
+    return getattr(exc, 'status_code', None) == 404
 
 
 async def timed_await(store: str, client: str, op: str, awaitable: Any) -> Any:

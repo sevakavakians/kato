@@ -102,3 +102,25 @@ async def test_async_redis_commands_and_pipelines_are_recorded():
 def test_none_is_left_alone():
     assert instrument_clickhouse(None) is None
     assert instrument_redis(None, 'data') is None
+
+
+def test_an_answered_exception_is_a_call_but_not_an_error():
+    from kato.monitoring.instrument import qdrant_answered, timed_call
+
+    class NotFound(Exception):
+        status_code = 404
+
+    class ServerError(Exception):
+        status_code = 500
+
+    def raises(exc):
+        raise exc
+
+    for exc in (NotFound(), ServerError()):
+        with pytest.raises(type(exc)):
+            timed_call('qdrant', 'vectors', 'search', raises, exc, _answered=qdrant_answered)
+
+    state = drained()
+    assert state.counters[('store_calls', ('qdrant', 'vectors', 'search'))] == 2
+    assert state.counters[('store_errors', ('qdrant', 'vectors', 'search'))] == 1  # only the 500
+    assert state.levels[('store_inflight', ('qdrant',))] == 0

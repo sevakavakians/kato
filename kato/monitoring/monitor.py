@@ -150,8 +150,10 @@ class Monitor:
             return
         self._fresh_sample = False
         if self._apply_cache_generation(generation):
-            # Report the new generation now rather than a flush interval later,
-            # so /cache/stats shows every worker that has applied it.
+            # Report the new generation, and the invalidation it counted, now
+            # rather than a flush interval later, so /cache/stats shows every
+            # worker that has applied it.
+            self.state.drain()
             await self.aggregator.flush(self.gauges())
 
     def _apply_cache_generation(self, generation: int) -> bool:

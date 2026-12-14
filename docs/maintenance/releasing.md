@@ -102,8 +102,8 @@ Increment for **backward-compatible bug fixes**:
 Before releasing, ensure:
 
 ### Code Quality
-- [ ] All tests pass: `./run_tests.sh --no-start --no-stop`
-- [ ] No linting errors: `ruff check kato/`
+- [ ] All tests pass: `./run_tests.sh --stack up tests/tests/`
+- [ ] No linting errors: `make lint`
 - [ ] Code coverage acceptable (>80%)
 - [ ] No security vulnerabilities: `pip-audit`
 

@@ -153,8 +153,7 @@ In `tests/tests/api/test_pattern_retirement_endpoints.py`, with the helpers alre
 4. After un-retire, each path learns the pattern: the same name, the frequency one higher.
 
 ```bash
-./start.sh start
-./run_tests.sh --no-start --no-stop tests/tests/api/test_pattern_retirement_endpoints.py
+./run_tests.sh --stack up tests/tests/api/test_pattern_retirement_endpoints.py
 ```
 
 ### Documents to correct with the code

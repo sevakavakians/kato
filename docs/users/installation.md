@@ -208,11 +208,8 @@ Open in browser:
 ### Run Test Suite
 
 ```bash
-# Ensure services are running first
-./start.sh start
-
-# Run all tests
-./run_tests.sh --no-start --no-stop
+# Run all tests on the isolated live-test stack (builds the working tree)
+./run_tests.sh --stack up tests/tests/
 
 # Expected output should show passing tests
 ```

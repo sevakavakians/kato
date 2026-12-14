@@ -406,19 +406,14 @@ docker exec redis-kb redis-cli INFO memory
 
 ### FastAPI Worker Configuration
 
-```bash
-# Single instance (development)
-uvicorn kato.services.kato_fastapi:app --host 0.0.0.0 --port 8000
+KATO runs in its container under uvicorn (see the `Dockerfile` CMD). Size it with
+environment variables on the kato service rather than by running it another way:
 
-# Multiple workers (production)
-gunicorn kato.services.kato_fastapi:app \
-  --workers 4 \
-  --worker-class uvicorn.workers.UvicornWorker \
-  --bind 0.0.0.0:8000 \
-  --timeout 120 \
-  --keepalive 5 \
-  --max-requests 1000 \
-  --max-requests-jitter 100
+```yaml
+# docker-compose.yml, kato service
+environment:
+  - KATO_WORKERS=4               # uvicorn worker processes (default 4)
+  - KATO_LIMIT_CONCURRENCY=100   # max concurrent connections per worker (default 100)
 ```
 
 **Worker Count Calculation**:

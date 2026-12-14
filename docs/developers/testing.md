@@ -2,44 +2,53 @@
 
 ## Overview
 
-KATO uses a simplified testing architecture where tests run in local Python and connect to running KATO services. This approach provides fast feedback, easy debugging, and complete isolation through unique processor IDs.
+KATO's tests run from a Python 3.10 virtual environment on the host and connect to
+KATO and its stores, which always run in Docker. Run them against the isolated
+live-test stack (compose project `kato-livetest`, KATO on 127.0.0.1:18000). Every
+suite needs a running KATO, `tests/tests/unit/` included. A run without the
+stack's addresses goes to `localhost:8000`, whatever KATO is running there.
+Unique processor IDs isolate the tests from each other.
 
 ## Prerequisites
 
-### 1. Start KATO Services
+### 1. Start the Live-Test Stack
 ```bash
-# Start all services (ClickHouse, Qdrant, Redis, KATO)
-./start.sh start
+# Build the working tree and start KATO with its own ClickHouse, Redis and Qdrant
+tests/livestack/stack.sh up
 
-# Verify services are running
-docker compose ps
-
-# Check health
-curl http://localhost:8000/health  # Should return {"status": "healthy", ...}
+# Check it
+tests/livestack/stack.sh verify
 ```
+
+`./run_tests.sh --stack up` does this for you and tears the stack down afterwards.
 
 ### 2. Set Up Python Environment
 ```bash
-# Create virtual environment (one-time setup)
-python3 -m venv venv
+# Python 3.10, the version of the image and of requirements.lock
+python3.10 -m venv venv
 source venv/bin/activate
 
-# Install dependencies
-pip install -r requirements.txt
-pip install -r tests/requirements.txt
+# The pinned runtime set and the test tools
+pip install -r requirements.lock -r tests/requirements.txt
 ```
+
+`./run_tests.sh` creates this venv when it is missing. Remove it when the work is
+done: `make clean-venv`.
 
 ## Running Tests
 
 ### Quick Start
 ```bash
-# Run all tests against the running services (KATO_BASE_URL, default localhost:8000)
-./run_tests.sh --no-start --no-stop
+# Build the working tree, start the live-test stack, run all tests, tear it down
+./run_tests.sh --stack up tests/tests/
 
-# run_tests.sh touches no containers and never flushes Redis unless you pass
-# --stack. --no-start and --no-stop are accepted for compatibility; they are the
-# default. Every argument after the options goes to pytest, so several paths,
-# -k, -x and node ids all work.
+# Run against a stack that is already up
+./run_tests.sh --stack reuse tests/tests/
+
+# Every argument after the options goes to pytest, so several paths, -k, -x and
+# node ids all work. Without --stack, run_tests.sh touches no containers and runs
+# against KATO_BASE_URL (default localhost:8000); --no-start and --no-stop are
+# accepted for compatibility.
 ```
 
 ### Live Tests on the Isolated Stack
@@ -126,26 +135,31 @@ tests/livestack/equivalence.py --base wt --null-run     # a build against itself
 
 ### Running Specific Tests
 ```bash
+# With the live-test stack up (tests/livestack/stack.sh up)
+
 # Run unit tests only
-./run_tests.sh --no-start --no-stop tests/tests/unit/
+./run_tests.sh --stack reuse tests/tests/unit/
 
 # Run integration tests only
-./run_tests.sh --no-start --no-stop tests/tests/integration/
+./run_tests.sh --stack reuse tests/tests/integration/
 
 # Run API tests only
-./run_tests.sh --no-start --no-stop tests/tests/api/
+./run_tests.sh --stack reuse tests/tests/api/
 
 # Run a specific test file
-./run_tests.sh --no-start --no-stop tests/tests/unit/test_sorting_behavior.py
+./run_tests.sh --stack reuse tests/tests/unit/test_sorting_behavior.py
 
 # Run with verbose output
-./run_tests.sh --no-start --no-stop -v tests/tests/unit/
+./run_tests.sh --stack reuse -v tests/tests/unit/
 ```
 
 ### Direct pytest Usage
 ```bash
 # Activate virtual environment
 source venv/bin/activate
+
+# Load the live-test stack's addresses (KATO_BASE_URL=http://127.0.0.1:18000)
+eval "$(tests/livestack/stack.sh env)"
 
 # Run all tests
 python -m pytest tests/tests/ -v
@@ -372,14 +386,8 @@ lsof -i :6379
 
 #### Test Failures After Code Changes
 ```bash
-# Rebuild Docker image after code changes
-docker compose build
-
-# Restart services
-docker compose restart
-
-# Then run tests
-./run_tests.sh --no-start --no-stop
+# The image holds the code: rebuild the working tree into the stack, then test
+./run_tests.sh --stack up tests/tests/
 ```
 
 For systematic troubleshooting of test failures, see the [Test Troubleshooting Guide](../operations/troubleshooting.md) which provides a step-by-step process for identifying and fixing test issues.
@@ -416,7 +424,7 @@ KATO_PERF=1 python -m pytest tests/tests/performance/test_multi_worker_throughpu
 ### Running Performance Tests
 ```bash
 # Run performance test suite
-./run_tests.sh --no-start --no-stop tests/tests/performance/
+./run_tests.sh --stack up tests/tests/performance/
 
 # Monitor resource usage during tests
 docker stats
@@ -445,40 +453,10 @@ def test_high_throughput(kato_fixture):
 
 ## Continuous Integration
 
-### GitHub Actions Example
-```yaml
-name: Tests
-on: [push, pull_request]
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v2
-      
-      - name: Build and start services
-        run: |
-          docker compose build
-          ./start.sh
-          
-      - name: Set up Python
-        uses: actions/setup-python@v2
-        with:
-          python-version: '3.9'
-          
-      - name: Install dependencies
-        run: |
-          pip install -r requirements.txt
-          pip install -r tests/requirements.txt
-          
-      - name: Run tests
-        run: |
-          ./run_tests.sh --no-start --no-stop
-          
-      - name: Stop services
-        if: always()
-        run: docker compose down
-```
+The workflow is `.github/workflows/ci.yml`. On every pull request and push to
+`main` it runs ruff, bandit and pip-audit, then starts ClickHouse, Redis and
+Qdrant as service containers, KATO on the runner, and the unit tests against
+them, all on Python 3.10.
 
 ## Test Coverage
 

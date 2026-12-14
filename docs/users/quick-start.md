@@ -272,16 +272,14 @@ print(f"KATO predicts: {predictions}")
 ## Running Tests
 
 ```bash
-# Ensure services are running
-./start.sh start
+# Run all tests on the isolated live-test stack (builds the working tree)
+./run_tests.sh --stack up tests/tests/
 
-# Run all tests (recommended)
-./run_tests.sh --no-start --no-stop
-
-# Run specific test suites
-python -m pytest tests/tests/unit/ -v
-python -m pytest tests/tests/integration/ -v
-python -m pytest tests/tests/api/ -v
+# Run specific test suites on a stack that is already up
+tests/livestack/stack.sh up
+./run_tests.sh --stack reuse tests/tests/unit/
+./run_tests.sh --stack reuse tests/tests/integration/
+./run_tests.sh --stack reuse tests/tests/api/
 ```
 
 For detailed testing information, see the [Testing Guide](../developers/testing.md).

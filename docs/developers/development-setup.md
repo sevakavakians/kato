@@ -6,8 +6,8 @@ Complete guide to setting up a KATO development environment.
 
 ### Required Software
 
-- **Python 3.10+**: Main development language
-- **Docker Desktop**: For running services
+- **Python 3.10**: For the test venv (the version of the image and of `requirements.lock`)
+- **Docker Desktop**: KATO and its stores run only in Docker
 - **Git**: Version control
 - **Make**: Build automation (optional)
 
@@ -27,6 +27,12 @@ cd kato
 ```
 
 ### 2. Python Environment
+
+KATO itself always runs in Docker. The host needs Python only to run the tests,
+from a virtual environment that connects to the Docker services. Make it with
+Python 3.10, the version `requirements.lock` is compiled for, and remove it when
+the work is done (`make clean-venv`). `./run_tests.sh` creates it when it is
+missing.
 
 #### Using venv (Recommended)
 
@@ -54,24 +60,22 @@ conda activate kato
 #### Development Dependencies
 
 ```bash
-# Install all dependencies including dev tools
-pip install -r requirements.txt
-pip install -r requirements-dev.txt  # If separate file exists
-
-# Or install in editable mode
-pip install -e .
+# The pinned runtime set, the test tools and the code-quality tools
+pip install -r requirements-dev.txt    # or: make install-dev
 ```
+
+The tests import `kato` from the checkout; `./run_tests.sh` puts the repository
+root and `tests/` on `PYTHONPATH`. Nothing is installed in editable mode.
 
 #### Lock File
 
-KATO uses `requirements.lock` for reproducible builds:
+KATO uses `requirements.lock` for reproducible builds. After changing
+`requirements.txt`, regenerate it **in place** with Python 3.10, so that only
+what must move moves:
 
 ```bash
-# Install from lock file (production-like)
-pip install -r requirements.lock
-
-# Update lock file after changing requirements.txt
-pip-compile --output-file=requirements.lock requirements.txt
+docker run --rm -v "$PWD":/w -w /w python:3.10-slim sh -c \
+  "pip install -q pip-tools; pip-compile --no-index --no-strip-extras --output-file=requirements.lock requirements.txt"
 ```
 
 ### 4. Environment Configuration
@@ -134,8 +138,8 @@ curl http://localhost:8000/health
 open http://localhost:8000/docs  # macOS
 xdg-open http://localhost:8000/docs  # Linux
 
-# Run tests
-./run_tests.sh --no-start --no-stop
+# Run the unit tests on the isolated live-test stack
+./run_tests.sh --stack up tests/tests/unit/
 ```
 
 ## Project Structure
@@ -166,9 +170,10 @@ kato/
 
 ## Development Workflow
 
-### Running KATO Locally
+### Running KATO
 
-#### Option 1: Docker (Recommended)
+KATO runs only in Docker, never as a process on the host. This keeps the
+development machine clean and every KATO instance portable.
 
 ```bash
 # Start all services
@@ -177,47 +182,13 @@ kato/
 # View logs
 docker compose logs -f kato
 
-# Restart after code changes
-docker compose restart kato
-
-# Rebuild after dependency changes
+# The image holds the code: rebuild after code or dependency changes
 docker compose build --no-cache kato
 docker compose up -d
 ```
 
-#### Option 2: Local Python (Advanced)
-
-```bash
-# Start the backing services only
-docker compose up -d clickhouse qdrant redis
-
-# Configure. The defaults in .env.example already point at localhost,
-# so for a standard setup no edits are needed.
-cp .env.example .env
-
-# Run KATO locally
-make run
-```
-
-`make run` accepts overrides, e.g. `make run PORT=8080` or `make run RELOAD=` to
-disable auto-reload. It runs `uvicorn kato.services.kato_fastapi:app`.
-
-Configuration is read from `.env` (loaded by `kato/env_loader.py`), using the same
-variable names docker-compose passes to the kato service. Exported shell variables
-take precedence over the file, so you can override a single value inline:
-
-```bash
-QDRANT_PORT=7777 make run
-```
-
-**Benefits**:
-- Faster iteration (no container rebuild)
-- Better debugger integration
-- Direct code access
-
-**Drawbacks**:
-- Must manage environment variables
-- May have platform-specific issues
+Configuration comes from the environment the compose file passes to the kato
+service; see [Configuration](../operations/configuration.md).
 
 ### Making Code Changes
 
@@ -232,11 +203,8 @@ QDRANT_PORT=7777 make run
 
 3. **Test changes**
    ```bash
-   # Restart KATO to pick up changes
-   docker compose restart kato
-
-   # Run affected tests
-   python -m pytest tests/unit/test_my_module.py -v
+   # Build the working tree into the live-test stack and run the affected tests
+   ./run_tests.sh --stack up tests/tests/unit/test_my_module.py
    ```
 
 4. **Commit changes**
@@ -251,29 +219,38 @@ See [Git Workflow](git-workflow.md) for branching strategy.
 
 ### Running Tests
 
+Every suite needs a running KATO, `tests/tests/unit/` included. Run them against
+the isolated live-test stack (compose project `kato-livetest`, KATO on
+127.0.0.1:18000). A run without the stack's addresses goes to `localhost:8000`,
+whatever KATO is running there.
+
 ```bash
-# All tests
-./run_tests.sh --no-start --no-stop
+# All tests: build the working tree, start the stack, run, tear it down
+./run_tests.sh --stack up tests/tests/
 
-# Specific suite
-python -m pytest tests/unit/ -v
-python -m pytest tests/integration/ -v
-python -m pytest tests/api/ -v
+# Keep one stack up across runs
+tests/livestack/stack.sh up
+./run_tests.sh --stack reuse tests/tests/unit/
+./run_tests.sh --stack reuse tests/tests/integration/
 
-# Specific test file
-python -m pytest tests/unit/test_observations.py -v
+# Direct pytest: load the stack's addresses first
+eval "$(tests/livestack/stack.sh env)"
+python -m pytest tests/tests/unit/test_observations.py -v
+python -m pytest tests/tests/unit/test_observations.py::test_observe_single_string -v
 
-# Specific test
-python -m pytest tests/unit/test_observations.py::test_observe_single_string -v
-
-# With coverage
-python -m pytest tests/ --cov=kato --cov-report=html
+# With coverage of the code the tests run in-process
+python -m pytest tests/tests/ --cov=kato --cov-report=html
 open htmlcov/index.html
+
+tests/livestack/stack.sh down
 ```
 
 ### Test Configuration
 
-Tests connect to Docker services but run in local Python:
+Tests run in the venv and connect to KATO and its stores in Docker. The fixtures
+read the addresses from the environment (`KATO_BASE_URL` and the store variables
+that `tests/livestack/stack.sh env` prints) and fall back to the standard local
+ports:
 
 ```python
 # tests/fixtures/kato_fixtures.py
@@ -330,32 +307,20 @@ Create `.vscode/settings.json`:
 
 #### Launch Configuration
 
+KATO runs in Docker, so the IDE launches tests only. Give them the live-test
+stack's addresses through an env file (`.vscode/` is git-ignored):
+
+```bash
+tests/livestack/stack.sh up
+tests/livestack/stack.sh env | sed 's/^export //' > .vscode/livetest.env
+```
+
 Create `.vscode/launch.json`:
 
 ```json
 {
   "version": "0.2.0",
   "configurations": [
-    {
-      "name": "KATO API",
-      "type": "python",
-      "request": "launch",
-      "module": "uvicorn",
-      "args": [
-        "kato.services.kato_fastapi:app",
-        "--reload",
-        "--port", "8000"
-      ],
-      "env": {
-        "CLICKHOUSE_HOST": "localhost",
-        "CLICKHOUSE_PORT": "8123",
-        "CLICKHOUSE_DB": "kato",
-        "QDRANT_HOST": "localhost",
-        "REDIS_URL": "redis://localhost:6379/0",
-        "LOG_LEVEL": "DEBUG"
-      },
-      "console": "integratedTerminal"
-    },
     {
       "name": "Pytest Current File",
       "type": "python",
@@ -364,7 +329,11 @@ Create `.vscode/launch.json`:
       "args": [
         "${file}",
         "-v"
-      ]
+      ],
+      "envFile": "${workspaceFolder}/.vscode/livetest.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}:${workspaceFolder}/tests"
+      }
     }
   ]
 }
@@ -380,14 +349,14 @@ Create `.vscode/launch.json`:
 
 #### Run Configurations
 
-**KATO API**:
-- Script path: `<venv>/bin/uvicorn`
-- Parameters: `kato.services.kato_fastapi:app --reload --port 8000`
-- Environment variables: (same as VS Code)
+KATO runs in Docker (`./start.sh start`, or `tests/livestack/stack.sh up` for
+tests); PyCharm runs the tests only.
 
 **Pytest**:
-- Target: tests/
+- Target: tests/tests/
 - Options: `-v`
+- Environment variables: load `.vscode/livetest.env` as described above, and set
+  `PYTHONPATH` to the repository root and `tests/`
 
 ## Code Quality Tools
 
@@ -467,12 +436,16 @@ docker compose logs --tail 100 kato
 
 #### Command Line (pdb)
 
+The server runs in Docker, so debug from the test side: the tests, and any
+`kato` code they import, run in the venv.
+
 ```python
-# Add breakpoint in code
+# Add breakpoint in test or in-process code
 import pdb; pdb.set_trace()
 
-# Run script
-python -m uvicorn kato.services.kato_fastapi:app --reload
+# Run the test against the live-test stack
+eval "$(tests/livestack/stack.sh env)"
+python -m pytest tests/tests/unit/test_my_module.py -s
 
 # When breakpoint hits:
 # (Pdb) print(variable_name)
@@ -545,8 +518,9 @@ KEYS session:*
 # 1. Add to requirements.txt
 echo "new-package==1.0.0" >> requirements.txt
 
-# 2. Regenerate lock file
-pip-compile --output-file=requirements.lock requirements.txt
+# 2. Regenerate the lock file in place (see Lock File above)
+docker run --rm -v "$PWD":/w -w /w python:3.10-slim sh -c \
+  "pip install -q pip-tools; pip-compile --no-index --no-strip-extras --output-file=requirements.lock requirements.txt"
 
 # 3. Rebuild Docker image
 docker compose build --no-cache kato
@@ -564,11 +538,10 @@ pip freeze | grep package-name  # Get new version
 
 # Update requirements.txt with new version
 
-# Regenerate lock file
-pip-compile --output-file=requirements.lock requirements.txt
+# Regenerate the lock file in place (see Lock File above)
 
-# Test changes
-./run_tests.sh --no-start --no-stop
+# Test changes on the live-test stack
+./run_tests.sh --stack up tests/tests/
 ```
 
 ## Troubleshooting
@@ -604,15 +577,16 @@ docker exec kato-clickhouse clickhouse-client --query "SELECT version()"
 docker exec kato-clickhouse clickhouse-client --query "SHOW DATABASES" | grep test
 # Drop test databases if needed
 
-# Rerun with verbose output
-python -m pytest tests/unit/test_observations.py -vv
+# Rerun with verbose output, against the live-test stack
+eval "$(tests/livestack/stack.sh env)"
+python -m pytest tests/tests/unit/test_observations.py -vv
 ```
 
 ### Import Errors
 
 ```bash
-# Reinstall in editable mode
-pip install -e .
+# The tests import kato from the checkout: put the root and tests/ on the path
+export PYTHONPATH="$PWD:$PWD/tests"
 
 # Check Python path
 python -c "import sys; print(sys.path)"

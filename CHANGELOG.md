@@ -251,6 +251,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dead tests and scripts:** `tests/stress/` (it called routes that no longer exist), a disabled performance test, an unused fixture with a Docker mode that built a missing Dockerfile, and `scripts/setup_gpu_dev.sh`.
 
 ### Changed
+- **Duplicated internals merged** (no API or stored-data change; checked by the
+  equivalence run): one chunk size for statements that name patterns
+  (`PATTERN_NAMES_PER_STATEMENT`), one `PTRN|` prefix helper, one
+  retired-prediction filter, one `process_vectors`, one list of session config
+  keys (`CONFIG_KEYS`), one entropy and one term-frequency helper, and shared
+  observe/observe-sequence request plumbing. The MongoDB-shaped
+  `patterns_kb`/`symbols_kb`/`predictions_kb`/`metadata` shims are gone; their
+  callers use the ClickHouse and Redis writers they wrapped.
 - **`run_tests.sh` touches no containers by default.** It used to start and
   stop the root compose stack and run `FLUSHALL` on the container named
   `kato-redis`, which on a host running the deployment stack is the

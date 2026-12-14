@@ -297,26 +297,16 @@ def test_context_switching(kato_fixture):
 
     for trigger, expected_context in test_cases:
         kato_fixture.clear_short_term_memory()
-        kato_fixture.observe({'strings': [trigger], 'vectors': [], 'emotives': {}})
-        # KATO requires 2+ strings for predictions, observe next item in context
         context_seq = contexts[expected_context]
-        if len(context_seq) > 1:
-            kato_fixture.observe({'strings': [context_seq[1]], 'vectors': [], 'emotives': {}})
+        kato_fixture.observe({'strings': [trigger], 'vectors': [], 'emotives': {}})
+        kato_fixture.observe({'strings': [context_seq[1]], 'vectors': [], 'emotives': {}})
         predictions = kato_fixture.get_predictions()
 
-        # Should predict appropriate context continuation
-        found_context = False
-        for pred in predictions:
-            if pred.get('frequency', 0) > 0:
-                future = pred.get('future', [])
-                context_seq = contexts[expected_context]
-                # Check if future events contain the expected context continuation
-                future_items = [item for event in future for item in event if isinstance(event, list)]
-                if any(item in future_items for item in context_seq[1:]):
-                    found_context = True
-                    break
-        # Note: context switching may not always produce perfect predictions,
-        # so we don't assert here - the test validates no crashes occur
+        # The opening of one context shares no symbol with the other two, so
+        # exactly that context is predicted, and its continuation is the future.
+        assert [(p['frequency'], p['past'], p['present'], p['future']) for p in predictions] == [
+            (1, [], [[context_seq[0]], [context_seq[1]]], [[s] for s in context_seq[2:]]),
+        ], f"switching to {expected_context!r}: {predictions}"
 
 
 def test_max_pattern_length_auto_learn(kato_fixture):

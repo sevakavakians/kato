@@ -17,6 +17,7 @@ import os
 import time
 import uuid
 
+import httpx
 import pytest
 from fixtures.endpoints import redis_client
 from fixtures.session_index import (
@@ -25,6 +26,7 @@ from fixtures.session_index import (
     read_count_over_fresh_connections,
 )
 
+from kato.config.settings import SESSION_TTL_MAX
 from kato.exceptions import SessionNotFoundError
 
 
@@ -601,10 +603,29 @@ class TestSessionErrorHandling:
 
     @pytest.mark.asyncio
     async def test_session_limit_exceeded(self, kato_client):
-        """Test behavior when session limits are exceeded"""
-        # This would need configuration of max sessions
-        # For now, test the error response structure
-        pass  # Implement based on actual limits
+        """A session TTL outside 1..SESSION_TTL_MAX is refused, naming the field.
+
+        The TTL is the session limit KATO enforces (there is no cap on the
+        number of sessions). Creating or extending a session past it is a 422
+        whose detail points at ttl_seconds; the bound itself is accepted.
+        """
+        async with httpx.AsyncClient(base_url=kato_client.base_url, timeout=30) as client:
+            for ttl in (0, SESSION_TTL_MAX + 1):
+                resp = await client.post('/sessions', json={
+                    'node_id': f'test_ttl_limit_{uuid.uuid4().hex[:8]}', 'ttl_seconds': ttl})
+                assert resp.status_code == 422, (ttl, resp.text)
+                assert ['body', 'ttl_seconds'] in [e['loc'] for e in resp.json()['detail']], resp.text
+
+            session = await kato_client.create_session(ttl_seconds=SESSION_TTL_MAX)
+            try:
+                assert session['ttl_seconds'] == SESSION_TTL_MAX
+
+                resp = await client.post(f"/sessions/{session['session_id']}/extend",
+                                         params={'ttl_seconds': SESSION_TTL_MAX + 1})
+                assert resp.status_code == 422, resp.text
+                assert ['query', 'ttl_seconds'] in [e['loc'] for e in resp.json()['detail']], resp.text
+            finally:
+                await kato_client.delete_session(session['session_id'])
 
     @pytest.mark.asyncio
     @pytest.mark.xfail(

@@ -131,7 +131,13 @@ def test_pattern_hash_in_predictions(kato_fixture):
 
 
 def test_pattern_hash_with_emotives(kato_fixture):
-    """Test that emotives are included in pattern hash calculation."""
+    """Emotives are not part of a pattern's hash: they are stored beside it.
+
+    The name is the SHA1 of the events alone, so the same events learned with
+    different emotives are one pattern, learned twice. Each learn appends its
+    observations' emotives, one entry per observation and not averaged, to the
+    pattern's rolling window (PERSISTENCE entries, default 5).
+    """
     kato_fixture.clear_all_memory()
 
     # Two sequences with same strings but different emotives
@@ -147,13 +153,13 @@ def test_pattern_hash_with_emotives(kato_fixture):
         pattern_name = kato_fixture.learn()
         pattern_names.append(pattern_name)
 
-    # If emotives affect hash, these should be different
-    # Note: This behavior depends on KATO implementation
-    # The test documents the actual behavior
-    if pattern_names[0] == pattern_names[1]:
-        print("Emotives do not affect pattern hash")
-    else:
-        print("Emotives affect pattern hash")
+    assert pattern_names[0].startswith('PTRN|'), pattern_names
+    assert pattern_names[0] == pattern_names[1], "emotives must not change the pattern's name"
+    assert kato_fixture.get_redis_frequency(pattern_names[0]) == 2
+
+    stored = kato_fixture.get_redis_emotives(pattern_names[0])
+    assert stored == [{'happiness': 0.5}, {'happiness': 0.5},
+                      {'happiness': 0.8}, {'happiness': 0.8}], stored
 
 
 def test_pattern_hash_with_vectors(kato_fixture):

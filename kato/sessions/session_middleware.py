@@ -6,7 +6,7 @@ enabling multi-user support with complete isolation.
 """
 
 import logging
-from typing import Callable, Optional
+from typing import Callable
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -113,7 +113,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
         return response
 
-    def _extract_session_id(self, request: Request) -> Optional[str]:
+    def _extract_session_id(self, request: Request) -> str | None:
         """
         Extract session ID from request.
 

@@ -8,7 +8,7 @@ here for easier management and documentation.
 
 import os
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import AliasChoices, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
@@ -89,11 +89,11 @@ class DatabaseConfig(BaseSettings):
 
 
     # Redis settings (optional, for caching and sessions)
-    REDIS_URL: Optional[str] = Field(
+    REDIS_URL: str | None = Field(
         None,
         description="Redis connection URL"
     )
-    redis_host: Optional[str] = Field(
+    redis_host: str | None = Field(
         None,
         json_schema_extra={'env': 'REDIS_HOST'},
         description="Redis host (deprecated, use REDIS_URL)"
@@ -123,7 +123,7 @@ class DatabaseConfig(BaseSettings):
         return f"{self.qdrant_host}:{self.qdrant_grpc_port}"
 
     @property
-    def redis_url(self) -> Optional[str]:
+    def redis_url(self) -> str | None:
         """Get Redis connection URL if enabled."""
         # Prefer REDIS_URL env var if set
         if self.REDIS_URL:
@@ -157,7 +157,7 @@ class DatabaseConfig(BaseSettings):
         'default',
         description="ClickHouse username"
     )
-    CLICKHOUSE_PASSWORD: Optional[str] = Field(
+    CLICKHOUSE_PASSWORD: str | None = Field(
         None,
         description="ClickHouse password"
     )
@@ -188,7 +188,7 @@ class DatabaseConfig(BaseSettings):
     )
 
     # Qdrant authentication
-    QDRANT_API_KEY: Optional[str] = Field(
+    QDRANT_API_KEY: str | None = Field(
         None,
         description="Qdrant API key for authentication"
     )
@@ -377,7 +377,7 @@ class Settings(BaseSettings):
         json_schema_extra={'env': 'DEBUG'},
         description="Enable debug mode"
     )
-    config_file: Optional[Path] = Field(
+    config_file: Path | None = Field(
         None,
         validation_alias=AliasChoices('config_file', 'KATO_CONFIG_FILE'),
         description="Path to configuration file (YAML or JSON)"
@@ -447,10 +447,10 @@ class Settings(BaseSettings):
 
 
 # Global settings instance
-_settings: Optional[Settings] = None
+_settings: Settings | None = None
 
 
-def redact_url(url: Optional[str]) -> Optional[str]:
+def redact_url(url: str | None) -> str | None:
     """A connection URL safe to log or return: any password becomes ***.
 
     redis://user:secret@host:6379/0 -> redis://user:***@host:6379/0. The

@@ -8,7 +8,7 @@ support for filtering, GPU acceleration, and various quantization methods.
 
 import asyncio
 import logging
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
@@ -267,7 +267,7 @@ class QdrantStore(VectorStore):
         collection_name: str,
         vector_id: str,
         vector: np.ndarray,
-        payload: Optional[dict[str, Any]] = None
+        payload: dict[str, Any] | None = None
     ) -> bool:
         """Add a single vector to Qdrant"""
         try:
@@ -330,7 +330,7 @@ class QdrantStore(VectorStore):
         collection_name: str,
         vector_id: str,
         include_vector: bool = True
-    ) -> Optional[VectorSearchResult]:
+    ) -> VectorSearchResult | None:
         """Retrieve a vector by ID"""
         try:
             self._ensure_client()
@@ -393,8 +393,8 @@ class QdrantStore(VectorStore):
         self,
         collection_name: str,
         vector_id: str,
-        vector: Optional[np.ndarray] = None,
-        payload: Optional[dict[str, Any]] = None
+        vector: np.ndarray | None = None,
+        payload: dict[str, Any] | None = None
     ) -> bool:
         """Update a vector and/or its payload"""
         try:
@@ -504,7 +504,7 @@ class QdrantStore(VectorStore):
         collection_name: str,
         query_vector: np.ndarray,
         limit: int = 10,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
         **kwargs
     ) -> list[VectorSearchResult]:
@@ -557,7 +557,7 @@ class QdrantStore(VectorStore):
         collection_name: str,
         query_vectors: np.ndarray,
         limit: int = 10,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
         **kwargs
     ) -> list[list[VectorSearchResult]]:
@@ -617,7 +617,7 @@ class QdrantStore(VectorStore):
     async def count_vectors(
         self,
         collection_name: str,
-        filter: Optional[dict[str, Any]] = None
+        filter: dict[str, Any] | None = None
     ) -> int:
         """Count vectors in a collection"""
         try:

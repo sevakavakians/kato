@@ -10,7 +10,7 @@ import multiprocessing
 from itertools import chain
 from operator import itemgetter
 from os import environ
-from typing import Any, Optional
+from typing import Any
 
 # Import original components for compatibility
 from kato import resolve_log_level
@@ -301,7 +301,7 @@ class InformationExtractor:
     def extract_prediction_info(self, pattern: list[str], state: list[str],
                                cutoff: float, fuzzy_token_threshold: float = 0.0,
                                precomputed_similarity: float = None,
-                               weights: dict[str, float] = None) -> Optional[tuple[list[str], list[str], list[str], list[str], list[str], list[str], float, int, list[dict], float]]:
+                               weights: dict[str, float] = None) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str], float, int, list[dict], float] | None:
         """
         Extract prediction information using optimized algorithms.
 
@@ -583,7 +583,7 @@ class PatternSearcher:
         self.session_config = kwargs.get("session_config")
         self.clickhouse_client = kwargs.get("clickhouse_client")
         self.redis_client = kwargs.get("redis_client")
-        self.filter_executor: Optional[FilterPipelineExecutor] = None
+        self.filter_executor: FilterPipelineExecutor | None = None
         self._metadata_router = None  # lazily built on first prediction batch
         self._redis_writer = None  # lazily built; see _get_redis_writer
 
@@ -628,7 +628,7 @@ class PatternSearcher:
         self.patterns_count = 0
 
         # Affinity weights for weighted similarity (set per-prediction cycle)
-        self.affinity_weights: Optional[dict[str, float]] = None
+        self.affinity_weights: dict[str, float] | None = None
 
         # Patterns are loaded lazily on-demand in causalBelief() when needed
         # This avoids unnecessary database queries during initialization
@@ -796,18 +796,18 @@ class PatternSearcher:
         return drop_retired_predictions(predictions, self._get_redis_writer())
 
     async def causalBeliefAsync(self, state: list[str],
-                               target_class_candidates: Optional[list[str]] = None,
-                               stm_events: Optional[list[list[str]]] = None,
-                               max_workers: Optional[int] = None,
+                               target_class_candidates: list[str] | None = None,
+                               stm_events: list[list[str]] | None = None,
+                               max_workers: int | None = None,
                                batch_size: int = 100) -> list[dict[str, Any]]:
         """causalBelief, run on a thread so the event loop keeps serving."""
         return await run_in_thread(
             self.causalBelief, state, target_class_candidates, stm_events, max_workers, batch_size)
 
     def causalBelief(self, state: list[str],
-                     target_class_candidates: Optional[list[str]] = None,
-                     stm_events: Optional[list[list[str]]] = None,
-                     max_workers: Optional[int] = None,
+                     target_class_candidates: list[str] | None = None,
+                     stm_events: list[list[str]] | None = None,
+                     max_workers: int | None = None,
                      batch_size: int = 100) -> list[dict[str, Any]]:
         """
         Find the patterns that match ``state`` and build their predictions.
@@ -892,7 +892,7 @@ class PatternSearcher:
 
     def _match_and_build(self, state: list[str], candidates: list[str], max_workers: int,
                          batch_size: int,
-                         stm_events: Optional[list[list[str]]]) -> list[dict[str, Any]]:
+                         stm_events: list[list[str]] | None) -> list[dict[str, Any]]:
         """Match ``state`` against the candidates and build their predictions.
 
         Blocking, like causalBelief, which calls it.
@@ -952,7 +952,7 @@ class PatternSearcher:
             return 0.0
         return getattr(self.session_config, 'fuzzy_token_threshold', 0.0)
 
-    def _build_predictions(self, results: list, max_workers: int, stm_events: Optional[list[list[str]]] = None) -> list[dict[str, Any]]:
+    def _build_predictions(self, results: list, max_workers: int, stm_events: list[list[str]] | None = None) -> list[dict[str, Any]]:
         """
         Build Prediction objects from match results.
 
@@ -1103,7 +1103,7 @@ class PatternSearcher:
     def _build_predictions_batch(
         self,
         batch: list,
-        stm_events: Optional[list[list[str]]] = None,
+        stm_events: list[list[str]] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Build predictions for a batch of results, without pattern metadata.

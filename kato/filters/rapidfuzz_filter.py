@@ -6,7 +6,7 @@ providing 5-10x speedup over traditional difflib matching.
 """
 
 import logging
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Set
 
 from kato.filters.base import PatternFilter
 
@@ -42,8 +42,8 @@ class RapidFuzzFilter(PatternFilter):
     Note: Requires InformationExtractor instance for prediction info calculation.
     """
 
-    def __init__(self, config: Any, state: list[str], extractor: Optional[Any] = None,
-                 recall_threshold: Optional[float] = None):
+    def __init__(self, config: Any, state: list[str], extractor: Any | None = None,
+                 recall_threshold: float | None = None):
         """
         Initialize RapidFuzz filter.
 
@@ -87,7 +87,7 @@ class RapidFuzzFilter(PatternFilter):
             f"has_extractor={self.extractor is not None}"
         )
 
-    def get_db_query(self) -> Optional[str]:
+    def get_db_query(self) -> str | None:
         """
         This is a Python-side filter - no database query.
 

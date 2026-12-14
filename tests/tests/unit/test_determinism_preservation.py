@@ -264,7 +264,7 @@ def test_emotives_determinism(kato_fixture):
         kato_fixture.clear_all_memory()
 
         # Observe with emotives
-        for event, emotive in zip(sequence, emotives):
+        for event, emotive in zip(sequence, emotives, strict=False):
             kato_fixture.observe({'strings': event,
                                  'vectors': [],
                                  'emotives': emotive})

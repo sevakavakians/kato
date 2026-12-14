@@ -305,7 +305,7 @@ def run_set(asker: Asker, query_set, path: Path, workers: int, log=print) -> dic
         try:
             with path.open("a") as out:
                 # map() yields in query order, so the file is always a prefix of the set.
-                for index, by_threshold in zip(todo, pool.map(lambda i: asker.ask(queries[i]), todo)):
+                for index, by_threshold in zip(todo, pool.map(lambda i: asker.ask(queries[i]), todo), strict=False):
                     record = {"i": index, **describe(queries[index]), "t": by_threshold}
                     out.write(json.dumps(record, separators=(",", ":")) + "\n")
                     out.flush()

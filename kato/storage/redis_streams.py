@@ -24,7 +24,7 @@ import os
 import time
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 from kato.config.settings import redis_socket_options
 
@@ -92,7 +92,7 @@ class STMEvent:
     processor_id: str
     timestamp: float
     data: dict[str, Any]
-    sequence_id: Optional[str] = None
+    sequence_id: str | None = None
 
     def to_dict(self) -> dict[str, str]:
         """Convert to Redis Stream format (all string values)."""
@@ -185,7 +185,7 @@ class DistributedSTMManager:
             return False
 
     async def publish_stm_event(self, event_type: STMEventType, data: dict[str, Any],
-                                sequence_id: Optional[str] = None,
+                                sequence_id: str | None = None,
                                 global_only: bool = False) -> bool:
         """
         Append an event to this node's stream and to stm:global, trimming both.
@@ -228,9 +228,9 @@ class DistributedSTMManager:
             return False
 
     async def observe_distributed(self, observation: dict[str, Any], *,
-                                  session_id: Optional[str] = None,
-                                  unique_id: Optional[str] = None,
-                                  symbols: Optional[list[str]] = None) -> bool:
+                                  session_id: str | None = None,
+                                  unique_id: str | None = None,
+                                  symbols: list[str] | None = None) -> bool:
         """
         Record an observation that was added to a session's STM.
 
@@ -257,7 +257,7 @@ class DistributedSTMManager:
             event_data["symbols"] = symbols
         return await self.publish_stm_event(STMEventType.OBSERVE, event_data)
 
-    async def clear_stm_distributed(self, *, session_id: Optional[str] = None,
+    async def clear_stm_distributed(self, *, session_id: str | None = None,
                                     scope: str = "stm", global_only: bool = False) -> bool:
         """Record that a session's STM was cleared (scope 'all': the node's memory too)."""
         event_data: dict[str, Any] = {"scope": scope}
@@ -265,19 +265,19 @@ class DistributedSTMManager:
             event_data["session_id"] = session_id
         return await self.publish_stm_event(STMEventType.CLEAR, event_data, global_only=global_only)
 
-    async def learn_distributed(self, *, pattern_name: Optional[str], events_learned: int,
-                                session_id: Optional[str] = None) -> bool:
+    async def learn_distributed(self, *, pattern_name: str | None, events_learned: int,
+                                session_id: str | None = None) -> bool:
         """Record a learn from a session's STM (which empties it)."""
         event_data: dict[str, Any] = {"pattern_name": pattern_name, "events_learned": events_learned}
         if session_id is not None:
             event_data["session_id"] = session_id
         return await self.publish_stm_event(STMEventType.LEARN, event_data)
 
-    async def trigger_autolearn_distributed(self, pattern_data: Optional[list[list[str]]] = None, *,
-                                            pattern_name: Optional[str] = None,
-                                            session_id: Optional[str] = None,
-                                            stm_mode: Optional[str] = None,
-                                            kept_events: Optional[int] = None) -> bool:
+    async def trigger_autolearn_distributed(self, pattern_data: list[list[str]] | None = None, *,
+                                            pattern_name: str | None = None,
+                                            session_id: str | None = None,
+                                            stm_mode: str | None = None,
+                                            kept_events: int | None = None) -> bool:
         """Record an auto-learn triggered by an observation.
 
         kept_events: how many events the STM kept afterwards (ROLLING mode);
@@ -344,7 +344,7 @@ class DistributedSTMManager:
             logger.warning(f"Failed to consume STM events: {e}")
             return []
 
-    async def get_distributed_stm_state(self, session_id: Optional[str] = None) -> list[list[str]]:
+    async def get_distributed_stm_state(self, session_id: str | None = None) -> list[list[str]]:
         """
         Rebuild an STM from this node's recent events.
 
@@ -384,7 +384,7 @@ class DistributedSTMManager:
                 stm_state = stm_state[-kept:] if kept > 0 else []
         return stm_state
 
-    async def sync_with_distributed_stm(self, session_id: Optional[str] = None) -> list[list[str]]:
+    async def sync_with_distributed_stm(self, session_id: str | None = None) -> list[list[str]]:
         """Rebuild the STM from the log (see get_distributed_stm_state) and count the sync."""
         state = await self.get_distributed_stm_state(session_id)
         self.stats["sync_operations"] += 1
@@ -414,7 +414,7 @@ class DistributedSTMManager:
             logger.warning(f"Failed to cleanup old events: {e}")
             return 0
 
-    async def stream_length(self) -> Optional[int]:
+    async def stream_length(self) -> int | None:
         """XLEN of this node's stream, or None if Redis cannot answer."""
         if not self.redis:
             return None
@@ -466,7 +466,7 @@ async def _get_shared_client() -> Any:
     return _shared_client
 
 
-async def get_distributed_stm_manager(processor_id: str) -> Optional[DistributedSTMManager]:
+async def get_distributed_stm_manager(processor_id: str) -> DistributedSTMManager | None:
     """The STM event log of node `processor_id`, or None when disabled or unavailable."""
     if not distributed_stm_enabled() or not REDIS_AVAILABLE:
         return None
@@ -502,7 +502,7 @@ def distributed_stm_managers() -> dict[str, DistributedSTMManager]:
     return dict(_managers)
 
 
-async def get_global_stream_length() -> Optional[int]:
+async def get_global_stream_length() -> int | None:
     if _shared_client is None:
         return None
     try:

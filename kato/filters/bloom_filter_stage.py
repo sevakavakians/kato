@@ -6,7 +6,7 @@ possibly match observed tokens.
 """
 
 import logging
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Set
 
 from kato.filters.base import PatternFilter
 
@@ -34,7 +34,7 @@ class BloomFilterStage(PatternFilter):
     skip index is the bloom filter), so no in-process filter is held.
     """
 
-    def __init__(self, config: Any, state: list[str], use_token_matching: Optional[bool] = None):
+    def __init__(self, config: Any, state: list[str], use_token_matching: bool | None = None):
         """
         Initialize Bloom filter stage.
 
@@ -57,7 +57,7 @@ class BloomFilterStage(PatternFilter):
             f"token_matching={self.use_token_matching}"
         )
 
-    def get_db_query(self) -> Optional[str]:
+    def get_db_query(self) -> str | None:
         """
         Patterns that share at least one token with the STM.
 

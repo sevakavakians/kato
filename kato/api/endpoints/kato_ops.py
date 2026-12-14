@@ -8,7 +8,6 @@ session-based endpoints under /sessions/{session_id}/.
 """
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
@@ -28,7 +27,7 @@ logger = logging.getLogger('kato.api.kato_ops')
 async def get_pattern(
     request: Request,
     pattern_id: str = Path(..., description="Pattern ID to retrieve"),
-    node_id: Optional[str] = Query(None, description="Node identifier")
+    node_id: str | None = Query(None, description="Node identifier")
 ):
     """
     Get a specific pattern by ID.
@@ -66,7 +65,7 @@ async def get_pattern(
 @router.get("/patterns/count", response_model=PatternCountResponse)
 async def get_pattern_count(
     request: Request,
-    node_id: Optional[str] = Query(None, description="Node identifier"),
+    node_id: str | None = Query(None, description="Node identifier"),
     flush: bool = Query(True, description="Drain pending writes for read-your-writes accuracy")
 ):
     """
@@ -107,7 +106,7 @@ async def get_pattern_count(
 
 async def get_percept_data(
     request: Request,
-    node_id: Optional[str] = Query(None, description="Node identifier")
+    node_id: str | None = Query(None, description="Node identifier")
 ):
     """
     DEPRECATED: Get current percept data from processor.
@@ -138,7 +137,7 @@ async def get_percept_data(
 
 async def get_cognition_data(
     request: Request,
-    node_id: Optional[str] = Query(None, description="Node identifier")
+    node_id: str | None = Query(None, description="Node identifier")
 ):
     """
     DEPRECATED: Get current cognition data from processor.
@@ -180,7 +179,7 @@ async def get_cognition_data(
 @router.get("/symbols/affinity", response_model=SymbolAffinitiesResponse)
 async def get_all_symbol_affinities(
     request: Request,
-    node_id: Optional[str] = Query(None, description="Node identifier")
+    node_id: str | None = Query(None, description="Node identifier")
 ):
     """
     Get cumulative emotive affinity for all symbols in this node's knowledge base.
@@ -212,7 +211,7 @@ async def get_all_symbol_affinities(
 @router.get("/symbols/stats", response_model=SymbolStatsResponse)
 async def get_all_symbol_stats(
     request: Request,
-    node_id: Optional[str] = Query(None, description="Node identifier")
+    node_id: str | None = Query(None, description="Node identifier")
 ):
     """
     Get frequency and pattern member frequency (PMF) for all symbols in this node's knowledge base.
@@ -242,7 +241,7 @@ async def get_all_symbol_stats(
 async def get_symbol_affinity(
     request: Request,
     symbol: str = Path(..., description="Symbol name"),
-    node_id: Optional[str] = Query(None, description="Node identifier")
+    node_id: str | None = Query(None, description="Node identifier")
 ):
     """
     Get cumulative emotive affinity for a specific symbol.

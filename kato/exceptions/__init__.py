@@ -23,9 +23,9 @@ class KatoBaseException(Exception):
     def __init__(
         self,
         message: str,
-        error_code: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None,
-        trace_id: Optional[str] = None
+        error_code: str | None = None,
+        context: dict[str, Any] | None = None,
+        trace_id: str | None = None
     ):
         """
         Initialize a KATO exception with context.
@@ -83,7 +83,7 @@ class KatoV2Exception(KatoBaseException):
         self,
         message: str,
         error_code: str = "KATO_V2_ERROR",
-        context: Optional[dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
         recoverable: bool = True,
         **kwargs
     ):
@@ -139,8 +139,8 @@ class PatternProcessingError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        pattern_name: Optional[str] = None,
-        pattern_data: Optional[Any] = None,
+        pattern_name: str | None = None,
+        pattern_data: Any | None = None,
         **kwargs
     ):
         """
@@ -175,9 +175,9 @@ class VectorDimensionError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        expected_dim: Optional[int] = None,
-        actual_dim: Optional[int] = None,
-        vector_name: Optional[str] = None,
+        expected_dim: int | None = None,
+        actual_dim: int | None = None,
+        vector_name: str | None = None,
         **kwargs
     ):
         """
@@ -215,10 +215,10 @@ class DatabaseConnectionError(KatoV2Exception):
     def __init__(
         self,
         database_type: str,
-        connection_string: Optional[str] = None,
-        operation: Optional[str] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        connection_string: str | None = None,
+        operation: str | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         """
         Initialize database connection error.
@@ -260,9 +260,9 @@ class ConfigurationError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        config_key: Optional[str] = None,
-        config_value: Optional[Any] = None,
-        valid_values: Optional[list] = None,
+        config_key: str | None = None,
+        config_value: Any | None = None,
+        valid_values: list | None = None,
         **kwargs
     ):
         """
@@ -300,8 +300,8 @@ class ObservationError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        observation_id: Optional[str] = None,
-        observation_data: Optional[dict[str, Any]] = None,
+        observation_id: str | None = None,
+        observation_data: dict[str, Any] | None = None,
         **kwargs
     ):
         """
@@ -340,8 +340,8 @@ class PredictionError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        stm_state: Optional[list] = None,
-        recall_threshold: Optional[float] = None,
+        stm_state: list | None = None,
+        recall_threshold: float | None = None,
         **kwargs
     ):
         """
@@ -382,7 +382,7 @@ class RetiredPatternError(KatoV2Exception):
     should exist again. Mapped to 409 Conflict.
     """
 
-    def __init__(self, pattern_name: str, kb_id: Optional[str] = None, **kwargs):
+    def __init__(self, pattern_name: str, kb_id: str | None = None, **kwargs):
         context = {'pattern_name': pattern_name}
         if kb_id:
             context['kb_id'] = kb_id
@@ -406,7 +406,7 @@ class LearningError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        stm_state: Optional[list] = None,
+        stm_state: list | None = None,
         auto_learn: bool = False,
         **kwargs
     ):
@@ -441,10 +441,10 @@ class ValidationError(KatoV2Exception):
     def __init__(
         self,
         field_name: str,
-        field_value: Optional[Any] = None,
-        validation_rule: Optional[str] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        field_value: Any | None = None,
+        validation_rule: str | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         """
         Initialize validation error.
@@ -486,8 +486,8 @@ class ResourceNotFoundError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        resource_type: Optional[str] = None,
-        resource_id: Optional[str] = None,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
         **kwargs
     ):
         """
@@ -527,8 +527,8 @@ class MemoryOperationError(KatoBaseException):
     def __init__(
         self,
         message: str,
-        memory_type: Optional[str] = None,
-        operation: Optional[str] = None,
+        memory_type: str | None = None,
+        operation: str | None = None,
         **kwargs
     ):
         """
@@ -561,8 +561,8 @@ class SessionNotFoundError(KatoV2Exception):
     def __init__(
         self,
         session_id: str,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Session '{session_id}' not found or has expired"
@@ -585,9 +585,9 @@ class SessionExpiredError(KatoV2Exception):
     def __init__(
         self,
         session_id: str,
-        expired_at: Optional[float] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        expired_at: float | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Session '{session_id}' has expired"
@@ -614,8 +614,8 @@ class SessionLimitExceededError(KatoV2Exception):
         limit_type: str,
         current_value: int,
         limit_value: int,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"{limit_type} limit exceeded: {current_value} > {limit_value}"
@@ -645,8 +645,8 @@ class ConcurrencyError(KatoV2Exception):
         self,
         resource_id: str,
         operation: str,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Concurrent access conflict for {resource_id} during {operation}"
@@ -674,8 +674,8 @@ class DataConsistencyError(KatoV2Exception):
         consistency_type: str,
         expected_value: Any = None,
         actual_value: Any = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Data consistency violation for {resource_id}: {consistency_type}"
@@ -708,9 +708,9 @@ class CircuitBreakerOpenError(KatoV2Exception):
         service_name: str,
         failure_count: int,
         failure_threshold: int,
-        recovery_time: Optional[float] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        recovery_time: float | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Circuit breaker open for {service_name} ({failure_count}/{failure_threshold} failures)"
@@ -742,9 +742,9 @@ class RateLimitExceededError(KatoV2Exception):
         current_rate: float,
         rate_limit: float,
         window_seconds: int,
-        retry_after: Optional[float] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        retry_after: float | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Rate limit exceeded for {resource_type}: {current_rate}/{rate_limit} per {window_seconds}s"
@@ -779,8 +779,8 @@ class ResourceExhaustedError(KatoV2Exception):
         resource_type: str,
         current_usage: float,
         max_capacity: float,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Resource exhausted: {resource_type} ({current_usage}/{max_capacity})"
@@ -814,9 +814,9 @@ class KatoTimeoutError(KatoV2Exception):
         self,
         operation: str,
         timeout_seconds: float,
-        elapsed_seconds: Optional[float] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        elapsed_seconds: float | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Operation '{operation}' timed out after {timeout_seconds}s"
@@ -846,9 +846,9 @@ class StorageError(KatoV2Exception):
         self,
         storage_type: str,
         operation: str,
-        resource_id: Optional[str] = None,
-        message: Optional[str] = None,
-        context: Optional[dict[str, Any]] = None
+        resource_id: str | None = None,
+        message: str | None = None,
+        context: dict[str, Any] | None = None
     ):
         if message is None:
             message = f"Storage operation failed: {operation} on {storage_type}"
@@ -871,7 +871,7 @@ class StorageError(KatoV2Exception):
 
 # Convenience functions for common error patterns
 
-def session_not_found(session_id: str, additional_context: Optional[dict[str, Any]] = None):
+def session_not_found(session_id: str, additional_context: dict[str, Any] | None = None):
     """Create a SessionNotFoundError with standard context"""
     return SessionNotFoundError(
         session_id=session_id,

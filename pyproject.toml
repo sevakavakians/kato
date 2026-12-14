@@ -28,7 +28,7 @@ include = ["kato", "kato.*"]
 [tool.ruff]
 # Same as Black (120 is more readable for modern displays)
 line-length = 120
-target-version = "py39"
+target-version = "py310"
 
 # Exclude common directories
 exclude = [

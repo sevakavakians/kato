@@ -24,7 +24,7 @@ import json
 import logging
 import os
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import WebSocket
 
@@ -66,9 +66,9 @@ class EventBroadcaster:
         # arrival order. A client is promised the snapshot first; events that
         # arrive while it is being built wait here and follow it.
         self._pending: dict[WebSocket, list[str]] = {}
-        self._redis: Optional[Any] = None  # redis.asyncio.Redis when started
+        self._redis: Any | None = None  # redis.asyncio.Redis when started
         self._pubsub = None
-        self._listener_task: Optional[asyncio.Task] = None
+        self._listener_task: asyncio.Task | None = None
         self._channel = EVENTS_CHANNEL
         logger.info("EventBroadcaster initialized")
 
@@ -81,7 +81,7 @@ class EventBroadcaster:
         """'redis' when events fan out across workers, 'local' otherwise."""
         return 'redis' if self._redis is not None else 'local'
 
-    async def start(self, redis_url: Optional[str]) -> None:
+    async def start(self, redis_url: str | None) -> None:
         """
         Enable cross-worker delivery through Redis pub/sub.
 

@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import urlparse
 
 import pytest
@@ -73,7 +73,7 @@ class KATOFastAPIFixture:
         else:
             return f"test_{clean_name}_{timestamp}_{unique}"
 
-    def _discover_dynamic_port(self) -> Optional[int]:
+    def _discover_dynamic_port(self) -> int | None:
         """Discover dynamically assigned port from saved port mappings or Docker."""
         # First try to read from saved ports file
         ports_file = Path(os.path.dirname(__file__)).parent.parent.parent / '.kato-ports.json'
@@ -261,7 +261,7 @@ class KATOFastAPIFixture:
         """Alias for get_stm for backward compatibility."""
         return self.get_stm()
 
-    def get_predictions(self, unique_id: Optional[str] = None) -> list[dict]:
+    def get_predictions(self, unique_id: str | None = None) -> list[dict]:
         """Get predictions using session endpoint for consistency."""
         if not self.services_available:
             pytest.skip("KATO services not available")
@@ -558,7 +558,7 @@ class KATOFastAPIFixture:
         result = response.json()
         return result.get('percept_data', {})
 
-    def get_pattern(self, pattern_id: str) -> Optional[dict]:
+    def get_pattern(self, pattern_id: str) -> dict | None:
         """Get pattern by ID."""
         if not self.services_available:
             pytest.skip("KATO services not available")
@@ -583,7 +583,7 @@ class KATOFastAPIFixture:
         response.raise_for_status()
         return response.json()
 
-    def _get_actual_kb_id(self, node_id: str, base_id: Optional[str] = None) -> str:
+    def _get_actual_kb_id(self, node_id: str, base_id: str | None = None) -> str:
         """The kb_id KATO stores this node's data under.
 
         Calls the production derivation (ProcessorManager._get_processor_id), so
@@ -597,7 +597,7 @@ class KATOFastAPIFixture:
         base = base_id if base_id is not None else os.environ.get("SERVICE_NAME", "kato")
         return ProcessorManager._get_processor_id(SimpleNamespace(base_processor_id=base), node_id)
 
-    def _get_clickhouse_metadata_field(self, pattern_name: str, field: str) -> Optional[str]:
+    def _get_clickhouse_metadata_field(self, pattern_name: str, field: str) -> str | None:
         """Read a single metadata field from the ClickHouse patterns_metadata sidecar.
 
         Per-pattern metadata (emotives, metadata, entropy, tf_vector) lives in
@@ -623,7 +623,7 @@ class KATOFastAPIFixture:
             return None
         return value
 
-    def get_redis_emotives(self, pattern_name: str) -> Optional[list[dict]]:
+    def get_redis_emotives(self, pattern_name: str) -> list[dict] | None:
         """
         Get a pattern's emotives directly from storage (ClickHouse) for validation.
 
@@ -642,7 +642,7 @@ class KATOFastAPIFixture:
             return None
         return json.loads(value)
 
-    def get_redis_metadata(self, pattern_name: str) -> Optional[dict]:
+    def get_redis_metadata(self, pattern_name: str) -> dict | None:
         """
         Get a pattern's metadata directly from storage (ClickHouse) for validation.
 

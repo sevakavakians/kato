@@ -58,7 +58,7 @@ import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from itertools import chain
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple
 
 # The assumed chance that a symbol is dropped from, or intrudes into, an
 # observation of a pattern. The only constant of good-odds.
@@ -342,7 +342,7 @@ def potential_terms(
     `fragmentation` -1; it counts as 0 blocks broken and earns no
     inverse_fragmentation.
     """
-    return dict(zip(POTENTIAL_WEIGHTS, _potential_term_values(prediction, observation, node)))
+    return dict(zip(POTENTIAL_WEIGHTS, _potential_term_values(prediction, observation, node), strict=False))
 
 
 def potential(prediction: Mapping[str, Any], observation: Observation, node: NodeStatistics) -> float:
@@ -354,7 +354,7 @@ def potential(prediction: Mapping[str, Any], observation: Observation, node: Nod
     unobserved future of a pattern grows.
     """
     score = 0.0
-    for weight, term in zip(_POTENTIAL_WEIGHT_VALUES, _potential_term_values(prediction, observation, node)):
+    for weight, term in zip(_POTENTIAL_WEIGHT_VALUES, _potential_term_values(prediction, observation, node), strict=False):
         score += weight * term
     return score
 
@@ -401,7 +401,7 @@ def bayesian_posteriors(names: Sequence[str], odds_bits: Sequence[float]) -> tup
 def _next_events(
     predictions: Sequence[Mapping[str, Any]],
     order: Sequence[int],
-) -> tuple[list[float], dict[tuple, list], Optional[float]]:
+) -> tuple[list[float], dict[tuple, list], float | None]:
     """(share of every prediction, {next event: [probability, supporting patterns]}, ends_here).
 
     share = e^potential / sum of e^potential over every prediction. A prediction
@@ -477,7 +477,7 @@ def future_potentials(predictions: Sequence[Mapping[str, Any]]) -> list[dict[str
     return _future_potentials(events)
 
 
-def ends_here(predictions: Sequence[Mapping[str, Any]]) -> Optional[float]:
+def ends_here(predictions: Sequence[Mapping[str, Any]]) -> float | None:
     """`ends_here`: the probability that no event follows the STM.
 
         sum of e^potential over the predictions that have no future
@@ -596,7 +596,7 @@ class EnsembleScores(NamedTuple):
     future_potentials: list[dict[str, Any]]
     chance_posterior: float
     # Probability that no event follows; None when there is no candidate.
-    ends_here: Optional[float]
+    ends_here: float | None
     # Sum of the candidates' frequencies, and the node total the priors were
     # taken against. The second is the larger of the node's counter and the
     # first, so a prior never exceeds 1.

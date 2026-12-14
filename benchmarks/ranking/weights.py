@@ -114,7 +114,7 @@ def agrees_with_kato(response: dict) -> bool:
     returned = response.get("future_potentials") or []
     if len(returned) != len(entries) or response.get("ends_here") != ends_here:
         return False
-    return all(a["probability"] == p and a["next_event"] == list(e) for a, (p, e) in zip(returned, entries))
+    return all(a["probability"] == p and a["next_event"] == list(e) for a, (p, e) in zip(returned, entries, strict=False))
 
 
 def ask_node(kato: Kato, plan, node_id: str, data_dir: Path, count: int, log=print) -> list:
@@ -169,7 +169,7 @@ def _mean_of_kinds(rows: list, value) -> tuple:
     kinds = [k for k in KINDS if k in per_kind]
     means = [stats.mean([m for m, _ in per_kind[k]]) for k in kinds]
     variances = [stats.total(v for _, v in per_kind[k]) / len(per_kind[k]) ** 2 for k in kinds]
-    return stats.mean(means), math.sqrt(stats.total(variances)) / len(kinds), dict(zip(kinds, means))
+    return stats.mean(means), math.sqrt(stats.total(variances)) / len(kinds), dict(zip(kinds, means, strict=False))
 
 
 def _auroc(positives: list, negatives: list) -> float:

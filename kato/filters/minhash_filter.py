@@ -6,7 +6,7 @@ without computing exact pairwise comparisons.
 """
 
 import logging
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Set
 
 from datasketch import MinHash
 
@@ -27,7 +27,7 @@ def estimate_jaccard(sig_a, sig_b) -> float:
     n = min(len(sig_a), len(sig_b))
     if n == 0:
         return 0.0
-    return sum(1 for a, b in zip(sig_a[:n], sig_b[:n]) if int(a) == int(b)) / n
+    return sum(1 for a, b in zip(sig_a[:n], sig_b[:n], strict=False) if int(a) == int(b)) / n
 
 
 class MinHashFilter(PatternFilter):
@@ -141,7 +141,7 @@ class MinHashFilter(PatternFilter):
 
         return bands
 
-    def get_db_query(self) -> Optional[str]:
+    def get_db_query(self) -> str | None:
         """
         Generate ClickHouse SQL query for LSH band matching.
 

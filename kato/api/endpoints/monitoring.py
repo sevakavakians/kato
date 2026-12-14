@@ -8,7 +8,6 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Response
 
@@ -157,7 +156,7 @@ async def get_cache_stats():
 
 
 @router.post("/cache/invalidate", response_model=CacheInvalidateResponse)
-async def invalidate_cache(session_id: Optional[str] = None):
+async def invalidate_cache(session_id: str | None = None):
     """Invalidate pattern cache (optionally for specific session)"""
     try:
         cache_manager = await get_cache_manager()

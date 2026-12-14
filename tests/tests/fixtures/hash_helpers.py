@@ -136,7 +136,7 @@ def verify_hash_consistency(names: list[str], sequences: list[list[Any]]) -> dic
     results = {}
     hash_map = {}
 
-    for name, sequence in zip(names, sequences):
+    for name, sequence in zip(names, sequences, strict=False):
         seq_str = json.dumps(sequence, sort_keys=True)
         expected_hash = calculate_pattern_hash(sequence)
         actual_hash = extract_hash_from_name(name)

@@ -7,7 +7,7 @@ consistent response formats and logging.
 
 import logging
 import time
-from typing import Any, Union
+from typing import Any
 
 from fastapi import HTTPException, Request, status
 
@@ -181,7 +181,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
-async def http_exception_handler(request: Request, exc: Union[HTTPException, StarletteHTTPException]) -> JSONResponse:
+async def http_exception_handler(request: Request, exc: HTTPException | StarletteHTTPException) -> JSONResponse:
     """
     Handle standard HTTP exceptions.
 

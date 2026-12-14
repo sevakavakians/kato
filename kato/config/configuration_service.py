@@ -13,7 +13,7 @@ ProcessorManager, FastAPI service, and other components.
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from kato.config.session_config import (
     DEFAULT_RETURN_VECTOR_SEARCH_RESULTS,
@@ -53,8 +53,8 @@ class ResolvedConfiguration:
     rank_sort_algo: str
 
     # Source tracking
-    source_session_id: Optional[str] = None
-    source_node_id: Optional[str] = None
+    source_session_id: str | None = None
+    source_node_id: str | None = None
     overrides_applied: dict[str, Any] = None
 
 
@@ -124,9 +124,9 @@ class ConfigurationService:
 
     def resolve_configuration(
         self,
-        session_config: Optional[SessionConfiguration] = None,
-        session_id: Optional[str] = None,
-        node_id: Optional[str] = None
+        session_config: SessionConfiguration | None = None,
+        session_id: str | None = None,
+        node_id: str | None = None
     ) -> ResolvedConfiguration:
         """
         Resolve final configuration by merging defaults with session overrides.
@@ -191,7 +191,7 @@ class ConfigurationService:
     def normalize_session_config(
         self,
         updates: dict[str, Any],
-        current: Optional[dict[str, Any]] = None,
+        current: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Derive `sort_symbols` from `use_token_matching`, and warn on a mismatch.
 
@@ -270,10 +270,10 @@ class ConfigurationService:
 
 
 # Global configuration service instance (singleton pattern)
-_configuration_service: Optional[ConfigurationService] = None
+_configuration_service: ConfigurationService | None = None
 
 
-def get_configuration_service(settings: Optional[Settings] = None) -> ConfigurationService:
+def get_configuration_service(settings: Settings | None = None) -> ConfigurationService:
     """
     Get or create the global configuration service instance.
 

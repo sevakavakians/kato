@@ -17,7 +17,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 
@@ -32,10 +32,10 @@ from tests.fixtures.kato_fixtures import KATOFastAPIFixture
 class NodeScenario:
     """Represents a node interaction scenario"""
     node_id: str
-    session_id: Optional[str]
+    session_id: str | None
     actions: list[dict[str, Any]]
     expected_stm: list[list[str]]
-    expected_predictions: Optional[list[str]]
+    expected_predictions: list[str] | None
 
 
 class TestMultiNodeIsolation:

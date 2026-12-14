@@ -6,7 +6,7 @@ Migrated from aiohttp to httpx for improved reliability under concurrent load.
 """
 
 import asyncio
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -85,8 +85,8 @@ class KatoSessionClient:
         if last_exception:
             raise last_exception
 
-    async def create_session(self, node_id: Optional[str] = None, ttl_seconds: int = 3600,
-                           metadata: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    async def create_session(self, node_id: str | None = None, ttl_seconds: int = 3600,
+                           metadata: dict[str, Any] | None = None) -> dict[str, Any]:
         """Create a new session."""
         if not self.session:
             self.session = self._create_session()
@@ -228,7 +228,7 @@ class KatoSessionClient:
         return resp.json()
 
     # Legacy compatibility methods
-    async def observe_legacy(self, observation: dict[str, Any], headers: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    async def observe_legacy(self, observation: dict[str, Any], headers: dict[str, str] | None = None) -> dict[str, Any]:
         """Legacy observe method for backward compatibility tests."""
         if not self.session:
             self.session = self._create_session()
@@ -270,7 +270,7 @@ class KatoSessionClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def get_stm_legacy(self, headers: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    async def get_stm_legacy(self, headers: dict[str, str] | None = None) -> dict[str, Any]:
         """Get STM using legacy endpoint for backward compatibility tests."""
         if not self.session:
             self.session = self._create_session()
@@ -283,7 +283,7 @@ class KatoSessionClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def clear_stm_legacy(self, headers: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    async def clear_stm_legacy(self, headers: dict[str, str] | None = None) -> dict[str, Any]:
         """Clear STM using legacy endpoint for backward compatibility tests."""
         if not self.session:
             self.session = self._create_session()

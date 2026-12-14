@@ -14,7 +14,6 @@ import os
 import sys
 import time
 from contextlib import asynccontextmanager
-from typing import Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -118,7 +117,7 @@ _max_concurrent_seen = 0
 # Handle for the periodic reporter task, kept so _shutdown() can cancel it: an
 # un-referenced task can be garbage-collected mid-flight, and without an explicit
 # cancel it is torn down abruptly when the event loop closes.
-_concurrency_reporter_task: Optional[asyncio.Task] = None
+_concurrency_reporter_task: asyncio.Task | None = None
 
 # Configuration from the uvicorn CMD in Dockerfile, which expands
 # ${KATO_WORKERS} and ${KATO_LIMIT_CONCURRENCY}. Those are the names actually
@@ -258,7 +257,7 @@ app.add_middleware(
 class AppState:
     """Application state container"""
     def __init__(self):
-        self.processor_manager: Optional[ProcessorManager] = None
+        self.processor_manager: ProcessorManager | None = None
         self.settings = get_settings()
         # Apply LOG_LEVEL / LOG_FORMAT / LOG_OUTPUT. configure_logging() already
         # implements JSON vs human formatting and stdout/stderr/file output; it

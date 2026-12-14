@@ -274,7 +274,7 @@ def benchmark_computation(collector: TimingCollector, iterations: int = 50) -> N
         print("  (RapidFuzz not available, skipping)")
 
 
-def run_all(collector: Optional[TimingCollector] = None) -> TimingCollector:
+def run_all(collector: TimingCollector | None = None) -> TimingCollector:
     """Run all database latency benchmarks."""
     if collector is None:
         collector = TimingCollector()

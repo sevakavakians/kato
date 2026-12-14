@@ -10,7 +10,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -1167,7 +1167,7 @@ async def observe_sequence_in_session(
 @router.get("/{session_id}/predictions", response_model=PredictionsResponse)
 async def get_session_predictions(
     session_id: str,
-    unique_id: Annotated[Optional[str], Query(
+    unique_id: Annotated[str | None, Query(
         description=("An observation's unique_id (from its observe response): return the "
                      "predictions stored when that observation was made, instead of "
                      "predicting from the session's current STM. Stored for the session TTL."),

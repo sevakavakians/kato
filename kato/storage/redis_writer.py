@@ -377,8 +377,8 @@ class RedisWriter:
             pipe.hsetnx(self.retired_patterns_key, name, value)
         results = pipe.execute()
 
-        retired = [name for name, added in zip(normalized, results) if bool(added)]
-        already = [name for name, added in zip(normalized, results) if not bool(added)]
+        retired = [name for name, added in zip(normalized, results, strict=False) if bool(added)]
+        already = [name for name, added in zip(normalized, results, strict=False) if not bool(added)]
         return {'retired': retired, 'already_retired': already}
 
     def un_retire_patterns(self, pattern_names: list[str]) -> dict[str, list[str]]:
@@ -399,8 +399,8 @@ class RedisWriter:
             pipe.hdel(self.retired_patterns_key, name)
         results = pipe.execute()
 
-        un_retired = [name for name, removed in zip(normalized, results) if bool(removed)]
-        absent = [name for name, removed in zip(normalized, results) if not bool(removed)]
+        un_retired = [name for name, removed in zip(normalized, results, strict=False) if bool(removed)]
+        absent = [name for name, removed in zip(normalized, results, strict=False) if not bool(removed)]
         return {'un_retired': un_retired, 'not_retired': absent}
 
     def get_retirement_records(self, pattern_names: list[str]) -> dict[str, dict[str, Any]]:
@@ -413,7 +413,7 @@ class RedisWriter:
 
         raw_records = self.client.hmget(self.retired_patterns_key, normalized)
         records: dict[str, dict[str, Any]] = {}
-        for name, raw in zip(normalized, raw_records):
+        for name, raw in zip(normalized, raw_records, strict=False):
             if raw is None:
                 continue
             if isinstance(raw, bytes):
@@ -558,7 +558,7 @@ class RedisWriter:
         pipe = self.client.pipeline(transaction=False)
         for key in keys:
             pipe.exists(key)
-        return [key for key, found in zip(keys, pipe.execute()) if bool(found)]
+        return [key for key, found in zip(keys, pipe.execute(), strict=False) if bool(found)]
 
     def build_purge_snapshot(self, pattern_name: str,
                              symbol_counts: dict[str, int],
@@ -857,7 +857,7 @@ return 0
             values = self.client.mget(keys)
             return {
                 name: int(val) if val else 0
-                for name, val in zip(pattern_names, values)
+                for name, val in zip(pattern_names, values, strict=False)
             }
         except Exception as e:
             logger.error(f"Failed to batch get frequencies for {len(pattern_names)} patterns: {e}")
@@ -1271,7 +1271,7 @@ return 0
 
             prefix = f"{self.kb_id}:affinity:"
             affinities = {}
-            for key, raw_hash in zip(keys, results):
+            for key, raw_hash in zip(keys, results, strict=False):
                 key_str = key.decode('utf-8') if isinstance(key, bytes) else key
                 symbol = key_str[len(prefix):]
                 if raw_hash:
@@ -1311,7 +1311,7 @@ return 0
             results = pipe.execute()
 
             affinities = {}
-            for symbol, raw in zip(symbols, results):
+            for symbol, raw in zip(symbols, results, strict=False):
                 if raw:
                     affinities[symbol] = {
                         (k.decode('utf-8') if isinstance(k, bytes) else k): float(v)
@@ -1347,7 +1347,7 @@ return 0
 
             return {
                 symbol: int(val) if val else 0
-                for symbol, val in zip(symbols, results)
+                for symbol, val in zip(symbols, results, strict=False)
             }
 
         except Exception as e:

@@ -95,7 +95,7 @@ class VectorStaging:
             return {}
         found: dict[str, VectorObject] = {}
         raw_values = self.client.mget([self._key(name) for name in names])
-        for name, raw in zip(names, raw_values):
+        for name, raw in zip(names, raw_values, strict=False):
             if raw is None:
                 continue
             try:

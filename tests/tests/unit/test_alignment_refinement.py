@@ -46,7 +46,7 @@ def assert_valid_refinement(pattern, stm, before, after):
     assert len(pa) == len(pb) == len(sa) == len(sb), "match count must not change"
     assert [flat(pattern)[q] for q in pa] == [flat(pattern)[q] for q in pb], "matched symbols must not change"
     assert [flat(stm)[j] for j in sa] == [flat(stm)[j] for j in sb]
-    assert all(x < y for x, y in zip(pa, pa[1:])) and all(x < y for x, y in zip(sa, sa[1:])), "must stay monotone"
+    assert all(x < y for x, y in zip(pa, pa[1:], strict=False)) and all(x < y for x, y in zip(sa, sa[1:], strict=False)), "must stay monotone"
     assert len(set(pa)) == len(pa) and len(set(sa)) == len(sa)
 
 

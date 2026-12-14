@@ -91,7 +91,7 @@ def test_ranking_a_full_response_on_the_client_gives_what_kato_ranks(runs):
     asked_per_key = 0
     for name, rows in full.items():
         assert len(rows) == len(per_key[name])
-        for one, other in zip(rows, per_key[name]):
+        for one, other in zip(rows, per_key[name], strict=False):
             assert one["q"] == other["q"]
             for threshold in one["t"]:
                 a, b = one["t"][threshold], other["t"][threshold]
@@ -107,7 +107,7 @@ def test_two_loads_of_the_same_data_answer_bit_for_bit_the_same(runs):
     folder, _ = runs
     full, per_key = stored(folder, "smoke"), stored(folder, "per_key")
     for name, rows in full.items():
-        for one, other in zip(rows, per_key[name]):
+        for one, other in zip(rows, per_key[name], strict=False):
             for threshold in one["t"]:
                 a, b = one["t"][threshold], other["t"][threshold]
                 for field in ("fp_p", "fp_right", "p_answer", "ends_here", "chance"):

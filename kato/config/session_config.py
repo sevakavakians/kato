@@ -9,7 +9,7 @@ approach of having multiple Docker containers with different configurations.
 import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 logger = logging.getLogger('kato.config.session_config')
 
@@ -165,43 +165,43 @@ class SessionConfiguration:
     """
 
     # Learning Configuration
-    max_pattern_length: Optional[int] = None  # 0+ (0 = manual learning only)
-    persistence: Optional[int] = None  # 1-100 (emotive window size)
-    recall_threshold: Optional[float] = None  # 0.0-1.0 (pattern matching threshold)
-    stm_mode: Optional[str] = None  # STM mode after auto-learning ('CLEAR' or 'ROLLING')
+    max_pattern_length: int | None = None  # 0+ (0 = manual learning only)
+    persistence: int | None = None  # 1-100 (emotive window size)
+    recall_threshold: float | None = None  # 0.0-1.0 (pattern matching threshold)
+    stm_mode: str | None = None  # STM mode after auto-learning ('CLEAR' or 'ROLLING')
 
     # Processing Configuration
-    indexer_type: Optional[str] = None  # Vector indexer type (e.g., 'VI')
-    vector_event_mode: Optional[str] = None  # 'neighbors_plus_self' or 'self_only'
-    vector_search_limit: Optional[int] = None  # 1-100 nearest vector candidates
-    return_vector_search_results: Optional[bool] = None  # Include request-local search diagnostics
-    max_predictions: Optional[int] = None  # 1-10000 (prediction limit)
-    sort_symbols: Optional[bool] = None  # Whether to sort symbols alphabetically
-    process_predictions: Optional[bool] = None  # Whether to process predictions
-    use_token_matching: Optional[bool] = None  # Token-level vs character-level matching
-    fuzzy_token_threshold: Optional[float] = None  # 0.0-1.0 (fuzzy token matching threshold, 0=disabled)
-    rank_sort_algo: Optional[str] = None  # Ranking algorithm for predictions (e.g., 'potential', 'similarity')
-    affinity_emotive: Optional[str] = None  # Emotive name for affinity-weighted matching (None = disabled)
+    indexer_type: str | None = None  # Vector indexer type (e.g., 'VI')
+    vector_event_mode: str | None = None  # 'neighbors_plus_self' or 'self_only'
+    vector_search_limit: int | None = None  # 1-100 nearest vector candidates
+    return_vector_search_results: bool | None = None  # Include request-local search diagnostics
+    max_predictions: int | None = None  # 1-10000 (prediction limit)
+    sort_symbols: bool | None = None  # Whether to sort symbols alphabetically
+    process_predictions: bool | None = None  # Whether to process predictions
+    use_token_matching: bool | None = None  # Token-level vs character-level matching
+    fuzzy_token_threshold: float | None = None  # 0.0-1.0 (fuzzy token matching threshold, 0=disabled)
+    rank_sort_algo: str | None = None  # Ranking algorithm for predictions (e.g., 'potential', 'similarity')
+    affinity_emotive: str | None = None  # Emotive name for affinity-weighted matching (None = disabled)
 
     # Filter Pipeline Configuration
-    filter_pipeline: Optional[list[str]] = None  # Ordered list of filter names
+    filter_pipeline: list[str] | None = None  # Ordered list of filter names
 
     # Jaccard Filter Parameters
-    jaccard_threshold: Optional[float] = None  # Minimum Jaccard similarity (default: 0.3)
-    jaccard_min_overlap: Optional[int] = None  # Minimum absolute token overlap count (default: 2)
+    jaccard_threshold: float | None = None  # Minimum Jaccard similarity (default: 0.3)
+    jaccard_min_overlap: int | None = None  # Minimum absolute token overlap count (default: 2)
 
     # MinHash/LSH Filter Parameters
-    minhash_threshold: Optional[float] = None  # Estimated Jaccard threshold for LSH (default: 0.7)
-    minhash_bands: Optional[int] = None  # Number of LSH bands (default: 20)
-    minhash_rows: Optional[int] = None  # Rows per LSH band (default: 5)
-    minhash_num_hashes: Optional[int] = None  # Total MinHash signature size (default: 100)
+    minhash_threshold: float | None = None  # Estimated Jaccard threshold for LSH (default: 0.7)
+    minhash_bands: int | None = None  # Number of LSH bands (default: 20)
+    minhash_rows: int | None = None  # Rows per LSH band (default: 5)
+    minhash_num_hashes: int | None = None  # Total MinHash signature size (default: 100)
 
     # Bloom Filter Parameters
-    bloom_false_positive_rate: Optional[float] = None  # Bloom filter FPR (default: 0.01)
+    bloom_false_positive_rate: float | None = None  # Bloom filter FPR (default: 0.01)
 
     # Pipeline Control Parameters
-    max_candidates_per_stage: Optional[int] = None  # Safety limit per stage (default: 100000)
-    enable_filter_metrics: Optional[bool] = None  # Log timing and counts (default: True)
+    max_candidates_per_stage: int | None = None  # Safety limit per stage (default: 100000)
+    enable_filter_metrics: bool | None = None  # Log timing and counts (default: True)
 
     # Metadata
     session_id: str = field(default="")

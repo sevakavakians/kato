@@ -8,7 +8,7 @@ modern vector databases and optimization techniques.
 import asyncio
 import logging
 import uuid
-from typing import Any, Optional, Union
+from typing import Any
 
 try:
     import numpy as np
@@ -86,7 +86,7 @@ class VectorSearchEngine:
 
     def __init__(
         self,
-        config: Optional[VectorDBConfig] = None,
+        config: VectorDBConfig | None = None,
         collection_name: str = "kato_vectors",
     ):
         """
@@ -180,7 +180,7 @@ class VectorSearchEngine:
         """Synchronous wrapper for initialize"""
         return self._run_async_in_sync(self.initialize())
 
-    def _get_vector_dimension(self, vector: Union[np.ndarray, VectorObject]) -> int:
+    def _get_vector_dimension(self, vector: np.ndarray | VectorObject) -> int:
         """
         Get the dimension of a vector.
 
@@ -195,7 +195,7 @@ class VectorSearchEngine:
         else:
             return len(vector)
 
-    def _validate_vector_dimension(self, vector: Union[np.ndarray, VectorObject], vector_id: Optional[str] = None) -> int:
+    def _validate_vector_dimension(self, vector: np.ndarray | VectorObject, vector_id: str | None = None) -> int:
         """
         Validate vector dimension against locked dimension.
         If this is the first vector, lock the dimension.
@@ -266,9 +266,9 @@ class VectorSearchEngine:
 
     async def add_vector(
         self,
-        vector: Union[np.ndarray, VectorObject],
-        vector_id: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None
+        vector: np.ndarray | VectorObject,
+        vector_id: str | None = None,
+        metadata: dict[str, Any] | None = None
     ) -> bool:
         """
         Add a vector to the search index.
@@ -326,9 +326,9 @@ class VectorSearchEngine:
 
     def add_vector_sync(
         self,
-        vector: Union[np.ndarray, VectorObject],
-        vector_id: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None
+        vector: np.ndarray | VectorObject,
+        vector_id: str | None = None,
+        metadata: dict[str, Any] | None = None
     ) -> bool:
         """Synchronous wrapper for add_vector"""
         return self._run_async_in_sync(
@@ -337,9 +337,9 @@ class VectorSearchEngine:
 
     async def add_vectors_batch(
         self,
-        vectors: list[Union[np.ndarray, VectorObject]],
-        vector_ids: Optional[list[str]] = None,
-        metadata: Optional[list[dict[str, Any]]] = None
+        vectors: list[np.ndarray | VectorObject],
+        vector_ids: list[str] | None = None,
+        metadata: list[dict[str, Any]] | None = None
     ) -> tuple[int, list[str]]:
         """
         Add multiple vectors in batch.
@@ -372,7 +372,7 @@ class VectorSearchEngine:
             metadata = [{VCTR_PAYLOAD_KEY: name} for name in original_names]
         else:
             metadata = [dict(m, **{VCTR_PAYLOAD_KEY: name}) if m else {VCTR_PAYLOAD_KEY: name}
-                        for m, name in zip(metadata, original_names)]
+                        for m, name in zip(metadata, original_names, strict=False)]
 
         # Validate dimensions for all vectors and convert to arrays
         vector_arrays = []
@@ -418,9 +418,9 @@ class VectorSearchEngine:
 
     def add_vectors_batch_sync(
         self,
-        vectors: list[Union[np.ndarray, VectorObject]],
-        vector_ids: Optional[list[str]] = None,
-        metadata: Optional[list[dict[str, Any]]] = None
+        vectors: list[np.ndarray | VectorObject],
+        vector_ids: list[str] | None = None,
+        metadata: list[dict[str, Any]] | None = None
     ) -> tuple[int, list[str]]:
         """Synchronous wrapper for add_vectors_batch"""
         return self._run_async_in_sync(
@@ -429,9 +429,9 @@ class VectorSearchEngine:
 
     async def search(
         self,
-        query_vector: Union[np.ndarray, VectorObject],
+        query_vector: np.ndarray | VectorObject,
         k: int = 3,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
     ) -> list[VectorSearchResult]:
         """
@@ -483,9 +483,9 @@ class VectorSearchEngine:
 
     def search_sync(
         self,
-        query_vector: Union[np.ndarray, VectorObject],
+        query_vector: np.ndarray | VectorObject,
         k: int = 3,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
     ) -> list[VectorSearchResult]:
         """Synchronous wrapper for search"""
@@ -516,9 +516,9 @@ class VectorSearchEngine:
 
     async def batch_search(
         self,
-        query_vectors: list[Union[np.ndarray, VectorObject]],
+        query_vectors: list[np.ndarray | VectorObject],
         k: int = 3,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False
     ) -> list[list[VectorSearchResult]]:
         """
@@ -563,9 +563,9 @@ class VectorSearchEngine:
 
     def batch_search_sync(
         self,
-        query_vectors: list[Union[np.ndarray, VectorObject]],
+        query_vectors: list[np.ndarray | VectorObject],
         k: int = 3,
-        filter: Optional[dict[str, Any]] = None,
+        filter: dict[str, Any] | None = None,
         include_vectors: bool = False
     ) -> list[list[VectorSearchResult]]:
         """Synchronous wrapper for batch_search"""
@@ -575,7 +575,7 @@ class VectorSearchEngine:
 
     async def find_nearest_neighbors(
         self,
-        vector: Union[np.ndarray, VectorObject],
+        vector: np.ndarray | VectorObject,
         k: int = 3,
         exclude_self: bool = True
     ) -> list[tuple[str, float]]:
@@ -607,7 +607,7 @@ class VectorSearchEngine:
 
     def find_nearest_neighbors_sync(
         self,
-        vector: Union[np.ndarray, VectorObject],
+        vector: np.ndarray | VectorObject,
         k: int = 3,
         exclude_self: bool = True
     ) -> list[tuple[str, float]]:
@@ -619,8 +619,8 @@ class VectorSearchEngine:
     async def update_vector(
         self,
         vector_id: str,
-        vector: Optional[np.ndarray] = None,
-        metadata: Optional[dict[str, Any]] = None
+        vector: np.ndarray | None = None,
+        metadata: dict[str, Any] | None = None
     ) -> bool:
         """Update a vector and/or its metadata"""
         qdrant_id = _vctr_name_to_qdrant_id(vector_id)
@@ -707,7 +707,7 @@ class VectorSearchEngine:
         if not await self.store.collection_exists(self.collection_name, strict=True):
             return []
         ids = [_vctr_name_to_qdrant_id(name) for name in vector_names]
-        id_to_name = dict(zip(ids, vector_names))
+        id_to_name = dict(zip(ids, vector_names, strict=False))
         _, failed_ids = await self.store.delete_vectors(self.collection_name, ids)
         return [id_to_name.get(i, i) for i in failed_ids]
 
@@ -794,7 +794,7 @@ class VectorIndexer:
         # Compatibility attributes
         self.datasubset = []
 
-    def expected_dimension(self) -> Optional[int]:
+    def expected_dimension(self) -> int | None:
         """The dimension vectors for this node must have, or None before the
         first vector (which then sets it).
 

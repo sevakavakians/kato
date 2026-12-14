@@ -429,8 +429,15 @@ class SequenceMatcher:
 
         Yields:
             Diff lines showing the replacement.
+
+        Raises:
+            ValueError: If either range is empty. get_opcodes() never produces
+                a 'replace' over an empty range, so this means a caller bug.
         """
-        assert alo < ahi and blo < bhi
+        # An explicit check rather than an assert, which `python -O` strips.
+        if not (alo < ahi and blo < bhi):
+            raise ValueError(
+                f"replace needs two non-empty ranges, got a[{alo}:{ahi}] and b[{blo}:{bhi}]")
 
         # Dump shorter block first to reduce memory burden
         if bhi - blo < ahi - alo:

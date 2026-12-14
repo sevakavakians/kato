@@ -103,8 +103,10 @@ exclude_dirs = [
     "build",
     "dist"
 ]
+# B101 (assert_used) is not skipped: kato/ has no asserts, and an assert there
+# would vanish under `python -O`. tests/ is excluded above, so its asserts are
+# not scanned.
 skips = [
-    "B101",  # assert_used - we use asserts in tests
     "B601",  # paramiko_calls - not applicable
 ]
 

@@ -3995,3 +3995,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - Hygiene wave H2 done (PR #54)
 - Updated SPRINT_BACKLOG.md (H2 DONE in PR #54 with proofs and evidence, H3 NEXT, new item 83 indexer_type finding, Last Updated) and SESSION_STATE.md (current task, next action, Last Updated). Code untouched, nothing committed.
+
+## 2026-12-14 - Hygiene wave H2 merged (PR #54), H3 started
+- Updated SESSION_STATE.md (H0/H1/H2 merged, H3 in progress on hygiene/h3-duplication) and SPRINT_BACKLOG.md (H2 merged as 8d02869, H3 in progress). Item 83 left open. No release. Code untouched, nothing committed.

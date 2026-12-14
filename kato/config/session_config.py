@@ -52,20 +52,26 @@ VALID_VECTOR_EVENT_MODES = frozenset({
 
 
 # The configuration fields a client may set on a session (config update and
-# create). Identity and bookkeeping fields (session_id, node_id, created_at,
-# updated_at, version) are not among them.
-CONFIG_FIELDS = frozenset({
-    'max_pattern_length', 'persistence', 'recall_threshold', 'stm_mode',
+# create), in the order the config responses list them. Identity and
+# bookkeeping fields (session_id, node_id, created_at, updated_at, version) are
+# not among them. Every other SessionConfiguration field must be listed here
+# (tests/tests/unit/test_config_keys.py checks it).
+CONFIG_KEYS = (
+    'max_pattern_length', 'persistence', 'recall_threshold',
     'indexer_type', 'vector_event_mode', 'vector_search_limit',
     'return_vector_search_results', 'max_predictions',
     'sort_symbols', 'process_predictions',
-    'use_token_matching', 'fuzzy_token_threshold', 'rank_sort_algo', 'affinity_emotive',
+    'use_token_matching', 'fuzzy_token_threshold', 'stm_mode', 'rank_sort_algo', 'affinity_emotive',
     # Filter pipeline fields
     'filter_pipeline',
     'jaccard_threshold', 'jaccard_min_overlap',
     'minhash_threshold', 'minhash_bands', 'minhash_rows', 'minhash_num_hashes',
     'bloom_false_positive_rate', 'max_candidates_per_stage', 'enable_filter_metrics',
-})
+)
+CONFIG_FIELDS = frozenset(CONFIG_KEYS)
+
+# Identity and bookkeeping fields of a SessionConfiguration.
+IDENTITY_FIELDS = ('session_id', 'node_id', 'created_at', 'updated_at', 'version')
 
 
 VALID_INDEXERS = ['VI', 'LSH', 'ANNOY', 'FAISS']
@@ -291,7 +297,7 @@ class SessionConfiguration:
 
         # Override with session values where set
         for key, value in asdict(self).items():
-            if key not in ['session_id', 'node_id', 'created_at', 'updated_at', 'version'] and value is not None:
+            if key in CONFIG_FIELDS and value is not None:
                 merged[key] = value
 
         return merged
@@ -362,21 +368,7 @@ class SessionConfiguration:
             Dictionary of configuration parameters only (only non-None values)
         """
         config = {}
-
-        config_keys = [
-            'max_pattern_length', 'persistence', 'recall_threshold',
-            'indexer_type', 'vector_event_mode', 'vector_search_limit',
-            'return_vector_search_results', 'max_predictions',
-            'sort_symbols', 'process_predictions',
-            'use_token_matching', 'fuzzy_token_threshold', 'stm_mode', 'rank_sort_algo', 'affinity_emotive',
-            # Filter pipeline configuration
-            'filter_pipeline',
-            'jaccard_threshold', 'jaccard_min_overlap',
-            'minhash_threshold', 'minhash_bands', 'minhash_rows', 'minhash_num_hashes',
-            'bloom_false_positive_rate', 'max_candidates_per_stage', 'enable_filter_metrics'
-        ]
-
-        for key in config_keys:
+        for key in CONFIG_KEYS:
             value = getattr(self, key)
             if value is not None:
                 config[key] = value
@@ -397,22 +389,8 @@ class SessionConfiguration:
             Dictionary of all configuration parameters with effective values
         """
         config = {}
-
-        config_keys = [
-            'max_pattern_length', 'persistence', 'recall_threshold',
-            'indexer_type', 'vector_event_mode', 'vector_search_limit',
-            'return_vector_search_results', 'max_predictions',
-            'sort_symbols', 'process_predictions',
-            'use_token_matching', 'fuzzy_token_threshold', 'stm_mode', 'rank_sort_algo', 'affinity_emotive',
-            # Filter pipeline configuration
-            'filter_pipeline',
-            'jaccard_threshold', 'jaccard_min_overlap',
-            'minhash_threshold', 'minhash_bands', 'minhash_rows', 'minhash_num_hashes',
-            'bloom_false_positive_rate', 'max_candidates_per_stage', 'enable_filter_metrics'
-        ]
-
         # For each config key, use session value if set, otherwise use default
-        for key in config_keys:
+        for key in CONFIG_KEYS:
             session_value = getattr(self, key)
             if session_value is not None:
                 # Session has override for this key

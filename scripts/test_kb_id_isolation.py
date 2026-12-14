@@ -5,9 +5,10 @@ Test script to verify kb_id isolation in ClickHouse.
 Tests that patterns from different kb_ids (nodes) are completely isolated.
 """
 
-import sys
-import clickhouse_connect
 import logging
+import sys
+
+import clickhouse_connect
 
 logging.basicConfig(level=logging.INFO, format='%(message)s')
 logger = logging.getLogger(__name__)

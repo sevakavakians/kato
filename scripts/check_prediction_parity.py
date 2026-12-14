@@ -350,7 +350,7 @@ def diff(before, after):
     problems = []
     if len(before) != len(after):
         return [f"probe count changed: {len(before)} -> {len(after)}"]
-    for i, (b, a) in enumerate(zip(before, after)):
+    for i, (b, a) in enumerate(zip(before, after, strict=False)):
         label = f"probe[{i}] {b['probe']}"
         if b["count"] != a["count"]:
             problems.append(f"{label}: count {b['count']} -> {a['count']}")
@@ -365,7 +365,7 @@ def diff(before, after):
         if len(bp) != len(ap):
             problems.append(f"{label}: {len(bp)} -> {len(ap)} predictions")
             continue
-        for j, (pb, pa) in enumerate(zip(bp, ap)):
+        for j, (pb, pa) in enumerate(zip(bp, ap, strict=False)):
             if pb == pa:
                 continue
             keys = sorted(set(pb) | set(pa))

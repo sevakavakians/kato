@@ -28,8 +28,9 @@ jobs:
         run: pip install --disable-pip-version-check ruff==0.13.3 'bandit[toml]==1.8.6' pip-audit
 
       - name: ruff
-        # The ruleset and its documented backlog live in pyproject.toml.
-        run: ruff check kato/ tests/ benchmarks/
+        # The ruleset and its documented backlog live in pyproject.toml. The same
+        # paths as `make lint`.
+        run: ruff check kato/ tests/ benchmarks/ scripts/ examples/
 
       - name: bandit
         run: bandit -r kato/ -c pyproject.toml

@@ -46,7 +46,7 @@ Version: 4.0.0 - get_node_percept_data/get_node_cognition_data removed with the 
 """
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from urllib.parse import quote, urljoin
 
 import requests
@@ -193,8 +193,8 @@ class KATOClient:
         base_url: str = "http://localhost:8000",
         node_id: str = None,
         timeout: int = 120,
-        metadata: Optional[Dict[str, Any]] = None,
-        ttl_seconds: Optional[int] = None,
+        metadata: Dict[str, Any] | None = None,
+        ttl_seconds: int | None = None,
         # Configuration parameters with defaults from KATO settings
         max_pattern_length: int = 0,
         persistence: int = 5,
@@ -355,7 +355,6 @@ class KATOClient:
             pass
 
         # Create new session
-        old_session_id = self._session_id
         self._create_session()
 
         # Restore STM if we retrieved it.
@@ -378,8 +377,8 @@ class KATOClient:
         self,
         method: str,
         endpoint: str,
-        data: Optional[Dict] = None,
-        params: Optional[Dict] = None,
+        data: Dict | None = None,
+        params: Dict | None = None,
         **kwargs
     ) -> Dict[str, Any]:
         """
@@ -616,10 +615,10 @@ class KATOClient:
 
     def observe(
         self,
-        strings: Optional[List[str]] = None,
-        vectors: Optional[List[List[float]]] = None,
-        emotives: Optional[Dict[str, float]] = None,
-        metadata: Optional[Dict[str, Any]] = None
+        strings: List[str] | None = None,
+        vectors: List[List[float]] | None = None,
+        emotives: Dict[str, float] | None = None,
+        metadata: Dict[str, Any] | None = None
     ) -> Dict[str, Any]:
         """
         Process an observation.
@@ -1003,7 +1002,7 @@ class KATOClient:
         """
         return self._request('GET', '/cache/stats')
 
-    def invalidate_cache(self, session_id: Optional[str] = None) -> Dict[str, Any]:
+    def invalidate_cache(self, session_id: str | None = None) -> Dict[str, Any]:
         """
         Invalidate pattern cache (optionally for specific session).
 

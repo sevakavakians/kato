@@ -17,9 +17,9 @@ Data will persist until you manually clean it up.
 import hashlib
 import json
 import sys
-import requests
-import redis
 
+import redis
+import requests
 
 # Configuration
 BASE_URL = "http://localhost:8000"
@@ -99,7 +99,7 @@ def main():
 
     # Calculate kb_id
     kb_id = get_kb_id(NODE_ID, BASE_ID)
-    print(f"Configuration:")
+    print("Configuration:")
     print(f"  Base URL:  {BASE_URL}")
     print(f"  Node ID:   {NODE_ID}")
     print(f"  KB ID:     {kb_id}")
@@ -201,13 +201,13 @@ def main():
     clean_name_2 = pattern_name_2[5:] if pattern_name_2.startswith('PTRN|') else pattern_name_2
 
     if clean_name_1 == clean_name_2:
-        print(f"  ✓ Pattern names match (same pattern re-learned)")
+        print("  ✓ Pattern names match (same pattern re-learned)")
     else:
-        print(f"  ✗ Pattern names differ!")
+        print("  ✗ Pattern names differ!")
         print(f"    First:  {clean_name_1}")
         print(f"    Second: {clean_name_2}")
 
-    
+
     ## ----
     # Step : Clear STM only (keep LTM)
     print("Step 4: Clearing short-term memory (STM)...")
@@ -239,7 +239,7 @@ def main():
         json={'strings': ['Z'], 'vectors': [], 'emotives': {'mood': 7, 'power': -200}, 'metadata': {'source': 'manual_test'} }
     )
     response.raise_for_status()
-    
+
 
     # Learn pattern again
     response = requests.post(f"{BASE_URL}/sessions/{session_id}/learn", json={})
@@ -265,9 +265,9 @@ def main():
         ]
 
         if emotives_2 == expected:
-            print(f"  ✓ Emotives order correct!")
+            print("  ✓ Emotives order correct!")
         else:
-            print(f"  ✗ Emotives order incorrect!")
+            print("  ✗ Emotives order incorrect!")
             print(f"    Expected: {expected}")
             print(f"    Got:      {emotives_2}")
     else:
@@ -294,32 +294,32 @@ def main():
     print()
 
     print("Redis - Emotives:")
-    print(f"  redis-cli")
+    print("  redis-cli")
     print(f"  > GET {kb_id}:emotives:{clean_name_2}")
     print()
 
     print("Redis - Frequency:")
-    print(f"  redis-cli")
+    print("  redis-cli")
     print(f"  > GET {kb_id}:freq:{clean_name_2}")
     print()
 
     print("Redis - Metadata:")
-    print(f"  redis-cli")
+    print("  redis-cli")
     print(f"  > GET {kb_id}:metadata:{clean_name_2}")
     print()
 
     print("Redis - List all keys for this KB:")
-    print(f"  redis-cli")
+    print("  redis-cli")
     print(f"  > KEYS {kb_id}:*")
     print()
 
     print("ClickHouse - Pattern data:")
-    print(f"  clickhouse-client")
+    print("  clickhouse-client")
     print(f"  > SELECT * FROM kato.patterns_data WHERE kb_id = '{kb_id}' AND name = '{clean_name_2}' FORMAT Vertical;")
     print()
 
     print("ClickHouse - All patterns for this KB:")
-    print(f"  clickhouse-client")
+    print("  clickhouse-client")
     print(f"  > SELECT kb_id, name, frequency, created_at FROM kato.patterns_data WHERE kb_id = '{kb_id}' FORMAT Vertical;")
     print()
 

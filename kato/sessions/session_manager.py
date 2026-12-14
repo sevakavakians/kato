@@ -456,9 +456,8 @@ def get_session_manager() -> SessionManager:
     """Get or create the global session manager instance"""
     global _session_manager
     if _session_manager is None:
-        import traceback
-        logger.error("!!! UNEXPECTED SessionManager creation from get_session_manager() !!!")
-        logger.error(f"!!! Full call stack:\n{''.join(traceback.format_stack())}")
+        logger.warning("No REDIS_URL: sessions are kept in this worker's memory only "
+                       "(not shared between workers, lost on restart)")
         _session_manager = SessionManager()
     return _session_manager
 

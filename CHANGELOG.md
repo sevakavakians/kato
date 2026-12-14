@@ -24,6 +24,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every session's events were sorted. Sessions with `sort_symbols: false`
   (including character-level sessions, `use_token_matching: false`) now keep
   the observed order.
+- **The root `GET /percept-data` and `GET /cognition-data` are removed**, and
+  so is `GET /sessions/test/{id}`. The root routes returned hard-coded empty
+  data: the node-level state they once read was shared by every session on
+  the node. Use `GET /sessions/{id}/percept-data` and
+  `/sessions/{id}/cognition-data`, which return that session's data. The test
+  route was unreachable behind the session middleware. The reference client
+  (`examples/python-client.py` 4.0.0) drops `get_node_percept_data` and
+  `get_node_cognition_data`.
+- **`KATO_VECTOR_DB_BACKEND` accepts only `qdrant`.** Any other value now stops
+  KATO at startup with an error naming the setting. Before, `faiss`, `milvus`
+  and `weaviate` started and failed at the first vector, and any other name
+  fell back to Qdrant silently.
+- **`KATO_USE_REDIS_CACHE` and `KATO_USE_BLOOM_FILTER` are removed.** Neither
+  toggled anything: the pattern cache they named was never filled, and the
+  `bloom` filter stage tests token overlap in ClickHouse. Setting them is
+  harmless.
+- **Per-request detail logs at DEBUG.** Observe, learn and predict traces
+  (including the STM and session-config payloads) moved from INFO to DEBUG;
+  INFO keeps startup, lifecycle, operations and errors. Without `REDIS_URL`,
+  KATO logs one WARNING that sessions are per worker instead of an ERROR with
+  a stack trace.
+- **`sort_symbols` must be a boolean**, on session create and config update.
 
 ### Upgrade notes (9.0.0)
 - **Node ids**: a node whose id contains characters other than letters,
@@ -182,6 +204,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   swapping, every request that touched it waited until Redis came back. Every
   client now fails a command after `REDIS_SOCKET_TIMEOUT` seconds (default 30)
   and a connection attempt after `REDIS_SOCKET_CONNECT_TIMEOUT` (default 10).
+- **Every refused session-config value names its field.** Two validators
+  held different parts of the rules; a value only the second checked (for
+  example `fuzzy_token_threshold` above 1, or a MinHash band setting out of
+  range) got a 400 that named no field. One rule set now serves create, update
+  and validation; values accepted before are still accepted.
 - **A pattern's stored `token_set` no longer depends on which process wrote
   it.** It was the pattern's distinct tokens in Python set order, which follows
   the process's hash seed, so the same pattern learned on two workers was
@@ -203,6 +230,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ClickHouse privilege, Redis OOM or a write-denied key prefix, a paused or
   stopped store). `tests/livestack/red_green.sh` shows a live test fails on
   the unfixed build and passes on the fix. See docs/developers/testing.md.
+- **`GET /sessions/{id}/predictions?unique_id=` returns an observation's
+  stored predictions.** Each observe that predicts stores them under its
+  `unique_id` for the session TTL; the documented parameter was ignored and
+  the current predictions came back instead. Unknown or expired ids return
+  404; a Redis failure returns 503.
 - **An equivalence check for changes that should alter nothing.**
   `tests/livestack/equivalence.py` runs a fixed API scenario (about 350 steps
   over all workers) against two builds on the live-test stack and compares

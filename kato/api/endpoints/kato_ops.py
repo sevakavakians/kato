@@ -13,8 +13,6 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
 from kato.api.schemas.kato_ops import (
-    DeprecatedCognitionDataResponse,
-    DeprecatedPerceptDataResponse,
     PatternCountResponse,
     PatternResponse,
     SymbolAffinitiesResponse,
@@ -107,7 +105,6 @@ async def get_pattern_count(
         raise HTTPException(status_code=500, detail=f"Pattern count retrieval failed: {str(e)}")
 
 
-@router.get("/percept-data", deprecated=True, response_model=DeprecatedPerceptDataResponse)
 async def get_percept_data(
     request: Request,
     node_id: Optional[str] = Query(None, description="Node identifier")
@@ -139,7 +136,6 @@ async def get_percept_data(
     }
 
 
-@router.get("/cognition-data", deprecated=True, response_model=DeprecatedCognitionDataResponse)
 async def get_cognition_data(
     request: Request,
     node_id: Optional[str] = Query(None, description="Node identifier")

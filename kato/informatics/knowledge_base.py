@@ -411,7 +411,7 @@ class SuperKnowledgeBase:
             metadata = {}
 
         try:
-            logger.info(f"[HYBRID] learnPattern() called for {pattern_object.name}")
+            logger.debug(f"[HYBRID] learnPattern() called for {pattern_object.name}")
 
             # A pattern's identity is the SHA1 of its data, so re-observing the
             # same sequence yields the same hash. Without this guard, learning
@@ -516,7 +516,7 @@ class SuperKnowledgeBase:
                 # Update per-symbol affinity with averaged emotives
                 self._update_symbol_affinity(emotives, symbol_counts, pattern_object.name)
 
-                logger.info(f"[HYBRID] Successfully learned new pattern {pattern_object.name} to ClickHouse + Redis")
+                logger.debug(f"[HYBRID] Successfully learned new pattern {pattern_object.name} to ClickHouse + Redis")
                 return True  # New pattern
 
             # Pattern already exists - atomic INCR, merge emotives/metadata.

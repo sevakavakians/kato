@@ -1109,22 +1109,24 @@ return 0
             unique_id: Unique identifier for prediction state
 
         Returns:
-            List of prediction dictionaries (empty list if not found)
+            List of prediction dictionaries (empty list if none are stored)
 
         Raises:
-            Exception: If retrieval fails
+            StorageError: If Redis cannot answer. "Not found" and "could not
+                look" are different answers, so a failed read is not an
+                empty list.
         """
+        prediction_key = f"{self.kb_id}:prediction:{unique_id}"
         try:
-            prediction_key = f"{self.kb_id}:prediction:{unique_id}"
             predictions = self.client.get(prediction_key)
-
-            if predictions:
-                return json.loads(predictions)
-            return []
-
         except Exception as e:
-            logger.error(f"Failed to get predictions for unique_id {unique_id}: {e}")
-            return []
+            from kato.exceptions import StorageError
+
+            raise StorageError(
+                storage_type="redis", operation="read stored predictions", resource_id=unique_id,
+                message=f"Could not read the stored predictions for {unique_id}: {e}",
+            ) from e
+        return json.loads(predictions) if predictions else []
 
     def delete_all_predictions(self) -> int:
         """

@@ -18,8 +18,6 @@ from kato.searches.pattern_search import PatternSearcher
 
 @pytest.fixture
 def searcher(monkeypatch):
-    monkeypatch.setenv('KATO_USE_BLOOM_FILTER', 'false')
-    monkeypatch.setenv('KATO_USE_REDIS_CACHE', 'false')
     return PatternSearcher(
         kb_id='test_learn_upkeep',
         max_predictions=10,

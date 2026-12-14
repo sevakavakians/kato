@@ -81,9 +81,9 @@ it re-applies them as well as the constructor settings.
 `clear_all()` is destructive and node-scoped: it wipes learned patterns shared
 by every session on the same `node_id`, not just this client's STM.
 
-`get_node_percept_data()` / `get_node_cognition_data()` wrap the deprecated
-node-scoped routes, which the server answers with an empty payload. Use
-`get_percept_data()` / `get_cognition_data()` instead.
+Percept and cognition data are per session: `get_percept_data()` /
+`get_cognition_data()` read `/sessions/{session_id}/percept-data` and
+`/cognition-data`.
 
 **Run Example**:
 ```bash

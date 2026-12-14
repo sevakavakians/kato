@@ -218,7 +218,7 @@ def compute_recall_bound(
         # Drop to the length window alone rather than truncating the token list.
         # A partial list under-counts ``common`` and would make the overlap
         # predicate reject genuine matches.
-        logger.info(
+        logger.debug(
             "Recall bound: token overlap skipped (%d tokens, %d bytes); using length window only",
             len(state_tokens), token_bytes
         )

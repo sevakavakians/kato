@@ -19,14 +19,14 @@ import pytest
 from kato.storage.aggregation_pipelines import OptimizedQueryManager
 
 
-class _RecordingPipelines:
+class _RecordingLoader:
     """Counts how many times the expensive symbol load actually runs."""
 
     def __init__(self, table):
         self.table = table
         self.loads = 0
 
-    def get_all_symbols_optimized(self, collection):
+    def __call__(self):
         self.loads += 1
         return dict(self.table)
 
@@ -35,7 +35,7 @@ class _RecordingPipelines:
 def manager():
     mgr = OptimizedQueryManager.__new__(OptimizedQueryManager)
     mgr.superkb = None
-    mgr.pipelines = _RecordingPipelines({"a": {"frequency": 1}})
+    mgr._load_symbol_table = _RecordingLoader({"a": {"frequency": 1}})
     mgr._symbol_cache = {}
     mgr._cache_valid = False
     mgr._cached_stats_version = None
@@ -43,52 +43,52 @@ def manager():
 
 
 def test_same_version_reuses_the_cache(manager):
-    manager.get_all_symbols_optimized(None, stats_version=7)
-    manager.get_all_symbols_optimized(None, stats_version=7)
-    manager.get_all_symbols_optimized(None, stats_version=7)
-    assert manager.pipelines.loads == 1, "an unchanged version must not reload"
+    manager.get_all_symbols_optimized(stats_version=7)
+    manager.get_all_symbols_optimized(stats_version=7)
+    manager.get_all_symbols_optimized(stats_version=7)
+    assert manager._load_symbol_table.loads == 1, "an unchanged version must not reload"
 
 
 def test_changed_version_reloads(manager):
-    manager.get_all_symbols_optimized(None, stats_version=7)
-    manager.get_all_symbols_optimized(None, stats_version=8)
-    assert manager.pipelines.loads == 2, (
+    manager.get_all_symbols_optimized(stats_version=7)
+    manager.get_all_symbols_optimized(stats_version=8)
+    assert manager._load_symbol_table.loads == 2, (
         "a version bumped by another process must invalidate this process's cache")
     assert manager._cached_stats_version == 8
 
 
 def test_version_going_backwards_also_reloads(manager):
     """Not just '>'. Any difference means the data is not what we cached."""
-    manager.get_all_symbols_optimized(None, stats_version=9)
-    manager.get_all_symbols_optimized(None, stats_version=4)
-    assert manager.pipelines.loads == 2
+    manager.get_all_symbols_optimized(stats_version=9)
+    manager.get_all_symbols_optimized(stats_version=4)
+    assert manager._load_symbol_table.loads == 2
 
 
 def test_no_version_keeps_local_only_behaviour(manager):
     """Callers with no version to hand still get the old memoisation."""
-    manager.get_all_symbols_optimized(None)
-    manager.get_all_symbols_optimized(None)
-    assert manager.pipelines.loads == 1
+    manager.get_all_symbols_optimized()
+    manager.get_all_symbols_optimized()
+    assert manager._load_symbol_table.loads == 1
 
 
 def test_unversioned_load_marks_the_stamp_unknown(manager):
     """An unversioned load must not leave a stamp a later reader would trust."""
-    manager.get_all_symbols_optimized(None, stats_version=5)
+    manager.get_all_symbols_optimized(stats_version=5)
     manager.invalidate_caches()
     manager.get_symbol_frequencies_batch = None  # not under test
     # Simulate the unversioned population path.
     manager._symbol_cache = {"a": {"frequency": 1}}
     manager._cache_valid = True
     manager._cached_stats_version = None
-    before = manager.pipelines.loads
-    manager.get_all_symbols_optimized(None, stats_version=5)
-    assert manager.pipelines.loads == before + 1, (
+    before = manager._load_symbol_table.loads
+    manager.get_all_symbols_optimized(stats_version=5)
+    assert manager._load_symbol_table.loads == before + 1, (
         "a cache loaded without a version must be revalidated, not trusted")
 
 
 def test_local_invalidation_still_works(manager):
-    manager.get_all_symbols_optimized(None, stats_version=3)
+    manager.get_all_symbols_optimized(stats_version=3)
     manager.invalidate_caches()
-    manager.get_all_symbols_optimized(None, stats_version=3)
-    assert manager.pipelines.loads == 2
+    manager.get_all_symbols_optimized(stats_version=3)
+    assert manager._load_symbol_table.loads == 2
     assert manager._cached_stats_version == 3

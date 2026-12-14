@@ -16,6 +16,7 @@ from kato.exceptions import (
     StorageError,
     ValidationError,
 )
+from kato.storage.identifiers import strip_pattern_prefix
 from kato.workers.pattern_processor import PredictionResult
 
 logger = logging.getLogger('kato.workers.pattern_operations')
@@ -45,10 +46,6 @@ class PatternOperations:
         self.pattern_processor = pattern_processor
         self.vector_processor = vector_processor
         self.memory_manager = memory_manager
-
-        # Quick access to knowledge base collections (hybrid architecture)
-        self.patterns_kb = pattern_processor.superkb.patterns_kb
-        self.predictions_kb = pattern_processor.superkb.predictions_kb
 
         logger.debug("PatternOperations initialized")
 
@@ -114,8 +111,8 @@ class PatternOperations:
             PatternProcessingError: If pattern retrieval fails
         """
         try:
-            # Strip the PTRN| prefix if present: storage uses the bare hash
-            clean_name = pattern_id[5:] if pattern_id.startswith('PTRN|') else pattern_id
+            # Storage uses the bare hash
+            clean_name = strip_pattern_prefix(pattern_id)
 
             pattern = self.pattern_processor.superkb.getPattern(clean_name)
 
@@ -163,8 +160,7 @@ class PatternOperations:
             PatternProcessingError: If deletion fails
         """
         try:
-            # Strip PTRN| prefix if present
-            clean_name = name[5:] if name.startswith('PTRN|') else name
+            clean_name = strip_pattern_prefix(name)
 
             # Delete from pattern processor (RAM and DB)
             result = self.pattern_processor.delete_pattern(clean_name)
@@ -204,8 +200,7 @@ class PatternOperations:
             PatternProcessingError: If update fails
         """
         try:
-            # Strip PTRN| prefix if present
-            clean_name = name[5:] if name.startswith('PTRN|') else name
+            clean_name = strip_pattern_prefix(name)
 
             # Validate parameters
             if frequency is not None and frequency < 0:
@@ -244,9 +239,7 @@ class PatternOperations:
         Returns:
             List of prediction dictionaries (empty if none are stored)
         """
-        predictions = []
-        for document in self.predictions_kb.find({'unique_id': unique_id}):
-            predictions.extend(document.get('predictions', []))
+        predictions = list(self.pattern_processor.superkb.redis_writer.get_predictions(unique_id))
 
         # A stored snapshot may predate a retirement, so apply the barrier on the
         # way out rather than trusting what was cached.
@@ -288,7 +281,7 @@ class PatternOperations:
                 writer = self.pattern_processor.superkb.clickhouse_writer
                 writer.flush_if_pending()
                 writer.flush_async_insert_queue()
-            count = self.patterns_kb.count_documents({})
+            count = self.pattern_processor.superkb.clickhouse_writer.count_patterns()
             logger.debug(f"Pattern count: {count}")
             return count
         except Exception as e:

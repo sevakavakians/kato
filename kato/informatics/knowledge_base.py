@@ -58,233 +58,11 @@ class SuperKnowledgeBase:
                 clickhouse_writer=self.clickhouse_writer,
             )
 
-            # Set emotives tracking and observation counts
-            self.emotives_available = set()
-            self.total_utility = None
-            self.total_information = None
-            self.entropy = None
-            self.histogram = None
-            self.patterns_observation_count = 0
-
-            # Create backward-compatible interfaces for MongoDB collections
-            # These allow existing code to work without changes during migration
-            self.patterns_kb = self._create_patterns_kb_interface()
-            self.symbols_kb = self._create_symbols_kb_interface()
-            self.metadata = self._create_metadata_interface()
-            self.predictions_kb = self._create_predictions_kb_interface()
-
             logger.info(f"SuperKnowledgeBase initialized for {self.id} with ClickHouse + Redis")
         except Exception as e:
             logger.error(f"FAILED! Exception: {e}")
             raise Exception(f"\nFAILED! KnowledgeBase Exception: {e}")
         return
-
-    def _create_patterns_kb_interface(self):
-        """Create a duck-typed interface for patterns_kb to maintain backward compatibility."""
-        class PatternsKBInterface:
-            def __init__(self, parent):
-                self.parent = parent
-                self.learnPattern = parent.learnPattern
-
-            def count_documents(self, query):
-                """Count patterns (for backward compatibility)."""
-                return self.parent.clickhouse_writer.count_patterns()
-
-            def delete_many(self, query):
-                """Delete all patterns (delegates to clear_all_memory)."""
-                self.parent.clickhouse_writer.delete_all_patterns()
-                return type('DeleteResult', (), {'deleted_count': 0})()
-
-            def __pkb_repr__(self):
-                count = self.parent.clickhouse_writer.count_patterns()
-                return f"{{KB| objects: {count} }}"
-
-        return PatternsKBInterface(self)
-
-    def _create_symbols_kb_interface(self):
-        """Create a Redis-backed interface for symbols_kb to maintain backward compatibility."""
-        class SymbolsKBInterface:
-            def __init__(self, parent):
-                self.parent = parent
-
-            def find_one(self, filter, **kwargs):
-                """
-                Find one symbol matching filter.
-
-                Args:
-                    filter: Query dict, e.g., {"name": "symbol1"}
-
-                Returns:
-                    Symbol document dict or None
-                """
-                if 'name' not in filter:
-                    raise ValueError("symbols_kb.find_one() requires 'name' in filter")
-
-                symbol_name = filter['name']
-                return self.parent.redis_writer.get_symbol_stats(symbol_name)
-
-            def find(self, filter=None, projection=None, **kwargs):
-                """
-                Find all symbols matching filter.
-
-                Args:
-                    filter: Query dict (currently ignored, returns all)
-                    projection: Field projection (currently ignored)
-
-                Returns:
-                    List of symbol documents
-                """
-                # Get all symbols from Redis
-                symbols_dict = self.parent.redis_writer.get_all_symbols_batch()
-                # Convert to list of documents
-                return list(symbols_dict.values())
-
-            def aggregate(self, pipeline, **kwargs):
-                """
-                Aggregate query for symbols (used by aggregation_pipelines.py).
-
-                For now, this delegates to get_all_symbols_batch and mimics
-                the aggregation behavior by returning symbol documents.
-
-                Args:
-                    pipeline: Aggregation pipeline (currently simplified)
-
-                Returns:
-                    List of symbol documents
-                """
-                # For the get_all_symbols_optimized use case, just return all symbols
-                # The pipeline typically does projection and sorting
-                symbols_dict = self.parent.redis_writer.get_all_symbols_batch()
-                return list(symbols_dict.values())
-
-            def count_documents(self, query):
-                """
-                Count symbols.
-
-                Returns:
-                    Number of unique symbols tracked
-                """
-                symbols_dict = self.parent.redis_writer.get_all_symbols_batch()
-                return len(symbols_dict)
-
-            def delete_many(self, query):
-                """
-                Delete all symbols (part of clear_all_memory).
-                Symbol keys are deleted when clear_all_memory is called.
-
-                Returns:
-                    DeleteResult with deleted_count
-                """
-                # Symbols are deleted as part of redis_writer.delete_all_metadata()
-                # which is called by clear_all_memory()
-                return type('DeleteResult', (), {'deleted_count': 0})()
-
-            def update_one(self, filter, update, **kwargs):
-                """
-                Update symbol (legacy method, not used in hybrid architecture).
-                Symbol updates happen in RedisWriter.batch_update_symbol_stats.
-
-                Returns:
-                    UpdateResult indicating no-op
-                """
-                # Symbol updates happen in RedisWriter.batch_update_symbol_stats;
-                # this method exists for backward compatibility but is a no-op
-                logger.warning("symbols_kb.update_one() is a no-op; symbol statistics are "
-                               "updated by RedisWriter.batch_update_symbol_stats")
-                return type('UpdateResult', (), {'matched_count': 0, 'modified_count': 0})()
-
-        return SymbolsKBInterface(self)
-
-    def _create_metadata_interface(self):
-        """Create Redis-backed metadata interface for global totals."""
-        class MetadataInterface:
-            def __init__(self, parent):
-                self.parent = parent
-
-            def find_one(self, filter, **kwargs):
-                """
-                Return global metadata matching MongoDB interface.
-
-                Expected usage: metadata.find_one({"class": "totals"})
-                Returns dict with total_symbols_in_patterns_frequencies and total_pattern_frequencies
-                """
-                if filter.get("class") == "totals":
-                    return self.parent.redis_writer.get_global_metadata()
-                return None
-
-            def update_one(self, filter, update, **kwargs):
-                """
-                Update global metadata (no-op for now, updates happen via increment methods).
-                """
-                return type('UpdateResult', (), {'matched_count': 0, 'modified_count': 0})()
-
-            def delete_many(self, query):
-                """Delete metadata (handled by clear_all_memory)."""
-                return type('DeleteResult', (), {'deleted_count': 0})()
-
-            def count_documents(self, query):
-                """Stub for count_documents."""
-                return 0
-
-        return MetadataInterface(self)
-
-    def _create_predictions_kb_interface(self):
-        """Create Redis-backed predictions interface for storing predictions by unique_id."""
-        class PredictionsKBInterface:
-            def __init__(self, parent):
-                self.parent = parent
-
-            def insert_one(self, document):
-                """
-                Store predictions with unique_id.
-
-                Expected document format: {'unique_id': str, 'predictions': list}
-
-                Returns:
-                    InsertResult with inserted_id
-                """
-                if 'unique_id' not in document or 'predictions' not in document:
-                    logger.warning("predictions_kb.insert_one() called without 'unique_id' or 'predictions'")
-                    return type('InsertResult', (), {'inserted_id': None})()
-
-                unique_id = document['unique_id']
-                predictions = document['predictions']
-
-                self.parent.redis_writer.write_prediction(unique_id, predictions)
-                return type('InsertResult', (), {'inserted_id': unique_id})()
-
-            def find(self, filter=None, **kwargs):
-                """
-                Find predictions matching filter.
-
-                Expected filter format: {'unique_id': str}
-
-                Returns:
-                    List of prediction documents (each with 'unique_id' and 'predictions')
-                """
-                if not filter or 'unique_id' not in filter:
-                    # Return empty list if no unique_id specified
-                    return []
-
-                unique_id = filter['unique_id']
-                predictions = self.parent.redis_writer.get_predictions(unique_id)
-
-                if predictions:
-                    # Return list of documents matching MongoDB format
-                    return [{'unique_id': unique_id, 'predictions': predictions}]
-                return []
-
-            def delete_many(self, query):
-                """
-                Delete all predictions (called during memory clear).
-
-                Returns:
-                    DeleteResult with deleted_count
-                """
-                deleted_count = self.parent.redis_writer.delete_all_predictions()
-                return type('DeleteResult', (), {'deleted_count': deleted_count})()
-
-        return PredictionsKBInterface(self)
 
     def clear_all_memory(self):
         """
@@ -321,15 +99,7 @@ class SuperKnowledgeBase:
         return
 
     def __repr__(self):
-        return f"{{Patterns: {self.patterns_kb.count_documents({})}, information: {self.total_information}, entropy: {self.entropy}}}"
-
-    def __pkb_repr__(self):
-        return f"{{KB| objects: {self.patterns_kb.count_documents({})} }}"
-
-    def __vkb_repr__(self):
-        return "{KB| vectors: 0 }"  # Vectors now handled by modern vector store
-
-    # learnVector method removed - vectors now handled by modern vector store
+        return f"<SuperKnowledgeBase {self.id}>"
 
     def _update_symbol_affinity(self, emotives, symbol_counts, pattern_name):
         """Update per-symbol affinity by summing averaged emotives into each symbol's running total.
@@ -423,15 +193,6 @@ class SuperKnowledgeBase:
                 [pattern_object.name]
             ):
                 raise RetiredPatternError(pattern_object.name, kb_id=self.id)
-
-            # Track available emotives
-            if emotives:
-                # Extract all emotive keys from rolling window list
-                if isinstance(emotives, list):
-                    for emotive_dict in emotives:
-                        if isinstance(emotive_dict, dict):
-                            self.emotives_available.update(emotive_dict.keys())
-                # No filtering needed - store raw list as rolling window
 
             # The pattern's stored metadata row, read BEFORE anything is
             # written, whenever this learn has emotives or metadata to merge

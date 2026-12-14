@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections import Counter, OrderedDict
 from itertools import chain
-from math import log2
 from os import environ
 from typing import Any, NamedTuple, Optional, Union
 
@@ -16,6 +15,8 @@ from kato.informatics.metrics import (
     average_emotives,
     global_normalized_entropy,
     normalized_entropy,
+    shannon_entropy,
+    term_frequencies,
 )
 from kato.informatics.prediction_metrics import (
     NodeStatistics,
@@ -34,7 +35,12 @@ from kato.storage.connection_manager import (
     OptimizedConnectionManager,
     get_connection_manager,
 )
-from kato.storage.identifiers import validate_kb_id, validate_pattern_name
+from kato.storage.identifiers import (
+    normalize_pattern_name,
+    validate_kb_id,
+    validate_pattern_name,
+)
+from kato.storage.redis_writer import drop_retired_predictions
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
@@ -119,8 +125,6 @@ class PatternProcessor:
         max_pattern_length: Maximum allowed pattern length.
         persistence: Number of events to retain in memory.
         recall_threshold: Minimum similarity threshold for pattern matching.
-        STM: Short-term memory deque containing observed events.
-        predictions_kb: Redis-backed interface for storing predictions.
     """
     def __init__(self, settings=None, **kwargs: Any) -> None:
         logger.debug("Starting PatternProcessor...")
@@ -278,7 +282,6 @@ class PatternProcessor:
         # Initialize metrics cache
 
         self.predict = True
-        self.predictions_kb = self.superkb.predictions_kb
         self.target_class = None
         self.target_class_candidates = []
         # Per-session searchers, built from each session's stored configuration and
@@ -296,15 +299,12 @@ class PatternProcessor:
 
         # Delete all patterns from ClickHouse for this processor
         # This ensures test isolation and prevents pattern contamination
-        self.superkb.patterns_kb.delete_many({})
+        self.superkb.clickhouse_writer.delete_all_patterns()
         logger.info(f"Deleted all patterns for processor {self.kb_id}")
 
-        # Also clear symbols and predictions
-        self.superkb.symbols_kb.delete_many({})
-        self.superkb.predictions_kb.delete_many({})
+        # Also clear the stored predictions
+        self.superkb.redis_writer.delete_all_predictions()
 
-        self.superkb.patterns_observation_count = 0
-        self.superkb.symbols_observation_count = 0
         # Invalidate caches since all data was cleared
         self.query_manager.invalidate_caches()
         return
@@ -340,7 +340,7 @@ class PatternProcessor:
         if len(pattern) <= 1:  # Pattern.__len__ counts symbols, not events
             return None
 
-        x = self.patterns_kb.learnPattern(
+        x = self.superkb.learnPattern(
             pattern,
             emotives=list(emotives),
             metadata=accumulate_metadata(metadata) if metadata else {}
@@ -455,12 +455,7 @@ class PatternProcessor:
 
             symbol_counts = Counter(pattern_symbols)
 
-            # Shannon entropy: H = -Σ (p_i * log2(p_i))
-            entropy_val = 0.0
-            for count in symbol_counts.values():
-                if count > 0:
-                    p = count / pattern_length
-                    entropy_val -= p * log2(p)
+            entropy_val = shannon_entropy(symbol_counts, pattern_length)
 
             # The prediction-time fallback calls the same two functions on the
             # same full pattern, so a pattern reports the same value whether or
@@ -470,11 +465,7 @@ class PatternProcessor:
                 pattern_symbols, symbol_probability_cache, total_symbols
             )
 
-            # TF vector: {symbol: count / pattern_length}
-            tf_vector = {
-                symbol: count / pattern_length
-                for symbol, count in symbol_counts.items()
-            }
+            tf_vector = term_frequencies(symbol_counts, pattern_length)
 
             metrics_batch.append({
                 'pattern_name': pattern_name,
@@ -627,10 +618,7 @@ class PatternProcessor:
 
             # Store predictions for async retrieval
             if predictions:
-                self.predictions_kb.insert_one({
-                    'unique_id': current_unique_id,
-                    'predictions': predictions
-                })
+                self.superkb.redis_writer.write_prediction(current_unique_id, predictions)
             return predictions
 
         # Return empty predictions if state is too short
@@ -932,7 +920,7 @@ class PatternProcessor:
             requested = []
             for name in pattern_names:
                 try:
-                    requested.append(redis_writer.normalize_pattern_name(name))
+                    requested.append(normalize_pattern_name(name))
                 except (TypeError, ValueError) as e:
                     failed[str(name)] = str(e)
             # De-duplicate but keep the caller's order, so a repeated id is not
@@ -1129,7 +1117,7 @@ class PatternProcessor:
 
         vectors_by_pattern: dict[str, set[str]] = {}
         for name in names:
-            normalized = redis_writer.normalize_pattern_name(name)
+            normalized = normalize_pattern_name(name)
             snapshot = records.get(normalized, {}).get('snapshot') or {}
             vectors_by_pattern[name] = {
                 symbol for symbol in (snapshot.get('symbol_counts') or {})
@@ -1239,26 +1227,7 @@ class PatternProcessor:
         Costs one EXISTS on a node with no tombstones. Subtractive, and order
         among survivors is preserved.
         """
-        if not predictions:
-            return predictions
-        names = [
-            prediction.get('name')
-            for prediction in predictions
-            if isinstance(prediction, dict) and prediction.get('name')
-        ]
-        if not names:
-            return predictions
-
-        retired = self.superkb.redis_writer.get_retired_pattern_ids(names)
-        if not retired:
-            return predictions
-
-        def is_active(prediction):
-            name = prediction.get('name') or ''
-            clean = name[5:] if name.startswith('PTRN|') else name
-            return clean not in retired
-
-        return [prediction for prediction in predictions if is_active(prediction)]
+        return drop_retired_predictions(predictions, self.superkb.redis_writer)
 
     def _single_symbol_candidates(
         self,
@@ -1613,10 +1582,10 @@ class PatternProcessor:
             # Load all symbols (cached by QueryManager, validated against the
             # version above so a write from another worker invalidates it too).
             symbol_cache = self.query_manager.get_all_symbols_optimized(
-                self.superkb.symbols_kb, stats_version=stats_version
+                stats_version=stats_version
             )
             total_symbols = len(symbol_cache)
-            logger.debug(f"Loaded {total_symbols} symbols using optimized aggregation pipeline (async)")
+            logger.debug(f"Symbol table: {total_symbols} symbols (stats version {stats_version})")
 
             node = NodeStatistics(
                 symbol_cache,
@@ -1700,12 +1669,7 @@ class PatternProcessor:
                     # whole pattern exactly as finalize_training does -- not over
                     # `present`, which is only the matched events and gave the same
                     # pattern a different value before and after finalization.
-                    # Shannon entropy (log base 2)
-                    entropy_val = 0.0
-                    for count in symbol_counts.values():
-                        if count > 0:
-                            p = count / pattern_length
-                            entropy_val -= p * log2(p)
+                    entropy_val = shannon_entropy(symbol_counts, pattern_length)
                     normalized_entropy_val = normalized_entropy(pattern_symbols, total_symbols)
                     # The whole symbol table, as finalize_training uses: every
                     # symbol of the pattern has its own share of the node's
@@ -1725,7 +1689,7 @@ class PatternProcessor:
                 # same shares counted from the pattern.
                 tf_vector = precomp.get('tf_vector') if precomp else None
                 if not tf_vector:
-                    tf_vector = {symbol: count / pattern_length for symbol, count in symbol_counts.items()}
+                    tf_vector = term_frequencies(symbol_counts, pattern_length)
 
                 prediction.update({
                     'entropy': entropy_val,

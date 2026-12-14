@@ -21,6 +21,14 @@ KB_ID_RE = re.compile(r'^[A-Za-z0-9_]{1,60}$')
 PATTERN_NAME_RE = re.compile(r'^[0-9a-f]{40}$')
 
 
+# Pattern names per ClickHouse statement. Every statement that names patterns
+# expands them into its text as an IN list (~42 bytes each, quoted), and
+# ClickHouse rejects a statement over max_query_size (262144 bytes by default),
+# so each such read or delete is chunked at this size whatever a caller asks for.
+# 500 names is ~21 KB, far under the limit with room for the rest of the query.
+PATTERN_NAMES_PER_STATEMENT = 500
+
+
 class UnsafeIdentifierError(ValueError):
     """Raised when an identifier would be unsafe to inline into SQL text."""
 
@@ -49,6 +57,33 @@ def validate_pattern_name(name: str) -> str:
             f"pattern name must be a 40-character SHA1 hex digest, got {name!r}"
         )
     return name
+
+
+# Pattern names are stored as the bare SHA1. 'PTRN|' + name is the display form
+# (Pattern.__repr__, learn responses); API callers may send either.
+PATTERN_PREFIX = 'PTRN|'
+
+
+def strip_pattern_prefix(name: str) -> str:
+    """Return ``name`` without a leading 'PTRN|'; any other string unchanged."""
+    return name[len(PATTERN_PREFIX):] if name.startswith(PATTERN_PREFIX) else name
+
+
+def normalize_pattern_name(pattern_name: str) -> str:
+    """Return the storage hash for a pattern ID given in either form.
+
+    Unlike :func:`strip_pattern_prefix`, refuses what cannot name a pattern.
+
+    Raises:
+        TypeError: if ``pattern_name`` is not a string.
+        ValueError: if nothing is left once the prefix is removed.
+    """
+    if not isinstance(pattern_name, str):
+        raise TypeError("pattern ID must be a string")
+    clean_name = strip_pattern_prefix(pattern_name)
+    if not clean_name:
+        raise ValueError("pattern ID cannot be empty")
+    return clean_name
 
 
 def is_valid_kb_id(kb_id: str) -> bool:

@@ -20,13 +20,11 @@ from typing import Any
 
 from datasketch import MinHash
 
-from kato.storage.identifiers import validate_kb_id, validate_pattern_name
-
-# Pattern names per metadata query. They are expanded into the statement text as
-# an IN list (~42 bytes each quoted) and ClickHouse rejects a statement over
-# max_query_size, so every read chunks at this size regardless of what a caller
-# asks for.
-METADATA_QUERY_CHUNK = 500
+from kato.storage.identifiers import (
+    PATTERN_NAMES_PER_STATEMENT,
+    validate_kb_id,
+    validate_pattern_name,
+)
 
 # Optional xxhash for faster MinHash computation (~3-5x speedup)
 try:
@@ -638,8 +636,8 @@ class ClickHouseWriter:
         # ClickHouse rejects anything over max_query_size (262144 bytes) -- at
         # ~42 bytes per quoted SHA1 that is roughly 6000 names.
         merged: dict[str, dict] = {}
-        for start in range(0, len(names), METADATA_QUERY_CHUNK):
-            chunk = names[start:start + METADATA_QUERY_CHUNK]
+        for start in range(0, len(names), PATTERN_NAMES_PER_STATEMENT):
+            chunk = names[start:start + PATTERN_NAMES_PER_STATEMENT]
             try:
                 merged.update(self._query_metadata_chunk(chunk))
             except Exception as e:
@@ -664,7 +662,7 @@ class ClickHouseWriter:
         return merged
 
     def _query_metadata_chunk(self, names: list[str]) -> dict[str, dict]:
-        """One metadata query for at most METADATA_QUERY_CHUNK names. Raises on failure."""
+        """One metadata query for at most PATTERN_NAMES_PER_STATEMENT names. Raises on failure."""
         result = self.client.query(
             """
             SELECT
@@ -730,12 +728,6 @@ class ClickHouseWriter:
             logger.error(f"Failed to delete metadata for pattern {name}: {e}")
             return False
 
-    # ClickHouse mutations are per-statement heavyweight operations, so purge
-    # batches names rather than issuing one per pattern. Chunked because a WHERE
-    # name IN (...) of unbounded width eventually exceeds the server's query
-    # size limit, and a rejected statement deletes nothing.
-    _PURGE_CHUNK_SIZE = 500
-
     def purge_patterns(self, names: list[str]) -> int:
         """Irreversibly delete pattern rows and their metadata for this kb_id.
 
@@ -773,8 +765,11 @@ class ClickHouseWriter:
         # this predicate is assembled as text; keeping the table names literal
         # means the only interpolated values are the allowlist-validated kb_id and
         # SHA1 names above, which is the project rule for statement text.
-        for start in range(0, len(safe_names), self._PURGE_CHUNK_SIZE):
-            chunk = safe_names[start:start + self._PURGE_CHUNK_SIZE]
+        # ClickHouse mutations are per-statement heavyweight operations, so
+        # purge batches names rather than issuing one per pattern; a rejected
+        # (oversized) statement would delete nothing.
+        for start in range(0, len(safe_names), PATTERN_NAMES_PER_STATEMENT):
+            chunk = safe_names[start:start + PATTERN_NAMES_PER_STATEMENT]
             name_list = ', '.join(f"'{name}'" for name in chunk)
             predicate = f"DELETE WHERE kb_id = '{safe_kb_id}' AND name IN ({name_list})"
             self.client.command(f"ALTER TABLE kato.patterns_data {predicate}")
@@ -832,8 +827,8 @@ class ClickHouseWriter:
         # Both queries are constant text with bound parameters -- no table name is
         # interpolated, so nothing here is assembled from a variable.
         present: set[str] = set()
-        for start in range(0, len(names), self._PURGE_CHUNK_SIZE):
-            chunk = names[start:start + self._PURGE_CHUNK_SIZE]
+        for start in range(0, len(names), PATTERN_NAMES_PER_STATEMENT):
+            chunk = names[start:start + PATTERN_NAMES_PER_STATEMENT]
             parameters = {'kb_id': self.kb_id, 'names': chunk}
             for result in (
                 self.client.query(

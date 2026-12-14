@@ -63,8 +63,8 @@ def make_pattern_processor():
     processor.name = 'test-PatternProcessor'
     processor.id = 'test-node'
     processor.stm_mode = 'CLEAR'
-    processor.patterns_kb = Mock()
-    processor.patterns_kb.learnPattern.return_value = True
+    processor.superkb = Mock()
+    processor.superkb.learnPattern.return_value = True
     processor.patterns_searcher = Mock()
     processor.query_manager = Mock()
     processor._global_metadata_cache = None
@@ -162,7 +162,7 @@ def test_own_vctr_to_window_id_is_learnable_through_session_mode():
     assert not hasattr(pattern_processor, 'STM')
     pattern_name = pattern_operations.learn_pattern_from(window_result['stm'], [], [])
 
-    learned_pattern = pattern_processor.patterns_kb.learnPattern.call_args.args[0]
+    learned_pattern = pattern_processor.superkb.learnPattern.call_args.args[0]
     assert pattern_name.startswith('PTRN|')
     assert learned_pattern.pattern_data == [[own_vctr], [window_id]]
     vector_processor.vector_indexer.findNearestPoints.assert_not_called()

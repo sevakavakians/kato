@@ -103,7 +103,6 @@ class Node:
         processor.name = processor.kb_id = 'scoring_order_test_kato'
         processor.target_class_candidates = None
         processor.superkb = SimpleNamespace(
-            symbols_kb=None,
             clickhouse_writer=SimpleNamespace(ensure_visible=lambda version: None),
             redis_writer=SimpleNamespace(
                 get_global_metadata=lambda: self.totals,
@@ -112,7 +111,7 @@ class Node:
             ),
         )
         processor.query_manager = SimpleNamespace(
-            get_all_symbols_optimized=lambda collection, stats_version=None: self.symbol_table)
+            get_all_symbols_optimized=lambda stats_version=None: self.symbol_table)
         processor._compute_affinity_weights = lambda *args, **kwargs: None
         return processor
 

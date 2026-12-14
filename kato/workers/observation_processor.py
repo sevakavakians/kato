@@ -174,7 +174,8 @@ class ObservationProcessor:
         vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
         staging_ttl: Optional[int] = None,
         sort: Optional[bool] = None,
-    ) -> list[str]:
+        include_search_results: bool = False,
+    ) -> tuple[list[str], Optional[dict[str, Any]]]:
         """
         Process vectors through vector processor to get symbolic representations.
 
@@ -182,9 +183,15 @@ class ObservationProcessor:
             vector_data: List of vector embeddings
             vector_event_mode: Whether vector events contain neighbors plus self or only self
             vector_search_limit: Maximum number of nearest vectors to retrieve
+            staging_ttl: How long the vectors wait in staging for their learn
+            sort: This request's sort_symbols, else the processor's
+            include_search_results: Also return the request-local nearest-neighbor
+                diagnostics (the session's return_vector_search_results)
 
         Returns:
-            List of vector-derived symbols (e.g., ['VCTR|hash1', 'VCTR|hash2'])
+            (symbols, diagnostics): the vector-derived symbols (e.g.
+            ['VCTR|hash1', 'VCTR|hash2']), and the search diagnostics when
+            include_search_results is set, else None
 
         Raises:
             VectorDimensionError: If vector dimensions are invalid
@@ -192,59 +199,25 @@ class ObservationProcessor:
         """
         try:
             if not vector_data:
-                return []
+                return [], ({} if include_search_results else None)
 
-            # Process vectors to get symbolic names
-            symbols = self.vector_processor.process(
-                vector_data,
-                vector_event_mode=vector_event_mode,
-                vector_search_limit=vector_search_limit,
-                staging_ttl=staging_ttl,
-            )
+            options = {
+                'vector_event_mode': vector_event_mode,
+                'vector_search_limit': vector_search_limit,
+                'staging_ttl': staging_ttl,
+            }
+            if include_search_results:
+                symbols, diagnostics = self.vector_processor.process_with_diagnostics(
+                    vector_data, **options)
+            else:
+                symbols = self.vector_processor.process(vector_data, **options)
+                diagnostics = None
 
             # Sort if configured (this request's setting, else the processor's)
             if symbols and (self.sort_symbols if sort is None else sort):
                 symbols.sort()
 
             logger.debug(f"Processed {len(vector_data)} vectors into {len(symbols)} symbols")
-            return symbols
-
-        except VectorDimensionError:
-            raise  # a client error (400), not a failure to process
-        except Exception as e:
-            raise ObservationError(
-                f"Failed to process vectors: {str(e)}",
-                observation_data={"vector_count": len(vector_data)}
-            )
-
-    def process_vectors_with_diagnostics(
-        self,
-        vector_data: list[list[float]],
-        vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
-        vector_search_limit: int = DEFAULT_VECTOR_SEARCH_LIMIT,
-        staging_ttl: Optional[int] = None,
-        sort: Optional[bool] = None,
-    ) -> tuple[list[str], dict[str, Any]]:
-        """Process vectors while returning request-local search diagnostics."""
-        try:
-            if not vector_data:
-                return [], {}
-
-            symbols, diagnostics = self.vector_processor.process_with_diagnostics(
-                vector_data,
-                vector_event_mode=vector_event_mode,
-                vector_search_limit=vector_search_limit,
-                staging_ttl=staging_ttl,
-            )
-
-            if symbols and (self.sort_symbols if sort is None else sort):
-                symbols.sort()
-
-            logger.debug(
-                "Processed %s vectors into %s symbols with search diagnostics",
-                len(vector_data),
-                len(symbols),
-            )
             return symbols, diagnostics
 
         except VectorDimensionError:
@@ -492,21 +465,14 @@ class ObservationProcessor:
 
             # Process different data types
             vector_search = None
-            if vector_data and return_vector_search_results:
-                v_identified, vector_search = self.process_vectors_with_diagnostics(
+            if vector_data:
+                v_identified, vector_search = self.process_vectors(
                     vector_data,
                     vector_event_mode=vector_event_mode,
                     vector_search_limit=vector_search_limit,
                     staging_ttl=vector_staging_ttl,
                     sort=sort_symbols,
-                )
-            elif vector_data:
-                v_identified = self.process_vectors(
-                    vector_data,
-                    vector_event_mode=vector_event_mode,
-                    vector_search_limit=vector_search_limit,
-                    staging_ttl=vector_staging_ttl,
-                    sort=sort_symbols,
+                    include_search_results=bool(return_vector_search_results),
                 )
             else:
                 v_identified = []

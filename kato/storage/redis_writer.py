@@ -20,6 +20,7 @@ from redis.exceptions import ResponseError
 
 from kato.config.settings import get_settings
 from kato.exceptions import ConcurrencyError, DataConsistencyError
+from kato.storage.identifiers import normalize_pattern_name, strip_pattern_prefix
 
 logger = logging.getLogger('kato.storage.redis_writer')
 
@@ -287,6 +288,34 @@ return 1
 """
 
 
+def drop_retired_predictions(predictions: list[dict[str, Any]], redis_writer) -> list[dict[str, Any]]:
+    """Return ``predictions`` without those for patterns the node has retired.
+
+    ``redis_writer`` is the node's RedisWriter (anything with
+    get_retired_pattern_ids). Costs one EXISTS on a node with no tombstones, and
+    returns the list itself when nothing is retired. Subtractive: survivors keep
+    their relative order, so a retired pattern cannot displace an active one.
+    """
+    if not predictions:
+        return predictions
+    names = [
+        prediction.get('name')
+        for prediction in predictions
+        if isinstance(prediction, dict) and prediction.get('name')
+    ]
+    if not names:
+        return predictions
+
+    retired = redis_writer.get_retired_pattern_ids(names)
+    if not retired:
+        return predictions
+
+    return [
+        prediction for prediction in predictions
+        if strip_pattern_prefix(prediction.get('name') or '') not in retired
+    ]
+
+
 class RedisWriter:
     """Writes pattern metadata to Redis."""
 
@@ -329,20 +358,6 @@ class RedisWriter:
         """Durable, node-scoped retired-pattern registry key."""
         return f"{self.kb_id}:retired_patterns"
 
-    @staticmethod
-    def normalize_pattern_name(pattern_name: str) -> str:
-        """Return the storage hash without changing the learned pattern itself.
-
-        Patterns are stored under the bare SHA1; the 'PTRN|' prefix exists only in
-        human-readable output. Callers may pass either form.
-        """
-        if not isinstance(pattern_name, str):
-            raise TypeError("pattern ID must be a string")
-        clean_name = pattern_name[5:] if pattern_name.startswith('PTRN|') else pattern_name
-        if not clean_name:
-            raise ValueError("pattern ID cannot be empty")
-        return clean_name
-
     def retire_patterns(self, pattern_names: list[str]) -> dict[str, list[str]]:
         """Idempotently tombstone pattern IDs in this node's Redis namespace.
 
@@ -351,7 +366,7 @@ class RedisWriter:
         touched: retirement only hides a pattern from the read paths.
         """
         normalized = list(dict.fromkeys(
-            self.normalize_pattern_name(name) for name in pattern_names
+            normalize_pattern_name(name) for name in pattern_names
         ))
         if not normalized:
             return {'retired': [], 'already_retired': []}
@@ -374,7 +389,7 @@ class RedisWriter:
         prevents that sequence from ever being learned on this node.
         """
         normalized = list(dict.fromkeys(
-            self.normalize_pattern_name(name) for name in pattern_names
+            normalize_pattern_name(name) for name in pattern_names
         ))
         if not normalized:
             return {'un_retired': [], 'not_retired': []}
@@ -391,7 +406,7 @@ class RedisWriter:
     def get_retirement_records(self, pattern_names: list[str]) -> dict[str, dict[str, Any]]:
         """Read tombstone state for a bounded set of pattern IDs."""
         normalized = list(dict.fromkeys(
-            self.normalize_pattern_name(name) for name in pattern_names
+            normalize_pattern_name(name) for name in pattern_names
         ))
         if not normalized:
             return {}
@@ -443,7 +458,7 @@ class RedisWriter:
 
     def affinity_ledger_key(self, pattern_name: str) -> str:
         """Key holding what one pattern has contributed to symbol affinity."""
-        return f"{self.kb_id}:pattern_affinity_ledger:{self.normalize_pattern_name(pattern_name)}"
+        return f"{self.kb_id}:pattern_affinity_ledger:{normalize_pattern_name(pattern_name)}"
 
     def accrue_affinity_ledger(self, pattern_name: str,
                                contribution: dict[str, float]) -> None:
@@ -501,7 +516,7 @@ class RedisWriter:
 
     def has_pattern_records(self, pattern_name: str) -> bool:
         """Whether any Redis key for this pattern still exists."""
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
         pipe = self.client.pipeline(transaction=False)
         for key in self._per_pattern_keys(clean_name):
             pipe.exists(key)
@@ -538,7 +553,7 @@ class RedisWriter:
         left at 'redis_cleaned' so a resume retries, rather than being recorded
         as gone while a record of it is still readable.
         """
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
         keys = self._per_pattern_keys(clean_name)
         pipe = self.client.pipeline(transaction=False)
         for key in keys:
@@ -554,7 +569,7 @@ class RedisWriter:
         they are derived from the stored pattern and its emotives; frequency and
         record existence are read here, together, from Redis.
         """
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
         frequency_key = f"{self.kb_id}:frequency:{clean_name}"
 
         pipe = self.client.pipeline(transaction=False)
@@ -586,7 +601,7 @@ class RedisWriter:
         Returns 'prepared', 'already_advanced' (the tombstone is at or past
         'prepared' -- resume, do not re-snapshot), or 'not_retired'.
         """
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
         record = json.dumps(
             {
                 'state': 'prepared',
@@ -611,7 +626,7 @@ class RedisWriter:
         re-learned between preparation and here -- in which case nothing was
         written and the caller re-prepares.
         """
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
 
         raw = self.client.hget(self.retired_patterns_key, clean_name)
         if raw is None:
@@ -674,7 +689,7 @@ class RedisWriter:
         observation of the same sequence silently re-learning the hash, and it
         remains the audit record of the purge.
         """
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
         raw = self.client.hget(self.retired_patterns_key, clean_name)
         if raw is None:
             return False
@@ -810,7 +825,7 @@ return 0
         frequency = int(frequency)
         if frequency < 0:
             raise ValueError(f"frequency must not be negative, got {frequency}")
-        clean_name = self.normalize_pattern_name(pattern_name)
+        clean_name = normalize_pattern_name(pattern_name)
         return int(self.client.eval(
             _SET_PATTERN_FREQUENCY_SCRIPT, 3,
             f"{self.kb_id}:frequency:{clean_name}",

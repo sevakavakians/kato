@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Set
 
 from kato.filters.base import PatternFilter
 from kato.filters.recall_bounds import build_pattern_query, compute_recall_bound
+from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
 
 logger = logging.getLogger(__name__)
 
@@ -438,11 +439,9 @@ class FilterPipelineExecutor:
             candidate_list = list(existing_candidates)
 
             # Chunk large candidate sets to avoid ClickHouse max_query_size overflow
-            # Each SHA1 hash is ~42 chars quoted; 500 * 42 = ~21KB per chunk (safe under 262KB limit)
-            CHUNK_SIZE = 500
-            if len(candidate_list) > CHUNK_SIZE:
+            if len(candidate_list) > PATTERN_NAMES_PER_STATEMENT:
                 return self._execute_chunked_query(
-                    query, kb_id_where, candidate_list, CHUNK_SIZE, parameters
+                    query, kb_id_where, candidate_list, PATTERN_NAMES_PER_STATEMENT, parameters
                 )
 
             candidates_where = "name IN %(candidate_names)s"
@@ -519,8 +518,8 @@ class FilterPipelineExecutor:
                                parameters: Dict[str, Any]) -> Set[str]:
         """Execute a query with large candidate sets by chunking the IN clause.
 
-        Avoids ClickHouse max_query_size overflow when candidate count exceeds
-        ~500 (each SHA1 hash is ~42 chars quoted).
+        Avoids ClickHouse max_query_size overflow when the candidate count
+        exceeds PATTERN_NAMES_PER_STATEMENT.
 
         Args:
             base_query: The filter query with WHERE clause already containing kb_id

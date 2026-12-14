@@ -1,7 +1,7 @@
 import logging
 from collections import Counter
 from functools import reduce
-from math import log, log10
+from math import log, log2, log10
 from operator import add
 from os import environ
 
@@ -121,6 +121,38 @@ def expectation(p: float, num_symbols: int) -> float:
         logger = logging.getLogger(__name__)
         logger.error(f"expectation ERROR! p = {p}, num_symbols = {num_symbols}, error = {e}")
         return 0
+
+
+def shannon_entropy(symbol_counts: dict[str, int], total: int) -> float:
+    """Shannon entropy in bits of a pattern's symbol distribution.
+
+    H = -sum(p * log2(p)) with p = count / total, summed in the iteration order
+    of ``symbol_counts`` (a Counter over the pattern's symbols, in pattern
+    order). finalize_training and the prediction-time fallback both use it, so a
+    pattern reports the same float whether or not it was finalized.
+
+    Example:
+        >>> from collections import Counter
+        >>> shannon_entropy(Counter(['a', 'b', 'a', 'b']), 4)
+        1.0
+    """
+    entropy = 0.0
+    for count in symbol_counts.values():
+        if count > 0:
+            p = count / total
+            entropy -= p * log2(p)
+    return entropy
+
+
+def term_frequencies(symbol_counts: dict[str, int], total: int) -> dict[str, float]:
+    """A pattern's TF vector: each symbol's share of the pattern, count / total.
+
+    Example:
+        >>> from collections import Counter
+        >>> term_frequencies(Counter(['a', 'b', 'a', 'c']), 4)
+        {'a': 0.5, 'b': 0.25, 'c': 0.25}
+    """
+    return {symbol: count / total for symbol, count in symbol_counts.items()}
 
 
 def global_normalized_entropy(state: list[str], symbol_probabilities: dict[str, float], total_symbols: int) -> float:

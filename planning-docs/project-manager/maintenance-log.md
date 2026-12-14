@@ -3995,3 +3995,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-11 - Hygiene wave H2 done (PR #54)
 - Updated SPRINT_BACKLOG.md (H2 DONE in PR #54 with proofs and evidence, H3 NEXT, new item 83 indexer_type finding, Last Updated) and SESSION_STATE.md (current task, next action, Last Updated). Code untouched, nothing committed.
+
+## 2026-12-14 - Hygiene wave H2 merged (PR #54), H3 started
+- Updated SESSION_STATE.md (H0/H1/H2 merged, H3 in progress on hygiene/h3-duplication) and SPRINT_BACKLOG.md (H2 merged as 8d02869, H3 in progress). Item 83 left open. No release. Code untouched, nothing committed.
+
+## 2026-12-14 - Hygiene wave H3 done (PR #55)
+- Updated SESSION_STATE.md (H3 DONE, verification, incident note, next action H4) and SPRINT_BACKLOG.md (H3 DONE in PR #55). Item 83 left open. No release. Code untouched, nothing committed.
+- INCIDENT: ~15:22 UTC one `pytest tests/tests/unit` run started without the live-test env hit the deployment KATO on :8000 for ~1 minute. Nothing restarted, no non-test data changed. Residue: 3 Redis streams stm:events:test_*, 5 Qdrant collections vectors_test_*; cleanup awaits owner approval. Later runs used the live-test env.

@@ -66,9 +66,6 @@ class KatoProcessor:
 
         self.vector_processor = VectorProcessor(self.procs_for_searches, **minimal_manifest)
         self.pattern_processor = PatternProcessor(settings=self.settings, **minimal_manifest)
-        # Access collections directly from superkb (hybrid architecture)
-        self.pattern_processor.patterns_kb = self.pattern_processor.superkb.patterns_kb
-        self.predictions_kb = self.pattern_processor.superkb.predictions_kb
         # Observed vectors wait for their learn in Redis, which every worker
         # shares, under this node's key prefix.
         redis_writer = self.pattern_processor.superkb.redis_writer

@@ -16,17 +16,6 @@ from fixtures.redis_test_cleanup import clear_test_session_state, test_node_pref
 from fixtures.store_test_cleanup import purge_test_patterns
 
 
-def pytest_configure(config):
-    # Registered here as well as in tests/pytest.ini so they exist whichever
-    # inifile pytest picks (tests/pytest.ini or pyproject.toml).
-    config.addinivalue_line(
-        "markers", "live: needs the isolated live-test stack (tests/livestack/stack.sh)")
-    config.addinivalue_line(
-        "markers", "harness: proves a live-test harness mechanism works on this stack")
-    config.addinivalue_line(
-        "markers", "bug(id): the live test that reproduces bug <id> from the bug-fix programme")
-
-
 @pytest.fixture(scope="session", autouse=True)
 def flush_redis_before_tests():
     """Clear stale test-created session state from Redis before the test session.

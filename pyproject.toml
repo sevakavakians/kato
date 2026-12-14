@@ -121,34 +121,6 @@ exclude = [
 min_confidence = 80
 sort_by_size = true
 
-[tool.pytest.ini_options]
-# Test discovery
-testpaths = ["tests"]
-python_files = ["test_*.py"]
-python_classes = ["Test*"]
-python_functions = ["test_*"]
-
-# Output options
-addopts = [
-    "-v",
-    "--strict-markers",
-    "--tb=short",
-    "--disable-warnings",
-]
-
-# Async support
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-
-# Markers
-markers = [
-    "unit: Unit tests",
-    "integration: Integration tests",
-    "api: API tests",
-    "slow: Slow tests",
-    "performance: Performance tests",
-]
-
 [tool.coverage.run]
 source = ["kato"]
 omit = [

@@ -130,14 +130,14 @@ Does this fix a bug without changing functionality?
 
 **Primary:** `pyproject.toml`
 ```toml
-[tool.poetry]
+[project]
 name = "kato"
-version = "3.0.0"
+version = "X.Y.Z"
 ```
 
 **Synced Files:**
-1. `setup.py`
-2. `kato/__init__.py`
+1. `kato/__init__.py`
+2. `charts/kato/Chart.yaml` (`appVersion`)
 3. Git tags (`vX.Y.Z`)
 4. Container images (`ghcr.io/sevakavakians/kato:X.Y.Z`)
 
@@ -152,9 +152,6 @@ NEW_VERSION=$1
 # Update pyproject.toml
 sed -i '' "s/^version = .*/version = \"$NEW_VERSION\"/" pyproject.toml
 
-# Update setup.py
-sed -i '' "s/version=.*/version=\"$NEW_VERSION\",/" setup.py
-
 # Update __init__.py
 sed -i '' "s/__version__ = .*/__version__ = '$NEW_VERSION'/" kato/__init__.py
 
@@ -167,9 +164,6 @@ echo "Updated version to $NEW_VERSION"
 # Verify version consistency
 VERSION=$(grep 'version =' pyproject.toml | cut -d'"' -f2)
 echo "pyproject.toml: $VERSION"
-
-VERSION=$(grep 'version=' setup.py | cut -d'"' -f2)
-echo "setup.py: $VERSION"
 
 VERSION=$(python -c "import kato; print(kato.__version__)")
 echo "kato.__version__: $VERSION"

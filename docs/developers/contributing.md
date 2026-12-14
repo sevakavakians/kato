@@ -367,7 +367,7 @@ Brief description of changes
 
 ## Release Process
 
-1. Update version in setup.py
+1. Bump the version with `./bump-version.sh` (pyproject.toml, kato/__init__.py, Chart.yaml appVersion)
 2. Update CHANGELOG.md
 3. Create release branch
 4. Run the full test suite with `./run_tests.sh --stack up tests/tests/`

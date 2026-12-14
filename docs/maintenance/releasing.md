@@ -185,8 +185,8 @@ If you need full control over the release process:
 
 # Or manually edit:
 # - pyproject.toml
-# - setup.py
 # - kato/__init__.py
+# - charts/kato/Chart.yaml (appVersion)
 ```
 
 ### Step 2: Update CHANGELOG
@@ -499,7 +499,7 @@ Copy this for each release:
 - [ ] Team notified
 
 ### Release
-- [ ] Version bumped (pyproject.toml, setup.py, __init__.py)
+- [ ] Version bumped (pyproject.toml, __init__.py, Chart.yaml appVersion)
 - [ ] Git tag created
 - [ ] Changes pushed to GitHub
 - [ ] Container built and pushed (linux/amd64 and linux/arm64)

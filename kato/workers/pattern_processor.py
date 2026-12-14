@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections import Counter, OrderedDict
 from itertools import chain
-from math import log2
 from os import environ
 from typing import Any, NamedTuple, Optional, Union
 
@@ -16,6 +15,8 @@ from kato.informatics.metrics import (
     average_emotives,
     global_normalized_entropy,
     normalized_entropy,
+    shannon_entropy,
+    term_frequencies,
 )
 from kato.informatics.prediction_metrics import (
     NodeStatistics,
@@ -460,12 +461,7 @@ class PatternProcessor:
 
             symbol_counts = Counter(pattern_symbols)
 
-            # Shannon entropy: H = -Σ (p_i * log2(p_i))
-            entropy_val = 0.0
-            for count in symbol_counts.values():
-                if count > 0:
-                    p = count / pattern_length
-                    entropy_val -= p * log2(p)
+            entropy_val = shannon_entropy(symbol_counts, pattern_length)
 
             # The prediction-time fallback calls the same two functions on the
             # same full pattern, so a pattern reports the same value whether or
@@ -475,11 +471,7 @@ class PatternProcessor:
                 pattern_symbols, symbol_probability_cache, total_symbols
             )
 
-            # TF vector: {symbol: count / pattern_length}
-            tf_vector = {
-                symbol: count / pattern_length
-                for symbol, count in symbol_counts.items()
-            }
+            tf_vector = term_frequencies(symbol_counts, pattern_length)
 
             metrics_batch.append({
                 'pattern_name': pattern_name,
@@ -1686,12 +1678,7 @@ class PatternProcessor:
                     # whole pattern exactly as finalize_training does -- not over
                     # `present`, which is only the matched events and gave the same
                     # pattern a different value before and after finalization.
-                    # Shannon entropy (log base 2)
-                    entropy_val = 0.0
-                    for count in symbol_counts.values():
-                        if count > 0:
-                            p = count / pattern_length
-                            entropy_val -= p * log2(p)
+                    entropy_val = shannon_entropy(symbol_counts, pattern_length)
                     normalized_entropy_val = normalized_entropy(pattern_symbols, total_symbols)
                     # The whole symbol table, as finalize_training uses: every
                     # symbol of the pattern has its own share of the node's
@@ -1711,7 +1698,7 @@ class PatternProcessor:
                 # same shares counted from the pattern.
                 tf_vector = precomp.get('tf_vector') if precomp else None
                 if not tf_vector:
-                    tf_vector = {symbol: count / pattern_length for symbol, count in symbol_counts.items()}
+                    tf_vector = term_frequencies(symbol_counts, pattern_length)
 
                 prediction.update({
                     'entropy': entropy_val,

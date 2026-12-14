@@ -243,6 +243,11 @@ namespace is `KATO_MONITOR_NAMESPACE`, falling back to `SERVICE_NAME`.
   worker keeps its unacknowledged numbers and resends them; nothing is lost,
   and counting resumes exactly when Redis answers. `cache_health` in
   `/cache/stats` shows `flush_failures`.
+- **A worker whose event loop is blocked** cannot flush. Its gauges expire
+  after three flush intervals, so it drops out of `live_workers`, and its
+  numbers arrive when it unblocks. A ClickHouse stall can do this. The first
+  prediction a worker serves after a learn drains ClickHouse's async insert
+  queue on the event loop.
 - **No Redis at all** (no `REDIS_URL`). Each worker reports its own numbers,
   with `scope: "worker"`.
 - **Eviction.** Under `allkeys-lru` Redis may evict monitor keys under memory

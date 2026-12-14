@@ -11,7 +11,7 @@ import threading
 import time
 
 import pytest
-from fixtures.livestack import expect_fixed
+from fixtures.livestack import expect_fixed, pin_all_workers
 from fixtures.monitoring import SETTLE, db, monitored_variant, op, prom_value, settle, wait_for
 
 pytestmark = [pytest.mark.live, pytest.mark.bug("H5")]
@@ -75,8 +75,20 @@ def inflight_clickhouse(mon) -> float:
     return float(((stats.get('total') or {}).get('inflight') or {}).get('clickhouse', 0) or 0)
 
 
-def test_m3_a_stalled_store_shows_in_flight_and_its_real_duration(mon, faults):
+def test_m3_a_stalled_store_shows_in_flight_and_its_real_duration(mon, faults, live_stack):
     reader = learned_reader(mon, 'm3s')
+    # The first prediction a worker serves after a learn drains ClickHouse's
+    # async insert queue on its event loop (ClickHouseWriter.ensure_visible).
+    # Stalled there, the worker could not flush its gauges at all. So every
+    # worker predicts once first, and the stalled call below waits on the
+    # prediction's thread, as a search does.
+    pinned = pin_all_workers(mon.url, live_stack.workers())
+    try:
+        for worker in pinned.values():
+            assert worker.request('GET', f'/sessions/{reader}/predictions').status_code == 200
+    finally:
+        for worker in pinned.values():
+            worker.close()
     before = settle(lambda: slow_clickhouse_calls(mon))
     result = {}
 

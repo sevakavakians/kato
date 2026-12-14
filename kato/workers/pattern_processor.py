@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 
 from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
-from kato.config.settings import redact_url
+from kato.config.settings import get_settings, redact_url
 from kato.exceptions import DataConsistencyError
 from kato.informatics.knowledge_base import SuperKnowledgeBase
 from kato.informatics.metrics import (
@@ -26,6 +26,7 @@ from kato.informatics.prediction_metrics import (
     score_ensemble,
     tfidf_score,
 )
+from kato.monitoring import recorder
 from kato.representations.pattern import Pattern
 from kato.representations.prediction import Prediction, rank_predictions
 from kato.searches.pattern_search import PatternSearcher, run_in_thread
@@ -50,8 +51,8 @@ logger.setLevel(resolve_log_level(environ.get('LOG_LEVEL', 'INFO')))
 # Most sessions a processor keeps a searcher for. A cached searcher holds only
 # its configuration between requests (release_request_data drops what a request
 # loaded), so an entry is small; the bound is for sessions that end without
-# being deleted.
-SESSION_SEARCHER_CACHE_SIZE = 1024
+# being deleted. KATO_SESSION_SEARCHER_CACHE_SIZE, default 1024.
+SESSION_SEARCHER_CACHE_SIZE = get_settings().performance.session_searcher_cache_size
 
 # Pattern names per MGET when the candidates' frequencies are read. A request
 # can have tens of thousands of candidates; one MGET of that size holds Redis,
@@ -764,7 +765,7 @@ class PatternProcessor:
         # session-bound and refused concurrent queries outright, failing
         # unrelated requests with a 500; it no longer has a session, see
         # build_clickhouse_client.)
-        purge_client = get_connection_manager().build_clickhouse_client()
+        purge_client = get_connection_manager().build_clickhouse_client(name='purge')
         if purge_client is None:
             raise DataConsistencyError(
                 resource_id=self.kb_id,
@@ -1793,7 +1794,9 @@ class PatternProcessor:
         if cached is not None and cached[0] == fingerprint:
             searcher = cached[1]
             self._session_searchers.move_to_end(session_id)
+            recorder.inc('cache', ('session_searcher', 'hit'))
         else:
+            recorder.inc('cache', ('session_searcher', 'miss' if cached is None else 'reconfigured'))
             searcher = PatternSearcher(
                 kb_id=self.kb_id,
                 max_predictions=max_predictions,
@@ -1808,5 +1811,6 @@ class PatternProcessor:
                 self._session_searchers.move_to_end(session_id)
                 while len(self._session_searchers) > SESSION_SEARCHER_CACHE_SIZE:
                     self._session_searchers.popitem(last=False)
+                    recorder.inc('cache', ('session_searcher', 'evict'))
         return PredictionSettings(searcher, max_predictions, rank_sort_algo, use_token_matching)
 

@@ -290,23 +290,31 @@ class Aggregator:
 
     # -- reads ---------------------------------------------------------------
 
-    async def read(self, pod: str | None = None) -> dict[str, Any] | None:
+    async def read(self, pod: str | None = None, series_minutes: int = 0) -> dict[str, Any] | None:
         """Totals (or one pod's), the live workers' gauges, since and generation.
 
-        Two pipelined round trips. None when there is no Redis or it fails.
+        With series_minutes, also the fine time buckets of that many recent
+        minutes (in the first round trip). Two pipelined round trips. None when
+        there is no Redis or it fails.
         """
         client = self.client()
         if client is None:
             return None
         now = time.time()
         live_after = now - max(3.0, self.interval * 3)
+        buckets = self._bucket_numbers(series_minutes, SERIES_FINE, now) if series_minutes else []
         try:
             pipe = client.pipeline(transaction=False)
             pipe.hgetall(self.prefix + (f':pod:{pod}' if pod else ':total'))
             pipe.zrangebyscore(self.prefix + ':workers', live_after, '+inf')
             pipe.get(self.prefix + ':since')
             pipe.get(self.prefix + ':cache_gen')
-            totals, workers, since, generation = await pipe.execute()
+            for n in buckets:
+                pipe.hgetall(self.prefix + f':ts10:{n}')
+            results = await pipe.execute()
+            totals, workers, since, generation = results[:4]
+            series = [(float(n * SERIES_FINE), _decode(r))
+                      for n, r in zip(buckets, results[4:], strict=True) if r]
             workers = [_text(w) for w in workers]
             pipe = client.pipeline(transaction=False)
             for worker in workers:
@@ -320,7 +328,14 @@ class Aggregator:
             'workers': {w: _decode(g) for w, g in zip(workers, gauges, strict=True) if g},
             'since': float(_text(since)) if since else None,
             'cache_generation': int(_text(generation)) if generation else 0,
+            'series': series if series_minutes else None,
         }
+
+    @staticmethod
+    def _bucket_numbers(minutes: int, width: int, now: float) -> list[int]:
+        last = int(now // width)
+        first = int((now - minutes * 60) // width) + 1
+        return list(range(first, last + 1))
 
     async def read_series(self, minutes: int) -> list[tuple[float, dict[str, float]]] | None:
         """Time buckets covering the last `minutes`, oldest first (one round trip)."""
@@ -328,10 +343,7 @@ class Aggregator:
         if client is None:
             return None
         width, tag = (SERIES_FINE, 'ts10') if minutes <= 60 else (SERIES_COARSE, 'ts300')
-        now = time.time()
-        last = int(now // width)
-        first = int((now - minutes * 60) // width) + 1
-        buckets = list(range(first, last + 1))
+        buckets = self._bucket_numbers(minutes, width, time.time())
         try:
             pipe = client.pipeline(transaction=False)
             for n in buckets:

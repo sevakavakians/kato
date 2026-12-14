@@ -27,6 +27,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
+from kato.monitoring import recorder
 from kato.representations.vector_object import VectorObject
 
 logger = logging.getLogger('kato.storage.vector_staging')
@@ -74,6 +75,7 @@ class VectorStaging:
             _encode(vector_object.vector),
             ex=max(int(ttl_seconds), 1),
         )
+        recorder.inc('cache', ('vector_staging', 'staged'))
 
     def refresh(self, names: list[str], ttl_seconds: int) -> None:
         """Extend the staged vectors among `names`; absent ones are skipped.
@@ -112,9 +114,12 @@ class VectorStaging:
                 )
                 continue
             found[name] = vector_object
+        recorder.inc('cache', ('vector_staging', 'hit'), len(found))
+        recorder.inc('cache', ('vector_staging', 'miss'), len(names) - len(found))
         return found
 
     def discard(self, names: list[str]) -> None:
         """Drop staged vectors once they are in Qdrant."""
         if names:
             self.client.delete(*[self._key(name) for name in names])
+            recorder.inc('cache', ('vector_staging', 'discarded'), len(names))

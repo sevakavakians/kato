@@ -18,6 +18,7 @@ from typing import Any
 from kato.config.configuration_service import get_configuration_service
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings
+from kato.monitoring import recorder
 from kato.storage.identifiers import build_kb_id, encode_id_component
 from kato.storage.redis_streams import release_distributed_stm_manager
 from kato.workers.kato_processor import KatoProcessor
@@ -117,6 +118,7 @@ class ProcessorManager:
             # Config is now passed as parameter to processor methods
             processor = processor_info['processor']
 
+            recorder.inc('cache', ('processor', 'hit'))
             logger.debug(f"Returning cached processor for node {node_id}")
             return processor
 
@@ -126,6 +128,7 @@ class ProcessorManager:
             processor_info = self.processors[processor_id]
             processor_info['last_accessed'] = datetime.now(timezone.utc)
             self.processors.move_to_end(processor_id)
+            recorder.inc('cache', ('processor', 'hit'))
             return processor_info['processor']
 
         # Create new processor
@@ -143,6 +146,7 @@ class ProcessorManager:
         await processor.initialize_async_components()
 
         # Store in cache
+        recorder.inc('cache', ('processor', 'create'))
         self.processors[processor_id] = {
             'processor': processor,
             'node_id': node_id,
@@ -184,6 +188,7 @@ class ProcessorManager:
 
         # OrderedDict pops first item (oldest)
         evicted_id, evicted_info = self.processors.popitem(last=False)
+        recorder.inc('cache', ('processor', 'evict'))
         release_distributed_stm_manager(evicted_id)
 
         try:
@@ -241,6 +246,7 @@ class ProcessorManager:
 
         for processor_id in expired_ids:
             processor_info = self.processors.pop(processor_id)
+            recorder.inc('cache', ('processor', 'expire'))
             release_distributed_stm_manager(processor_id)
 
             # Clean up the processor

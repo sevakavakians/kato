@@ -326,6 +326,26 @@ class PerformanceConfig(BaseSettings):
             "affect the Qdrant or Redis clients, which have their own timeouts."
         )
     )
+    max_processors: int = Field(
+        100,
+        ge=1,
+        le=100000,
+        validation_alias=AliasChoices('max_processors', 'KATO_MAX_PROCESSORS'),
+        description=(
+            "Most nodes whose processor a worker keeps in memory; the least "
+            "recently used is evicted beyond it (memory only, never stored data)."
+        )
+    )
+    session_searcher_cache_size: int = Field(
+        1024,
+        ge=1,
+        le=1000000,
+        validation_alias=AliasChoices('session_searcher_cache_size', 'KATO_SESSION_SEARCHER_CACHE_SIZE'),
+        description=(
+            "Most sessions a processor keeps a configured pattern searcher for; "
+            "the least recently used is dropped beyond it."
+        )
+    )
 
     model_config = ConfigDict(env_prefix='')
 

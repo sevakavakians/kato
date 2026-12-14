@@ -51,6 +51,7 @@ from kato.exceptions import (
     StorageError,
     VectorDimensionError,
 )
+from kato.monitoring import recorder
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger('kato.api.sessions')
@@ -208,6 +209,7 @@ async def create_session(request: CreateSessionRequest):
         ttl_seconds=request.ttl_seconds
     )
     logger.debug(f"Session created: {session.session_id}")
+    recorder.inc('sessions', ('created',))
 
     # Get effective config (merges session config with system defaults)
     defaults = config_service.get_default_configuration()
@@ -233,8 +235,10 @@ async def get_active_session_count():
     now = time.time()
     cached = _session_count_cache["value"]
     if cached is not None and now < _session_count_cache["expires_at"]:
+        recorder.inc('cache', ('session_count', 'hit'))
         return {"active_session_count": cached}
 
+    recorder.inc('cache', ('session_count', 'miss'))
     logger.debug("Getting active session count")
     try:
         count = await app_state.session_manager.get_active_session_count_async()
@@ -330,6 +334,7 @@ async def delete_session(session_id: str):
     if not deleted:
         raise HTTPException(404, detail=f"Session {session_id} not found")
 
+    recorder.inc('sessions', ('deleted',))
     return {"status": "deleted", "session_id": session_id}
 
 

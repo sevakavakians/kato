@@ -163,33 +163,40 @@ def test_opt_in_http_handlers_change_the_shape():
     assert response.json()["error"]["code"] == "NOT_FOUND"
 
 
-def test_an_unhandled_error_is_recorded_in_the_request_metrics(monkeypatch):
+def _recorded_requests(path: str) -> dict:
+    """Requests the middleware recorded for `path`, as {status: count}."""
+    from kato.monitoring.instrument import request_op
+    from kato.monitoring.recorder import RecorderState
+
+    state = RecorderState()
+    state.drain()
+    op = request_op('GET', path)
+    return {labels[1]: n for (name, labels), n in state.counters.items()
+            if name == 'requests' and labels[0] == op}
+
+
+def test_an_unhandled_error_is_recorded_in_the_request_metrics():
     """A 500 from the catch-all handler must reach the request metrics.
 
     Such an exception passes through ``metrics_middleware`` on its way out,
-    and its error branch called ``record_request(endpoint=..., error=...)``.
-    The collector takes ``path`` and has no ``error``, so the call raised a
-    TypeError that the middleware swallowed: every 500 was missing from
-    ``kato_requests_total``, ``kato_request_duration_seconds`` and
-    ``kato_requests_failed``. The autospec rejects a call that does not match
-    the collector's real signature, as the collector itself would.
+    and is answered by ServerErrorMiddleware outside it. Its error branch once
+    called the collector with the wrong keywords, the TypeError was swallowed,
+    and every 500 was missing from the request metrics. The request is recorded
+    under its route's operation, which also proves the middleware sees the
+    route the router matched.
     """
-    from unittest.mock import create_autospec
-
-    from kato.monitoring.metrics import MetricsCollector
+    from kato.monitoring import recorder
     from kato.services import kato_fastapi
-
-    collector = create_autospec(MetricsCollector, instance=True)
-    monkeypatch.setattr(kato_fastapi.app_state, 'metrics_collector', collector, raising=False)
 
     path = "/__test_unhandled_error_metrics"
 
     async def boom():
         raise RuntimeError("unexpected")
 
+    recorder._reset_for_tests()
     kato_fastapi.app.add_api_route(path, boom, methods=["GET"])
     try:
-        # No `with`: the lifespan (and its real collector) is not started.
+        # No `with`: the lifespan (and its monitor loop) is not started.
         client = TestClient(kato_fastapi.app, raise_server_exceptions=False)
         response = client.get(path)
     finally:
@@ -198,30 +205,21 @@ def test_an_unhandled_error_is_recorded_in_the_request_metrics(monkeypatch):
         ]
 
     assert response.status_code == 500
-    collector.record_request.assert_called_once()
-    kwargs = collector.record_request.call_args.kwargs
-    assert kwargs['path'] == path
-    assert kwargs['method'] == 'GET'
-    assert kwargs['status_code'] == 500
-    assert kwargs['duration'] >= 0
+    assert _recorded_requests(path) == {'500': 1}
 
 
-def test_a_handled_error_is_recorded_once_with_its_own_status(monkeypatch):
+def test_a_handled_error_is_recorded_once_with_its_own_status():
     """A typed error becomes a response inside the app, so it is recorded on
     the middleware's normal path with its real status, not as a 500."""
-    from unittest.mock import create_autospec
-
-    from kato.monitoring.metrics import MetricsCollector
+    from kato.monitoring import recorder
     from kato.services import kato_fastapi
-
-    collector = create_autospec(MetricsCollector, instance=True)
-    monkeypatch.setattr(kato_fastapi.app_state, 'metrics_collector', collector, raising=False)
 
     path = "/__test_handled_error_metrics"
 
     async def conflict():
         raise HTTPException(status_code=409, detail="conflict")
 
+    recorder._reset_for_tests()
     kato_fastapi.app.add_api_route(path, conflict, methods=["GET"])
     try:
         client = TestClient(kato_fastapi.app, raise_server_exceptions=False)
@@ -232,5 +230,4 @@ def test_a_handled_error_is_recorded_once_with_its_own_status(monkeypatch):
         ]
 
     assert response.status_code == 409
-    collector.record_request.assert_called_once()
-    assert collector.record_request.call_args.kwargs['status_code'] == 409
+    assert _recorded_requests(path) == {'409': 1}

@@ -31,6 +31,7 @@ except ImportError:
     CLICKHOUSE_AVAILABLE = False
 
 from kato.config.settings import get_settings, redis_socket_options
+from kato.monitoring.instrument import instrument_clickhouse, instrument_redis
 
 logger = logging.getLogger('kato.storage.connection-manager')
 
@@ -209,6 +210,9 @@ class OptimizedConnectionManager:
                     decode_responses=True
                 )
 
+            # Count, time and fail-count every command (kato/monitoring).
+            instrument_redis(self._redis_client, 'data')
+
             # Warm up the connection
             self._redis_client.ping()
 
@@ -298,7 +302,7 @@ class OptimizedConnectionManager:
 
             return self._clickhouse_client
 
-    def build_clickhouse_client(self) -> Any | None:
+    def build_clickhouse_client(self, name: str = 'data') -> Any | None:
         """Build a brand-new ClickHouse client, outside the shared one.
 
         Built without a ClickHouse session, so one client accepts concurrent
@@ -312,14 +316,15 @@ class OptimizedConnectionManager:
         same reason.
 
         A caller that wants a client of its own (the purge) can still build one
-        here. Close it when done.
+        here. Close it when done. `name` labels its calls in the monitoring
+        numbers (store_calls{store="clickhouse", client=name}).
         """
         if not CLICKHOUSE_AVAILABLE:
             logger.warning("ClickHouse client not available")
             return None
 
         database = self.settings.database
-        return clickhouse_connect.get_client(
+        return instrument_clickhouse(clickhouse_connect.get_client(
             host=getattr(database, 'clickhouse_host', 'localhost'),
             port=getattr(database, 'clickhouse_port', 8123),
             database=getattr(database, 'clickhouse_db', 'default'),
@@ -331,7 +336,7 @@ class OptimizedConnectionManager:
             compress=True,  # Enable compression for better network performance
             # No session, so threads can query one client concurrently. See above.
             autogenerate_session_id=False,
-        )
+        ), name)
 
     def _create_clickhouse_connection(self) -> None:
         """Create optimized ClickHouse connection."""

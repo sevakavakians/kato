@@ -16,7 +16,7 @@ from typing import Any, Optional
 from kato import resolve_log_level
 from kato.informatics import extractor as difflib
 from kato.representations.prediction import Prediction
-from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT, strip_pattern_prefix
+from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
 
 # Import new optimized components
 
@@ -585,6 +585,7 @@ class PatternSearcher:
         self.redis_client = kwargs.get("redis_client")
         self.filter_executor: Optional[FilterPipelineExecutor] = None
         self._metadata_router = None  # lazily built on first prediction batch
+        self._redis_writer = None  # lazily built; see _get_redis_writer
 
         # Validate hybrid architecture requirements
         if not FILTER_PIPELINE_AVAILABLE:
@@ -780,7 +781,8 @@ class PatternSearcher:
         retired pattern cannot displace an active one by being dropped later.
 
         Returns the list unchanged when the node has no tombstones, which costs a
-        single EXISTS against a key that does not exist.
+        single EXISTS against a key that does not exist (see
+        redis_writer.drop_retired_predictions).
         """
         if not predictions:
             return predictions
@@ -790,23 +792,8 @@ class PatternSearcher:
             logger.debug("No Redis client; skipping retired-pattern filter")
             return predictions
 
-        names = [
-            prediction.get('name')
-            for prediction in predictions
-            if isinstance(prediction, dict) and prediction.get('name')
-        ]
-        if not names:
-            return predictions
-
-        from kato.storage.redis_writer import RedisWriter
-        retired = RedisWriter(self.kb_id, self.redis_client).get_retired_pattern_ids(names)
-        if not retired:
-            return predictions
-
-        def is_active(prediction):
-            return strip_pattern_prefix(prediction.get('name') or '') not in retired
-
-        return [prediction for prediction in predictions if is_active(prediction)]
+        from kato.storage.redis_writer import drop_retired_predictions
+        return drop_retired_predictions(predictions, self._get_redis_writer())
 
     async def causalBeliefAsync(self, state: list[str],
                                target_class_candidates: Optional[list[str]] = None,
@@ -1009,6 +996,17 @@ class PatternSearcher:
 
         return active_list
 
+    def _get_redis_writer(self):
+        """This searcher's RedisWriter, built on first use and then reused.
+
+        Callers check ``self.redis_client`` first: a RedisWriter cannot be built
+        without one.
+        """
+        if self._redis_writer is None:
+            from kato.storage.redis_writer import RedisWriter
+            self._redis_writer = RedisWriter(self.kb_id, self.redis_client)
+        return self._redis_writer
+
     def _get_metadata_router(self):
         """Lazily build (and cache) a MetadataRouter scoped to this PatternSearcher.
 
@@ -1022,10 +1020,9 @@ class PatternSearcher:
             return None
         from kato.storage.clickhouse_writer import ClickHouseWriter
         from kato.storage.metadata_router import MetadataRouter
-        from kato.storage.redis_writer import RedisWriter
         self._metadata_router = MetadataRouter(
             kb_id=self.kb_id,
-            redis_writer=RedisWriter(self.kb_id, self.redis_client),
+            redis_writer=self._get_redis_writer(),
             clickhouse_writer=ClickHouseWriter(self.kb_id, self.clickhouse_client),
         )
         return self._metadata_router

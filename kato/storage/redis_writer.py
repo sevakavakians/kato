@@ -20,7 +20,7 @@ from redis.exceptions import ResponseError
 
 from kato.config.settings import get_settings
 from kato.exceptions import ConcurrencyError, DataConsistencyError
-from kato.storage.identifiers import normalize_pattern_name
+from kato.storage.identifiers import normalize_pattern_name, strip_pattern_prefix
 
 logger = logging.getLogger('kato.storage.redis_writer')
 
@@ -286,6 +286,34 @@ for i = 1, #ARGV, 2 do
 end
 return 1
 """
+
+
+def drop_retired_predictions(predictions: list[dict[str, Any]], redis_writer) -> list[dict[str, Any]]:
+    """Return ``predictions`` without those for patterns the node has retired.
+
+    ``redis_writer`` is the node's RedisWriter (anything with
+    get_retired_pattern_ids). Costs one EXISTS on a node with no tombstones, and
+    returns the list itself when nothing is retired. Subtractive: survivors keep
+    their relative order, so a retired pattern cannot displace an active one.
+    """
+    if not predictions:
+        return predictions
+    names = [
+        prediction.get('name')
+        for prediction in predictions
+        if isinstance(prediction, dict) and prediction.get('name')
+    ]
+    if not names:
+        return predictions
+
+    retired = redis_writer.get_retired_pattern_ids(names)
+    if not retired:
+        return predictions
+
+    return [
+        prediction for prediction in predictions
+        if strip_pattern_prefix(prediction.get('name') or '') not in retired
+    ]
 
 
 class RedisWriter:

@@ -36,10 +36,10 @@ from kato.storage.connection_manager import (
 )
 from kato.storage.identifiers import (
     normalize_pattern_name,
-    strip_pattern_prefix,
     validate_kb_id,
     validate_pattern_name,
 )
+from kato.storage.redis_writer import drop_retired_predictions
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
@@ -1244,24 +1244,7 @@ class PatternProcessor:
         Costs one EXISTS on a node with no tombstones. Subtractive, and order
         among survivors is preserved.
         """
-        if not predictions:
-            return predictions
-        names = [
-            prediction.get('name')
-            for prediction in predictions
-            if isinstance(prediction, dict) and prediction.get('name')
-        ]
-        if not names:
-            return predictions
-
-        retired = self.superkb.redis_writer.get_retired_pattern_ids(names)
-        if not retired:
-            return predictions
-
-        def is_active(prediction):
-            return strip_pattern_prefix(prediction.get('name') or '') not in retired
-
-        return [prediction for prediction in predictions if is_active(prediction)]
+        return drop_retired_predictions(predictions, self.superkb.redis_writer)
 
     def _single_symbol_candidates(
         self,

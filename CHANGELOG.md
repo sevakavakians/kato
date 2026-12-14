@@ -259,6 +259,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   observe/observe-sequence request plumbing. The MongoDB-shaped
   `patterns_kb`/`symbols_kb`/`predictions_kb`/`metadata` shims are gone; their
   callers use the ClickHouse and Redis writers they wrapped.
+- **One development setup** (no API change):
+  - KATO runs only in Docker, and tests run from a Python 3.10 venv against
+    the isolated live-test stack. CLAUDE.md states the rule;
+    `PROJECT-HYGIENE.md` and `.claude-code-rules.md` are folded into it and
+    removed. The Makefile, `run_tests.sh` and the docs follow it, and the docs
+    no longer describe the removed `test-harness.sh`.
+  - `setup.py` is removed; `pyproject.toml` alone defines the package
+    (Python >=3.10, the `kato` package only).
+  - ruff targets Python 3.10 and also lints `scripts/` and `examples/`.
+    pre-commit runs CI's ruff and bandit, and bandit no longer skips assert
+    checks.
+  - `tests/pytest.ini` is the only pytest configuration.
+- **The image's dependencies match what KATO imports**: `pyyaml` (for YAML
+  config files) is declared rather than arriving through uvicorn, and
+  `python-multipart` and `pygments` are no longer installed.
 - **`run_tests.sh` touches no containers by default.** It used to start and
   stop the root compose stack and run `FLUSHALL` on the container named
   `kato-redis`, which on a host running the deployment stack is the

@@ -29,10 +29,6 @@ class FakeRedis:
         self.snapshots = snapshots
         self.still_referenced = set(still_referenced)
 
-    @staticmethod
-    def normalize_pattern_name(name):
-        return name.removeprefix('PTRN|')
-
     def get_retirement_records(self, names):
         return {
             name: {'state': 'redis_cleaned', 'snapshot': {'symbol_counts': self.snapshots[name]}}

@@ -59,6 +59,33 @@ def validate_pattern_name(name: str) -> str:
     return name
 
 
+# Pattern names are stored as the bare SHA1. 'PTRN|' + name is the display form
+# (Pattern.__repr__, learn responses); API callers may send either.
+PATTERN_PREFIX = 'PTRN|'
+
+
+def strip_pattern_prefix(name: str) -> str:
+    """Return ``name`` without a leading 'PTRN|'; any other string unchanged."""
+    return name[len(PATTERN_PREFIX):] if name.startswith(PATTERN_PREFIX) else name
+
+
+def normalize_pattern_name(pattern_name: str) -> str:
+    """Return the storage hash for a pattern ID given in either form.
+
+    Unlike :func:`strip_pattern_prefix`, refuses what cannot name a pattern.
+
+    Raises:
+        TypeError: if ``pattern_name`` is not a string.
+        ValueError: if nothing is left once the prefix is removed.
+    """
+    if not isinstance(pattern_name, str):
+        raise TypeError("pattern ID must be a string")
+    clean_name = strip_pattern_prefix(pattern_name)
+    if not clean_name:
+        raise ValueError("pattern ID cannot be empty")
+    return clean_name
+
+
 def is_valid_kb_id(kb_id: str) -> bool:
     """Non-raising form of :func:`validate_kb_id`."""
     return isinstance(kb_id, str) and bool(KB_ID_RE.match(kb_id))

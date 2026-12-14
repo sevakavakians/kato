@@ -34,7 +34,12 @@ from kato.storage.connection_manager import (
     OptimizedConnectionManager,
     get_connection_manager,
 )
-from kato.storage.identifiers import validate_kb_id, validate_pattern_name
+from kato.storage.identifiers import (
+    normalize_pattern_name,
+    strip_pattern_prefix,
+    validate_kb_id,
+    validate_pattern_name,
+)
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
@@ -932,7 +937,7 @@ class PatternProcessor:
             requested = []
             for name in pattern_names:
                 try:
-                    requested.append(redis_writer.normalize_pattern_name(name))
+                    requested.append(normalize_pattern_name(name))
                 except (TypeError, ValueError) as e:
                     failed[str(name)] = str(e)
             # De-duplicate but keep the caller's order, so a repeated id is not
@@ -1129,7 +1134,7 @@ class PatternProcessor:
 
         vectors_by_pattern: dict[str, set[str]] = {}
         for name in names:
-            normalized = redis_writer.normalize_pattern_name(name)
+            normalized = normalize_pattern_name(name)
             snapshot = records.get(normalized, {}).get('snapshot') or {}
             vectors_by_pattern[name] = {
                 symbol for symbol in (snapshot.get('symbol_counts') or {})
@@ -1254,9 +1259,7 @@ class PatternProcessor:
             return predictions
 
         def is_active(prediction):
-            name = prediction.get('name') or ''
-            clean = name[5:] if name.startswith('PTRN|') else name
-            return clean not in retired
+            return strip_pattern_prefix(prediction.get('name') or '') not in retired
 
         return [prediction for prediction in predictions if is_active(prediction)]
 

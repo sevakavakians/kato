@@ -16,7 +16,7 @@ from typing import Any, Optional
 from kato import resolve_log_level
 from kato.informatics import extractor as difflib
 from kato.representations.prediction import Prediction
-from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
+from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT, strip_pattern_prefix
 
 # Import new optimized components
 
@@ -804,9 +804,7 @@ class PatternSearcher:
             return predictions
 
         def is_active(prediction):
-            name = prediction.get('name') or ''
-            clean = name[5:] if name.startswith('PTRN|') else name
-            return clean not in retired
+            return strip_pattern_prefix(prediction.get('name') or '') not in retired
 
         return [prediction for prediction in predictions if is_active(prediction)]
 

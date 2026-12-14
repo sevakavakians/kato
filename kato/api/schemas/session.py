@@ -49,7 +49,7 @@ class PatternBatchRequest(BaseModel):
     @field_validator('pattern_ids')
     @classmethod
     def validate_pattern_ids(cls, pattern_ids: list[str]) -> list[str]:
-        from kato.storage.identifiers import is_valid_pattern_name
+        from kato.storage.identifiers import is_valid_pattern_name, strip_pattern_prefix
 
         cleaned: list[str] = []
         invalid: list[str] = []
@@ -58,7 +58,7 @@ class PatternBatchRequest(BaseModel):
                 invalid.append(repr(value))
                 continue
             candidate = value.strip()
-            bare = candidate[5:] if candidate.startswith('PTRN|') else candidate
+            bare = strip_pattern_prefix(candidate)
             if not is_valid_pattern_name(bare):
                 invalid.append(value)
                 continue

@@ -231,17 +231,26 @@ Consumer group: `stm_group_{processor_id}`
 
 ---
 
-### Caches
+### Monitoring
 
-TTL-based, automatically evicted.
+The numbers the monitoring routes report, aggregated across workers. Every key
+shares the hash tag `{kato:mon:<namespace>}` (`KATO_MONITOR_NAMESPACE`, else
+`SERVICE_NAME`).
 
 | Key pattern | Redis type | TTL | Description |
 |---|---|---|---|
-| `patterns:top:{session_id}:{limit}` | STRING (JSON) | 3600s | Top patterns by frequency |
-| `patterns:name:{pattern_name}` | STRING (JSON) | 3600s | Individual pattern document |
-| `symbols:probabilities` | STRING (JSON) | 1800s | Symbol probability map |
+| `{kato:mon:NS}:total` | HASH | none | Counters and histograms, every pod |
+| `{kato:mon:NS}:pod:{pod}` | HASH | 24 h | The same for one pod (`/metrics-prom`) |
+| `{kato:mon:NS}:ts10:{n}` / `:ts300:{n}` | HASH | 65 min / 25 h | Per-10 s / per-5 min counts and resource samples (`/stats`) |
+| `{kato:mon:NS}:w:{worker}` | HASH | 3 flush intervals | One worker's gauges |
+| `{kato:mon:NS}:workers` | ZSET | pruned after 24 h | Live workers by last flush |
+| `{kato:mon:NS}:seq:{worker}` | STRING | 24 h | The worker's last applied flush |
+| `{kato:mon:NS}:since` | STRING | none | When counting started |
+| `{kato:mon:NS}:cache_gen` | STRING | none | Cache generation raised by `POST /cache/invalidate` |
 
-**Source**: [`kato/storage/pattern_cache.py`](../../kato/storage/pattern_cache.py)
+Field names, memory use and failure modes: [Monitoring](../operations/monitoring.md#how-kato-collects-its-numbers).
+
+**Source**: [`kato/monitoring/aggregator.py`](../../kato/monitoring/aggregator.py)
 
 ---
 

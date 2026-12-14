@@ -47,6 +47,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a stack trace.
 - **`sort_symbols` must be a boolean**, on session create and config update.
 
+- **Monitoring responses changed shape** (the fields kato-dashboard reads keep
+  their names and units):
+  - `/cache/stats` reports the real in-process caches and the monitor's
+    health; the never-filled Redis pattern cache it described is gone.
+  - `POST /cache/invalidate` returns `status`, `scope`, `generation` and
+    `applies_within_seconds` (no `patterns_invalidated` or
+    `symbols_invalidated`), and its ignored `session_id` parameter is gone.
+  - `/connection-pools` no longer returns the hard-coded
+    `connection_optimization` and `performance_improvements` blocks.
+  - `/stats` and `/metrics/{name}` accept `minutes` from 1 to 1440 only, and
+    an unknown metric name is a 404 listing the known ones.
+  - `performance.error_rate` covers the last 5 minutes;
+    `error_rate_total` covers all time.
+
 ### Upgrade notes (9.0.0)
 - **Node ids**: a node whose id contains characters other than letters,
   digits and single underscores, contains `__`, or is long enough to be
@@ -66,6 +80,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **The monitoring routes report real numbers, the same from every worker.**
+  - Before:
+    - the per-store sections of `/metrics` and `/stats` were never recorded;
+    - `error_rate` read a counter nothing incremented, so the dashboard's
+      error-rate alert could not fire;
+    - request numbers were per worker and jumped between polls;
+    - `/cache/stats` ran four keyspace SCANs per call to describe a cache
+      nothing filled;
+    - every request took a lock to record itself.
+  - Now each worker records requests, store calls (ClickHouse, Qdrant and
+    Redis, by client) and cache events without locks or I/O, and adds them to
+    shared totals in Redis exactly once.
 - **The bloom filter stage filters, and a failing stage no longer empties a
   prediction.** The `bloom` stage raised on every pattern (it treated the
   event-structured pattern as a flat token list), the error was swallowed, and
@@ -219,6 +245,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated it as running.
 
 ### Added
+- **Monitoring detail:**
+  - per-operation request counts, errors and p50/p95/p99 latency
+    (`performance.by_operation`);
+  - per-store and per-client call counts and latency;
+  - cache hits, misses, reloads and evictions (`caches`);
+  - pool use and calls in flight per store (`/connection-pools`);
+  - Prometheus histograms at `/metrics-prom`.
+- **`POST /cache/invalidate` clears every worker's caches** (symbol tables and
+  session searchers) within one flush interval.
+- **New settings:**
+  - `KATO_MONITOR_FLUSH_SECONDS` and `KATO_MONITOR_NAMESPACE`;
+  - `KATO_MAX_PROCESSORS` (default 100) and
+    `KATO_SESSION_SEARCHER_CACHE_SIZE` (default 1024), which were hard-coded.
 - **An isolated live-test stack and fault-injection harness.**
   `docker-compose.test.yml` now defines compose project `kato-livetest`: its
   own ClickHouse, Redis, Qdrant and a 4-worker KATO built from the working tree

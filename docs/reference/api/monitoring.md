@@ -2,6 +2,30 @@
 
 Performance monitoring, metrics collection, and operational insights.
 
+## How the numbers are collected
+
+Every worker process records its requests, store calls and cache events
+without locks or I/O, and every few seconds
+(`KATO_MONITOR_FLUSH_SECONDS`, default 5) adds what changed to shared totals
+in Redis. Each flush is applied exactly once, so a retried flush never counts
+twice. The routes below read those totals, so **every worker answers with the
+same numbers**: `scope` is `"cluster"`. Without Redis (no `REDIS_URL`) a
+worker answers with its own numbers and `scope` is `"worker"`.
+
+- **Errors** are server errors (status 500 and above). Client errors (4xx) are
+  counted separately as `client_errors`.
+- **Times** are in seconds. Latency percentiles (p50, p95, p99) come from
+  fixed histogram buckets between 1 ms and 30 s.
+- **Store calls** are counted per store (`clickhouse`, `qdrant`, `redis`) and
+  per client (`data`, `purge`, `sessions`, `streams`, `events`, `vectors`). A
+  Qdrant "not found" (a node's first search, before its collection exists) is
+  an answer, not an error.
+- **Counting starts** at `counters_since`. It restarts only if the monitor's
+  Redis keys are lost.
+
+See [Monitoring](../../operations/monitoring.md) for the Redis keys, their
+memory use and the failure modes.
+
 ## Endpoints
 
 ### Concurrency Metrics
@@ -55,7 +79,7 @@ GET /concurrency
 
 ### Cache Statistics
 
-Redis pattern cache performance statistics.
+The in-process caches and the monitor's own health.
 
 ```http
 GET /cache/stats
@@ -66,48 +90,83 @@ GET /cache/stats
 ```json
 {
   "cache_performance": {
-    "hit_rate": 0.85,
-    "total_hits": 12345,
-    "total_misses": 2000,
-    "total_requests": 14345,
-    "avg_hit_time_ms": 2.5,
-    "avg_miss_time_ms": 15.3
+    "scope": "cluster",
+    "counters_since": 1797278385.68,
+    "caches": {
+      "symbol_table": {"hit": 950, "reload_cold": 12, "reload_invalidated": 30,
+                       "reload_version": 8, "invalidate": 41, "hit_rate": 0.95, "entries": 5200},
+      "session_searcher": {"hit": 4100, "miss": 60, "evict": 0, "hit_rate": 0.986, "entries": 48},
+      "processor": {"hit": 5200, "create": 12, "evict": 0, "expire": 3, "hit_rate": 0.998, "entries": 9},
+      "vector_staging": {"staged": 300, "hit": 290, "miss": 0, "discarded": 290},
+      "session_count": {"hit": 410, "miss": 80, "hit_rate": 0.837},
+      "metrics_response": {"hit": 900, "miss": 220, "hit_rate": 0.804},
+      "invalidation": {"applied": 4, "entries_dropped": 61}
+    }
   },
   "cache_health": {
     "status": "healthy",
-    "redis_connected": true,
-    "memory_usage_mb": 128.5
+    "scope": "cluster",
+    "live_workers": 4,
+    "flush_interval_seconds": 5.0,
+    "cache_generation": 1,
+    "dropped_events": 0,
+    "flush_failures": 0,
+    "workers": {
+      "kato-7d9f:9:1a7f9636": {"cache_generation": 1, "queued_events": 0,
+                                "dropped_events": 0, "flush_failures": 0}
+    }
   },
-  "timestamp": "2025-11-13T12:00:00Z"
+  "timestamp": "2026-12-14T20:00:06Z"
 }
 ```
+
+- **Caches.** Event counts are totals since `counters_since`. `entries` is the
+  number held now, summed over live workers. A reload or a create counts as a
+  miss in `hit_rate`.
+- **Symbol table reload reasons:**
+  - `reload_cold`: the first use;
+  - `reload_invalidated`: this worker learned or cleared;
+  - `reload_version`: another worker changed the node's statistics.
+- **`cache_health.status`:**
+  - `healthy`;
+  - `degraded`: events were dropped, or the workers disagree on the cache
+    generation for longer than a flush;
+  - `local_only`: there is no Redis.
+
+This route reads a fixed set of Redis keys and never SCANs the keyspace.
 
 ---
 
 ### Invalidate Cache
 
-Invalidate pattern cache (optionally for specific session).
+Clear every worker's symbol tables and session searchers.
 
 ```http
-POST /cache/invalidate?session_id={session_id}
+POST /cache/invalidate
 ```
-
-**Parameters**:
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `session_id` | string (query) | No | Session ID (if omitted, invalidates all) |
 
 **Response** (`200 OK`):
 
 ```json
 {
-  "status": "success",
-  "patterns_invalidated": 1234,
-  "symbols_invalidated": 5678,
-  "session_id": "session-abc123...",
-  "timestamp": "2025-11-13T12:00:00Z"
+  "status": "scheduled",
+  "scope": "cluster",
+  "generation": 2,
+  "applies_within_seconds": 6.0,
+  "entries_dropped": null,
+  "timestamp": "2026-12-14T20:04:15Z"
 }
 ```
+
+- **How it reaches every worker.** The request raises the cluster's cache
+  generation. Each worker applies it at its next flush, within
+  `applies_within_seconds`.
+- **Checking it.** `/cache/stats` shows each worker's `cache_generation`. The
+  caches refill on use.
+- **Without Redis,** `status` is `"applied"` and `scope` is `"worker"`, and
+  `entries_dropped` counts this worker's entries.
+
+Answers `503` when Redis cannot be reached.
 
 ---
 
@@ -161,67 +220,96 @@ node, and `disabled` when `KATO_DISTRIBUTED_STM_ENABLED=false`.
 
 ### Comprehensive Metrics
 
-Get comprehensive system metrics.
+Requests, errors, latency, store calls, caches, resources and processors.
 
 ```http
 GET /metrics
 ```
 
-**Response** (`200 OK`):
+**Response** (`200 OK`, abridged):
 
 ```json
 {
-  "timestamp": 1699900000.0,
+  "timestamp": 1797278400.0,
+  "scope": "cluster",
+  "counters_since": 1797278385.68,
+  "workers": {"live": 4, "ids": ["kato-7d9f:9:1a7f9636", "..."]},
   "sessions": {
     "total_created": 1234,
     "total_deleted": 1192,
     "active": 42,
-    "operations_total": 5678
+    "operations_total": 98000
   },
   "performance": {
-    "total_requests": 10000,
+    "total_requests": 100000,
     "total_errors": 5,
-    "error_rate": 0.0005,
-    "average_response_time": 25.3
-  },
-  "resources": {
-    "cpu_percent": 45.2,
-    "memory_percent": 62.8,
-    "disk_percent": 35.1
-  },
-  "databases": {
-    "clickhouse": {
-      "operations": 5000,
-      "errors": 0,
-      "avg_response_time": 3.8
-    },
-    "qdrant": {
-      "operations": 3000,
-      "errors": 0,
-      "avg_response_time": 3.1
-    },
-    "redis": {
-      "operations": 8000,
-      "errors": 0,
-      "avg_response_time": 1.5
+    "client_errors": 140,
+    "error_rate": 0.0004,
+    "error_rate_total": 0.00005,
+    "error_rate_window_seconds": 300,
+    "average_response_time": 0.021,
+    "avg_seconds": 0.021, "p50_seconds": 0.012, "p95_seconds": 0.045, "p99_seconds": 0.19,
+    "by_operation": {
+      "observe": {"count": 60000, "errors": 0, "client_errors": 12, "avg_seconds": 0.018,
+                  "p50_seconds": 0.017, "p95_seconds": 0.025, "p99_seconds": 0.17},
+      "learn": {"count": 900, "errors": 1, "client_errors": 0, "avg_seconds": 0.08,
+                "p50_seconds": 0.075, "p95_seconds": 0.098, "p99_seconds": 0.2}
     }
   },
+  "resources": {"cpu_percent": 45.2, "memory_percent": 62.8, "disk_percent": 35.1},
+  "databases": {
+    "clickhouse": {"operations": 5000, "errors": 0, "avg_response_time": 0.0038,
+                   "p50_seconds": 0.003, "p95_seconds": 0.009, "p99_seconds": 0.04,
+                   "by_client": {"data": {"operations": 5000, "errors": 0, "avg_response_time": 0.0038}}},
+    "qdrant": {"operations": 3000, "errors": 0, "avg_response_time": 0.0031},
+    "redis": {"operations": 80000, "errors": 0, "avg_response_time": 0.0005,
+              "by_client": {"sessions": {"operations": 60000, "errors": 0, "avg_response_time": 0.0004}}}
+  },
+  "caches": {"symbol_table": {"hit": 950, "hit_rate": 0.95, "entries": 5200}},
+  "rates": {
+    "requests_per_second": 12.5, "requests_per_minute": 750, "errors_per_minute": 0,
+    "sessions_per_minute": 2, "clickhouse_ops_per_second": 4.1,
+    "qdrant_ops_per_second": 1.2, "redis_ops_per_second": 60.3
+  },
   "processor_manager": {
-    "total_processors": 3,
-    "max_processors": 100,
+    "total_processors": 9,
+    "max_processors": 400,
     "eviction_ttl_seconds": 3600,
-    "processors": []
+    "processors": [],
+    "scope": "cluster"
   },
   "uptime_seconds": 3600.5,
   "active_sessions": 42
 }
 ```
 
+- **Error rates.**
+  - `performance.error_rate` is the share of requests in the last
+    `error_rate_window_seconds` (300) that were server errors, as a fraction,
+    so an alert on it reacts to the present.
+  - `error_rate_total` covers everything since `counters_since`.
+  - Without Redis both cover this worker's whole run.
+- **Rates** cover the last minute.
+- **Processors.** `processor_manager.total_processors` and `max_processors`
+  are summed over live workers. Each worker holds at most
+  `KATO_MAX_PROCESSORS`, so `max_processors` is that limit times the live
+  workers. `processors` lists only the answering worker's processors.
+- **Operation names** come from the route:
+  - session routes have short names: `observe`, `observe_sequence`, `learn`,
+    `predictions`, `stm`, `clear_stm`, `clear_all`, `get_config`,
+    `update_config`, `create_session`, `get_session`, `delete_session`,
+    `extend_session`, `finalize_training`, `percept_data`, `cognition_data`,
+    `session_exists`, `sessions_count`;
+  - every other route is named `<method>_<path>`, e.g. `get_metrics`;
+  - a request no route matched is `unmatched`.
+
+The response is cached per worker for `METRICS_CACHE_TTL_SECONDS` (default 5).
+
 ---
 
 ### Time-Series Statistics
 
-Get time-series statistics for the last N minutes.
+Time series of the last N minutes, plus a summary.
 
 ```http
 GET /stats?minutes=10
@@ -230,38 +318,57 @@ GET /stats?minutes=10
 **Parameters**:
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `minutes` | integer (query) | 10 | Time window in minutes |
+| `minutes` | integer (query) | 10 | Time window, 1 to 1440 |
 
 **Response** (`200 OK`):
 
 ```json
 {
   "time_range_minutes": 10,
-  "timestamp": 1699900000.0,
+  "timestamp": 1797278400.0,
+  "scope": "cluster",
+  "processor_manager": {...},
+  "current_status": {
+    "status": "healthy",
+    "issues": [],
+    "metrics": {"cpu_percent": 45.2, "memory_percent": 62.8, "error_rate": 0.0},
+    "timestamp": "2026-12-14T20:00:00Z"
+  },
   "time_series": {
     "kato_cpu_usage_percent": [
-      {"timestamp": 1699899400.0, "value": 45.2},
-      {"timestamp": 1699899460.0, "value": 47.1},
-      ...
+      {"timestamp": 1797277800.0, "value": 45.2},
+      {"timestamp": 1797277810.0, "value": 47.1}
     ],
-    "kato_memory_usage_percent": [...],
-    "sessions_created": [...],
+    "kato_requests_total": [...],
     "clickhouse_operations": [...]
   },
-  "summary": {
-    "sessions": {...},
-    "performance": {...},
-    "resources": {...},
-    "databases": {...}
-  }
+  "summary": {"sessions": {...}, "performance": {...}, "resources": {...}, "databases": {...}}
 }
 ```
+
+- **Point spacing.** Points are 10 seconds apart up to 60 minutes and 5
+  minutes apart beyond, oldest first, with `timestamp` in epoch seconds. A
+  bucket with no activity has no point.
+- **Resource series** (CPU, memory, disk) hold one sample per bucket.
+- **Count series** hold that bucket's count, for example requests in those
+  10 seconds.
+- **`*_response_time` and `kato_request_duration_seconds`** are averages, in
+  seconds.
+
+**Series**:
+- **Resources (0-100):** `kato_cpu_usage_percent`,
+  `kato_memory_usage_percent`, `kato_disk_usage_percent`
+- **Requests:** `kato_requests_total`, `kato_errors_total` (server errors),
+  `kato_request_duration_seconds`
+- **Sessions:** `sessions_created`, `sessions_deleted`
+- **Stores:** `clickhouse_operations`, `clickhouse_errors`,
+  `clickhouse_response_time`, and the same three for `qdrant` and `redis`
 
 ---
 
 ### Specific Metric History
 
-Get time series for a specific metric.
+One of the series above, with its statistics.
 
 ```http
 GET /metrics/{metric_name}?minutes=10
@@ -279,37 +386,22 @@ curl "http://localhost:8000/metrics/kato_cpu_usage_percent?minutes=30"
 {
   "metric_name": "kato_cpu_usage_percent",
   "time_range_minutes": 30,
-  "timestamp": 1699900000.0,
-  "statistics": {
-    "count": 30,
-    "min": 35.2,
-    "max": 78.5,
-    "avg": 52.3
-  },
+  "timestamp": 1797278400.0,
+  "statistics": {"count": 180, "min": 35.2, "max": 78.5, "avg": 52.3},
   "data_points": [
-    {"timestamp": 1699898200.0, "value": 45.2},
-    {"timestamp": 1699898260.0, "value": 47.1},
-    ...
+    {"timestamp": 1797276600.0, "value": 45.2},
+    {"timestamp": 1797276610.0, "value": 47.1}
   ]
 }
 ```
 
-**Available Metrics**:
-- `kato_cpu_usage_percent`
-- `kato_memory_usage_percent`
-- `kato_memory_usage_bytes`
-- `kato_disk_usage_percent`
-- `sessions_created`
-- `sessions_deleted`
-- `clickhouse_operations`
-- `qdrant_operations`
-- `redis_operations`
+An unknown name, or a window with no points, answers `404`.
 
 ---
 
 ### Connection Pool Status
 
-Get connection pool health and statistics.
+Connection health, pool use and calls in flight.
 
 ```http
 GET /connection-pools
@@ -321,33 +413,72 @@ GET /connection-pools
 {
   "status": "healthy",
   "health": {
-    "clickhouse": {
-      "healthy": true,
-      "active_connections": 5,
-      "available_connections": 45
-    },
-    "redis": {
-      "healthy": true,
-      "active_connections": 2,
-      "available_connections": 48
-    },
-    "qdrant": {
-      "healthy": true,
-      "active_connections": 1,
-      "available_connections": 9
-    }
+    "redis": {"healthy": true, "last_check": 1797278390.1, "error_count": 0,
+              "last_error": null, "response_time_ms": 0.8},
+    "clickhouse": {"healthy": true, "...": "..."},
+    "qdrant": {"healthy": true, "...": "..."}
   },
   "pool_statistics": {
-    "clickhouse": {
-      "total_created": 50,
-      "total_destroyed": 0,
-      "peak_usage": 12
+    "scope": "cluster",
+    "live_workers": 4,
+    "total": {
+      "pools": {
+        "redis": {"sessions": {"in_use": 1, "idle": 3, "open": 4, "max": 200},
+                  "data": {"in_use": 0, "idle": 4, "open": 4, "max": 800}},
+        "clickhouse": {"http": {"pools": 4, "opened": 4, "idle_slots": 32, "max": 32}}
+      },
+      "inflight": {"clickhouse": 1, "redis": 0, "qdrant": 0}
     },
-    "redis": {...},
-    "qdrant": {...}
+    "workers": {"kato-7d9f:9:1a7f9636": {"pools": {...}, "inflight": {...}}}
   },
-  "timestamp": "2025-11-13T12:00:00Z"
+  "timestamp": "2026-12-14T20:00:00Z"
 }
+```
+
+- **`health`** is the answering worker's own connection checks.
+- **`pool_statistics`** is summed over live workers, with each worker's own
+  numbers under `workers`.
+- **`inflight`** counts store calls running at the last flush, so a stalled
+  store shows here while its calls wait.
+
+---
+
+### Prometheus
+
+```http
+GET /metrics-prom
+```
+
+This pod's numbers in Prometheus text format: one pod is one scrape target,
+so a sum over pods counts everything once.
+
+Counters:
+- `kato_requests_total{op,status}`
+- `kato_store_calls_total{store,client,op}`
+- `kato_store_errors_total{store,client,op}`
+- `kato_cache_events_total{cache,event}`
+- `kato_sessions_total{event}`
+
+Histograms:
+- `kato_request_duration_seconds{op}`
+- `kato_store_duration_seconds{store,client}`
+
+Gauges:
+- `kato_store_inflight{store}`
+- `kato_processors{kind}`
+- `kato_cache_entries{cache}`
+- `kato_workers`
+- `kato_monitor_dropped_events_total`
+
+```promql
+# Server-error share of requests over 5 minutes
+sum(rate(kato_requests_total{status=~"5.."}[5m])) / sum(rate(kato_requests_total[5m]))
+
+# p95 observe latency
+histogram_quantile(0.95, sum by (le) (rate(kato_request_duration_seconds_bucket{op="observe"}[5m])))
+
+# ClickHouse calls in flight
+sum(kato_store_inflight{store="clickhouse"})
 ```
 
 ---
@@ -369,11 +500,11 @@ if metrics["current"]["utilization_percent"] > 80:
 
 ```python
 response = requests.get("http://localhost:8000/cache/stats")
-cache = response.json()["cache_performance"]
+caches = response.json()["cache_performance"]["caches"]
 
-# Alert on low hit rate
-if cache["hit_rate"] < 0.5:
-    send_alert(f"Cache hit rate low: {cache['hit_rate']}")
+# Alert when predictions keep rebuilding the symbol table
+if caches.get("symbol_table", {}).get("hit_rate", 1.0) < 0.5:
+    send_alert(f"Symbol table hit rate low: {caches['symbol_table']['hit_rate']}")
 ```
 
 ### 3. Monitor Resource Usage
@@ -392,7 +523,7 @@ if resources["memory_percent"] > 90:
 response = requests.get("http://localhost:8000/metrics")
 perf = response.json()["performance"]
 
-if perf["error_rate"] > 0.01:  # 1% error rate
+if perf["error_rate"] > 0.01:  # over 1% of the last 5 minutes' requests failed
     send_alert(f"Error rate: {perf['error_rate']}")
 ```
 

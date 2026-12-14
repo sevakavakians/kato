@@ -108,6 +108,8 @@ Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
 | `REQUEST_TIMEOUT` | float | `30.0` | ClickHouse send/receive timeout in seconds. Does **not** affect Qdrant or Redis, which have their own timeouts |
 | `MINHASH_HASH_FUNC` | string | `sha1` | MinHash hash function: `sha1` or `xxhash` (faster). Changing this requires reindexing existing patterns |
 | `PROCESS_POOL_CANDIDATE_THRESHOLD` | integer | `0` (off) | Candidate count above which prediction matching fans out to a `ProcessPoolExecutor` instead of a `ThreadPoolExecutor`. Off by default: measured at 6000 candidates, the process pool was **3378 ms** vs **1231 ms** for the thread pool, for byte-identical output — a fresh pool is built per request and every batch is pickled across to it. Set a positive candidate count to re-enable for workloads with heavier per-candidate work |
+| `KATO_MAX_PROCESSORS` | integer | `100` | Most nodes whose processor one worker keeps in memory (1-100000). The least recently used is evicted beyond it, memory only, never stored data |
+| `KATO_SESSION_SEARCHER_CACHE_SIZE` | integer | `1024` | Most sessions per processor that keep a configured pattern searcher (1-1000000). The least recently used is dropped beyond it |
 
 There is no user-facing batch-size knob. ClickHouse batching is handled
 server-side via `async_insert` (`async_insert=1`, `wait_for_async_insert=0`);
@@ -136,6 +138,16 @@ Host, port and worker count come from the uvicorn command line — there are no
 | `SESSION_AUTO_EXTEND` | boolean | `true` | Auto-extend session TTL on access |
 | `SESSION_COUNT_CACHE_TTL_SECONDS` | float | `5` | Cache TTL for the session-count endpoint |
 | `METRICS_CACHE_TTL_SECONDS` | float | `5` | Cache TTL for the metrics endpoint |
+
+## Monitoring Configuration
+
+The monitoring routes report numbers aggregated across workers through Redis;
+see [Monitoring](../operations/monitoring.md#how-kato-collects-its-numbers).
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `KATO_MONITOR_FLUSH_SECONDS` | float | `5` | Seconds between a worker's flushes of its numbers to Redis (minimum 0.2). Also bounds how soon `/cache/invalidate` reaches every worker |
+| `KATO_MONITOR_NAMESPACE` | string | `SERVICE_NAME` | Redis namespace of the monitoring keys (`{kato:mon:<namespace>}`), separating deployments that share one Redis |
 
 ## Configuration Loading
 

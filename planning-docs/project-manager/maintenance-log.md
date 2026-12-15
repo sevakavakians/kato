@@ -4047,3 +4047,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-15 - DECISION-070 reversed (owner)
 - DECISIONS.md: DECISION-070 marked REVERSED (zeros kept, client's choice, no code change; original text kept as history; questions a-c moot). SPRINT_BACKLOG.md: item 95 CLOSED not-a-bug; items 86/87/94 now cite commit cba206c (replaces 6b4e6f4, unpushed) and the zero-values docs. SESSION_STATE.md: Current Task and headers updated.
 - Alerts: none.
+
+## 2026-12-15 - PR #59 gains pattern-learning.md fix; item 99
+- Recorded commit 9c7aa11 (docs/users/pattern-learning.md, real learn response etc.) as an addition to item 87; PR #59 open; branch commits cba206c, 0cded35, 9c7aa11 plus the planning commit that follows.
+- SPRINT_BACKLOG.md: item 87 addition, item 97 addendum (MAX_PATTERN_LENGTH/STM_MODE in .env), new item 99 (PTN| vs PTRN| in ten docs, P3). SESSION_STATE.md: PR #59 line, remaining-open list.
+- Alerts: none.

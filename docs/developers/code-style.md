@@ -123,7 +123,7 @@ async def learn_pattern(self) -> Pattern:
 ```python
 # Variables
 session_id = "session-123"
-pattern_name = "PTN|abc123"
+pattern_name = "PTRN|abc123"
 recall_threshold = 0.3
 
 # Constants
@@ -250,7 +250,7 @@ def learn_pattern(
         >>> stm = [["hello"], ["world"]]
         >>> pattern = processor.learn_pattern(stm)
         >>> print(pattern.pattern_name)
-        PTN|abc123...
+        PTRN|abc123...
     """
     pass
 ```
@@ -365,7 +365,7 @@ class KatoProcessor:
     @staticmethod
     def validate_pattern_name(name: str) -> bool:
         """Static utility."""
-        return name.startswith("PTN|")
+        return name.startswith("PTRN|")
 
     @classmethod
     def from_config(cls, config: dict) -> "KatoProcessor":

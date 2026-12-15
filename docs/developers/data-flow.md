@@ -244,7 +244,7 @@ def learn_pattern(self, stm: list[list[str]], emotives: dict) -> Pattern:
 
     # Step 2: Generate pattern hash
     pattern_hash = self._hash_pattern(stm)
-    pattern_name = f"PTN|{pattern_hash}"
+    pattern_name = f"PTRN|{pattern_hash}"
 
     # Step 3: Create Pattern object
     pattern = Pattern(
@@ -473,7 +473,7 @@ def _format_prediction(
       "good_odds": 6.3,
       "confidence": 0.91,
       "evidence": 0.15,
-      "pattern_name": "PTN|abc123"
+      "pattern_name": "PTRN|abc123"
     }
   ],
   "future_potentials": [

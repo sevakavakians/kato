@@ -211,10 +211,9 @@ Optimized pattern matching engine:
 ## Database Terms
 
 ### ClickHouse Tables
-- **patterns**: Stores pattern structures and metadata (partitioned by kb_id)
-  - Columns: name, kb_id, length, events, emotive_profile, metadata, observation_count
-  - Indexing: Primary key on (kb_id, name) with Bloom filter
-  - Partitioning: By kb_id for node isolation
+- **patterns_data**: One row per pattern: name, kb_id, pattern_data (the events), length (symbol count) and the filter-pipeline columns (token_set, minhash_sig, lsh_bands, ...)
+- **patterns_metadata**: Per-pattern emotives window, metadata and pre-computed metrics, read with `argMax(column, version)`
+- Partitioning: By kb_id for node isolation. Frequency is a Redis counter, not a column. See [Database Schema](database-schema.md)
 
 ### Qdrant Collections
 Vector database collections named `vectors_{kb_id}` storing:

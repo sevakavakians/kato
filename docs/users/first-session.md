@@ -77,7 +77,7 @@ export SESSION_ID="session-abc123def456"  # Use your actual session_id
 
 **Key Concepts**:
 - **session_id**: Temporary - expires after 1 hour (default)
-- **node_id**: Permanent - links to database namespace `node_{node_id}_kato`
+- **node_id**: Permanent - links to database namespace `{node_id}_kato` (the node's `kb_id`)
 - Same **node_id** = Same trained patterns (always)
 
 ## Step 3: Send Observations
@@ -167,7 +167,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/stm | jq .
 **Key Observations**:
 - Each event contains sorted strings
 - STM preserves temporal order of events
-- 4 events = pattern length of 4
+- 4 events of 2 symbols each; a learned pattern's `length` counts symbols, so it will be 8
 
 ## Step 5: Learn the Pattern
 
@@ -180,33 +180,32 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/learn | jq .
 **Response**:
 ```json
 {
-  "pattern_name": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-  "length": 4,
-  "events": [
-    ["alarm", "wake_up"],
-    ["get_dressed", "shower"],
-    ["breakfast", "coffee"],
-    ["drive_to_work", "leave_home"]
-  ],
-  "emotive_profile": {
-    "energy": [[-0.3], [0.2], [0.5], [0.6]],
-    "joy": [[null], [null], [0.8], [null]]
-  },
-  "stored_in": "node_tutorial_morning_routine_kato",
-  "message": "Pattern learned successfully"
+  "status": "learned",
+  "pattern_name": "PTRN|a9f415d561e16b34a33ad4b1bb5ab55d1a96aa3d",
+  "session_id": "session-<id>",
+  "processor_id": null,
+  "message": "Learned pattern PTRN|a9f415d561e16b34a33ad4b1bb5ab55d1a96aa3d from 4 events",
+  "replayed": false
 }
 ```
 
 **What Just Happened**:
 1. KATO created a pattern from STM
-2. Pattern assigned unique name: `PTN|a1b2c3d4e5f6` (hash-based)
-3. Pattern stored in persistent database `node_tutorial_morning_routine_kato`
-4. Emotives stored as rolling windows (null = not observed)
-5. STM remains unchanged (not cleared)
+2. Pattern assigned unique name: `PTRN|` plus the SHA1 hash of its events
+3. Pattern stored under the node's namespace `tutorial_morning_routine_kato`
+4. Emotives stored as a rolling window, one entry per observation:
+   `[{"energy": -0.3}, {"energy": 0.2}, {"energy": 0.5, "joy": 0.8}, {"energy": 0.6}]`
+5. STM cleared (the default `stm_mode` is `CLEAR`)
+
+To see the stored pattern:
+```bash
+curl "http://localhost:8000/pattern/a9f415d561e16b34a33ad4b1bb5ab55d1a96aa3d?node_id=tutorial_morning_routine" | jq .
+```
 
 ## Step 6: Clear Short-Term Memory
 
-Prepare for testing recall by clearing STM.
+Prepare for testing recall by clearing STM. The learn already cleared it; this
+is the call to use whenever you want an empty STM.
 
 ```bash
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-stm | jq .
@@ -215,9 +214,8 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-stm | jq .
 **Response**:
 ```json
 {
-  "message": "Short-term memory cleared",
-  "session_id": "session-abc123def456",
-  "stm_length": 0
+  "status": "cleared",
+  "session_id": "session-<id>"
 }
 ```
 
@@ -545,12 +543,12 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/learn
 To remove tutorial data:
 
 ```bash
+# Remove the tutorial node's patterns and STM (while KATO is running)
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-all
+
 # Stop KATO
 docker compose down
 
-# Remove tutorial data (requires admin access)
-# Contact system administrator to delete node_tutorial_morning_routine_kato namespace
-
-# Or remove all data
+# Or remove all data of every node
 docker compose down -v  # WARNING: Deletes ALL patterns
 ```

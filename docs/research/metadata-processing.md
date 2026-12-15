@@ -63,8 +63,8 @@ The metadata processing system flows through multiple components:
                   │
 ┌─────────────────▼───────────────────────────┐
 │        Persistent Storage                   │
-│   • Redis metadata storage (primary)        │
-│   • ClickHouse stores pattern_data only     │
+│   • ClickHouse patterns_metadata.metadata   │
+│   • ClickHouse patterns_data: the events    │
 │   • No expiration (permanent storage)       │
 └─────────────────┬───────────────────────────┘
                   │
@@ -187,13 +187,16 @@ pattern = {
 
 KATO uses a **hybrid storage architecture** for patterns:
 
-- **ClickHouse**: Stores `pattern_data` (sequences) and indexing structures (MinHash, LSH)
-- **Redis**: Stores `metadata`, `emotives`, and `frequency` (primary storage, not a cache)
+- **ClickHouse `patterns_data`**: Stores `pattern_data` (sequences) and indexing structures (MinHash, LSH)
+- **ClickHouse `patterns_metadata`**: Stores `metadata`, `emotives` and the pre-computed metrics, one row per pattern (read with `argMax(column, version)`)
+- **Redis**: Stores `frequency`, an atomic counter per pattern
 
 This separation enables:
 - ✅ Billion-scale pattern matching (ClickHouse optimized for filtering)
-- ✅ Fast metadata/emotives lookups (Redis K/V operations)
+- ✅ Bounded Redis memory: per-pattern metadata is not held in Redis
 - ✅ Node isolation via `kb_id` partitioning/namespacing
+
+See [Database Schema](../reference/database-schema.md) for every column and key.
 
 ### Pattern Data Schema
 
@@ -203,8 +206,8 @@ pattern = {
     "name": "PTRN|sha1_hash",
     "pattern_data": [["A"], ["B", "C"]],  # Stored in ClickHouse
     "frequency": 5,                        # Stored in Redis
-    "emotives": [...],                     # Stored in Redis
-    "metadata": {                          # Stored in Redis
+    "emotives": [...],                     # Stored in ClickHouse patterns_metadata
+    "metadata": {                          # Stored in ClickHouse patterns_metadata
         "book": ["Alice in Wonderland", "Through the Looking Glass"],
         "chapter": ["1", "2", "3"],
         "author": ["Lewis Carroll"],
@@ -759,24 +762,28 @@ flag = pattern['metadata']['flag'][0] == 'True'
 - `kato/workers/pattern_processor.py`: Accumulation
 - `kato/informatics/metrics.py`: Merging function
 - `kato/storage/clickhouse_writer.py`: ClickHouse pattern_data storage
-- `kato/storage/redis_writer.py`: Redis metadata storage (primary)
+- `kato/storage/metadata_router.py`: ClickHouse `patterns_metadata` reads and writes
+- `kato/storage/redis_writer.py`: Redis frequency counters
 - `kato/api/schemas/observation.py`: API schema
 
 ### Storage Operations
 
-```python
-# Storage with set-union semantics
-storage.update_pattern_metadata(
-    pattern_name="PTRN|hash",
-    metadata={
-        "book": ["Alice", "Wonderland"],
-        "chapter": ["1", "2"]
-    }
-)
+On every learn, `SuperKnowledgeBase.learnPattern` reads the pattern's stored
+row, merges the learn's metadata into it with set-union semantics
+(`_merge_learned_metadata`), and writes the row back through
+`MetadataRouter.upsert_pattern_metadata`.
 
-# Retrieval
-pattern = storage.get_pattern("PTRN|hash")
-metadata = pattern.metadata
+```bash
+# Retrieval through the API (bare hash or PTRN|hash)
+curl "http://localhost:8000/pattern/{pattern_hash}?node_id={node_id}"
+```
+
+```sql
+-- Retrieval from ClickHouse. kb_id is the node_id followed by _<SERVICE_NAME>.
+SELECT argMax(metadata, version)
+FROM kato.patterns_metadata
+WHERE kb_id = '<kb_id>' AND name = '<pattern hash>'
+GROUP BY name
 ```
 
 ## See Also

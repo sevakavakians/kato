@@ -132,7 +132,7 @@ def learn_pattern(self, stm, emotives):
     """Learn pattern with memory tracking."""
     pattern_hash = self._hash_pattern(stm)  # Memory allocation
     pattern = Pattern(
-        pattern_name=f"PTN|{pattern_hash}",
+        pattern_name=f"PTRN|{pattern_hash}",
         events=stm,
         emotive_profile=emotives
     )

@@ -1,17 +1,25 @@
 # Redis Data Protection & Recovery
 
-## ⚠️ CRITICAL: Unrecoverable Data in Redis
+## ⚠️ What a Redis Loss Costs
 
-**IMPORTANT**: The following data types are **ONLY** stored in Redis and **CANNOT** be recovered from ClickHouse if lost:
+Patterns, their emotives and metadata live in ClickHouse and survive a Redis
+loss. What lives only in Redis does not. The pattern, frequency, statistics,
+retirement and affinity rows were measured by learning and retiring patterns on a
+test stack, emptying its Redis, and running `scripts/rehydrate_redis.py`; the
+vector and session rows follow from where KATO stores them:
 
-| Data Type | Stored In | Recoverable from ClickHouse? |
-|-----------|-----------|------------------------------|
-| **Emotives** | Redis only | ❌ NO - Permanently lost |
-| **Pattern Metadata** (custom tags/annotations) | Redis only | ❌ NO - Permanently lost |
-| **Pattern Frequency** (match counts) | Redis only | ❌ NO - Dynamic counter |
-| Symbol Frequencies | Redis only | ✅ YES - Can rebuild from ClickHouse |
-| Symbol PMF | Redis only | ✅ YES - Can rebuild from ClickHouse |
-| Pattern Sequences | ClickHouse | ✅ YES - Primary storage |
+| Data | Stored in | After Redis is lost | After `rehydrate_redis.py` |
+|------|-----------|---------------------|----------------------------|
+| Pattern events | ClickHouse `patterns_data` | ✅ Kept | (not needed) |
+| Emotives, metadata, pre-computed metrics | ClickHouse `patterns_metadata` | ✅ Kept | (not needed) |
+| Vectors of learned patterns | Qdrant | ✅ Kept | (not needed) |
+| **Pattern frequency** | Redis `{kb_id}:frequency:{name}` | ❌ Lost: `GET /pattern` shows 0, predictions use 1 | ⚠️ Every pattern set to 1; real counts lost |
+| Symbol statistics, global counters | Redis `{kb_id}:symbols:*`, `{kb_id}:global:*` | ❌ Lost | ✅ Rebuilt from ClickHouse (totals count each pattern once) |
+| **Retired patterns** (tombstones, including a purge in progress) | Redis `{kb_id}:retired_patterns` | ❌ Lost: retired patterns return to predictions | ❌ Not restored: retire them again |
+| Symbol affinity and its purge ledger | Redis `{kb_id}:affinity:*` | ❌ Lost | ❌ Not restored |
+| Sessions (STM, accumulators, config), vectors observed but not yet learned | Redis | ❌ Lost | ❌ Not restored |
+
+Only a Redis backup restores frequencies, retirement and affinity.
 
 ---
 
@@ -19,14 +27,19 @@
 
 ### Redis Persistence (Dual Layer)
 
-**RDB Snapshots** (Point-in-time backups):
+Persistence is **off** unless `REDIS_PERSISTENCE` is set (`config/redis.conf`
+has `save ""` and `appendonly no`). Without it, every Redis restart empties
+Redis. Set it in `.env` (`deployment/.env.example` sets `REDIS_PERSISTENCE=true`);
+the compose files then start Redis with:
+
+**RDB Snapshots** (Point-in-time backups, `kato_patterns.rdb`):
 ```
-save 60 1000       # Every 60s if ≥1000 keys changed
-save 300 10        # Every 5m if ≥10 keys changed
 save 900 1         # Every 15m if ≥1 key changed
+save 300 10        # Every 5m if ≥10 keys changed
+save 60 10000      # Every 60s if ≥10000 keys changed
 ```
 
-**AOF (Append-Only File)** (Write-ahead log):
+**AOF (Append-Only File)** (Write-ahead log, `kato_patterns.aof`):
 ```
 appendonly yes
 appendfsync everysec          # Fsync every second
@@ -42,6 +55,11 @@ volumes:
 ---
 
 ## How Data Loss Can Occur
+
+### 0. Redis Running Without Persistence ❌
+Without `REDIS_PERSISTENCE`, a restart of the Redis container empties it.
+
+**Prevention**: Set `REDIS_PERSISTENCE=true` before storing anything you need to keep.
 
 ### 1. Container Removal with -v Flag ❌
 ```bash
@@ -76,6 +94,14 @@ docker run -v new_empty_volume:/data ...
 - No offsite backups
 
 **Prevention**: Automated offsite backups (see below).
+
+### 6. Eviction at the Memory Limit ⚠️
+`config/redis.conf` sets `maxmemory 8gb` with `maxmemory-policy allkeys-lru`.
+When Redis is full it evicts the least recently used keys of any kind,
+pattern frequencies and retirement included, without an error.
+
+**Prevention**: Watch `used_memory` against `maxmemory` (see Monitoring), and
+raise the limit before it is reached.
 
 ---
 
@@ -112,13 +138,15 @@ docker run -v new_empty_volume:/data ...
 ### Scenario 1: Complete Data Loss (Redis Empty)
 
 **Symptoms**:
-- KATO reports 0 patterns despite ClickHouse having data
-- `redis-cli DBSIZE` returns 0
-- Emotives/metadata missing
+- `redis-cli DBSIZE` is near 0
+- `GET /pattern/{name}` reports `frequency: 0` for learned patterns
+- Retired patterns appear in predictions again
+- Emotives and metadata are still there (they are in ClickHouse)
 
 **Recovery Steps**:
 
-1. **Restore from backup** (if available):
+1. **Restore from backup** (if available). This is the only way to get back
+   frequencies, retirement and affinity:
    ```bash
    ./scripts/restore_redis.sh 20260115_120000
    ```
@@ -126,36 +154,47 @@ docker run -v new_empty_volume:/data ...
 2. **Verify restoration**:
    ```bash
    docker exec kato-redis redis-cli DBSIZE
-   docker exec kato-redis redis-cli --scan --pattern "*:emotives:*" | wc -l
-   docker exec kato-redis redis-cli --scan --pattern "*:metadata:*" | wc -l
+   docker exec kato-redis redis-cli --scan --pattern "*:frequency:*" | wc -l
+   docker exec kato-redis redis-cli --scan --pattern "*:retired_patterns" | wc -l
    ```
 
-**Data Loss**:
-- ✅ Patterns: Fully restored
-- ✅ Symbol frequencies: Rebuilt from ClickHouse
-- ❌ Emotives: Lost if not in backup
-- ❌ Metadata: Lost if not in backup
-- ❌ Pattern frequencies: Lost (will reset to 1)
+3. **No backup**: rebuild what ClickHouse can give back, then retire the
+   patterns that were retired before:
+   ```bash
+   python scripts/rehydrate_redis.py --kb-ids <kb_id>[,<kb_id>...]
+   ```
+   Pass `--clickhouse-host/--clickhouse-port/--clickhouse-user/--clickhouse-password`
+   and `--redis-url` for your deployment. It sets every frequency to 1 and
+   rebuilds the symbol statistics and global counters.
+
+**Data Loss without a backup**:
+- ✅ Patterns, emotives, metadata: never lost (ClickHouse)
+- ✅ Symbol statistics and global counters: rebuilt by `rehydrate_redis.py`
+- ❌ Pattern frequencies: reset to 1
+- ❌ Retirement: lost; retired patterns are active again until retired again
+- ❌ Symbol affinity: lost
 
 ---
 
-### Scenario 2: Partial Data Loss (Missing Emotives/Metadata)
+### Scenario 2: Retired Patterns Reappear
 
 **Symptoms**:
-- Symbol frequencies exist
-- Emotives/metadata missing for specific kb_ids
+- Patterns you retired appear in predictions again
+- `GET /pattern/{name}?node_id={node_id}` reports `retired: false` for them
+
+**Cause**: Retirement is held only in Redis (`{kb_id}:retired_patterns`), so it
+went with the Redis data.
 
 **Recovery**:
 ```bash
-# Check which kb_ids have emotives
-docker exec kato-redis redis-cli --scan --pattern "*:emotives:*" | \
-  cut -d':' -f1 | sort -u
-
 # Restore from backup if available
 ./scripts/restore_redis.sh <timestamp>
-```
 
-**If no backup**: Emotives and metadata are **permanently lost** for those kb_ids.
+# Otherwise retire them again (any session on the node)
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/patterns/retire \
+  -H "Content-Type: application/json" \
+  -d '{"pattern_ids": ["<pattern hash>", "..."]}'
+```
 
 ---
 
@@ -216,21 +255,7 @@ find ./backups/redis -maxdepth 1 -type d -mtime +1 | wc -l
 
 ## Future Improvements (Proposed)
 
-### Option 1: Store Emotives/Metadata in ClickHouse (Redundancy)
-
-**Pros**:
-- Emotives/metadata become recoverable
-- ClickHouse provides long-term durability
-- Can rebuild Redis from ClickHouse completely
-
-**Cons**:
-- Schema change required
-- Migration needed for existing data
-- Slightly higher write latency
-
-**Implementation**: See `docs/proposals/clickhouse-emotives-metadata.md`
-
-### Option 2: Redis Cluster with Replication
+### Option 1: Redis Cluster with Replication
 
 **Pros**:
 - High availability
@@ -242,7 +267,7 @@ find ./backups/redis -maxdepth 1 -type d -mtime +1 | wc -l
 - Higher resource usage
 - Requires 3+ Redis instances
 
-### Option 3: Redis Persistence to Cloud Storage
+### Option 2: Redis Persistence to Cloud Storage
 
 **Pros**:
 - Offsite durability
@@ -292,24 +317,26 @@ docker exec kato-redis redis-cli INFO memory | grep used_memory_human
 
 **When to Panic** 🚨:
 - Redis has 0 keys AND no recent backup exists
-- Emotives/metadata missing for critical kb_ids
+- Pattern frequencies or retirement matter for critical kb_ids
 - Cannot restore from any backup
 
-**What Can Be Recovered**:
-- ✅ Pattern sequences (from ClickHouse)
-- ✅ Symbol frequencies (rebuilt from ClickHouse)
-- ❌ Emotives (lost forever without backup)
-- ❌ Metadata (lost forever without backup)
-- ❌ Pattern frequency counts (lost forever)
+**What Survives or Can Be Recovered Without a Backup**:
+- ✅ Pattern sequences, emotives, metadata (never in Redis; kept in ClickHouse)
+- ✅ Symbol statistics and global counters (rebuilt by `rehydrate_redis.py`)
+- ❌ Pattern frequency counts (reset to 1)
+- ❌ Retirement (retire the patterns again)
+- ❌ Symbol affinity
 
 ---
 
 ## Conclusion
 
-**Redis data loss is preventable** with proper backup practices, but **emotives and metadata are unrecoverable** without backups.
+**Redis data loss is preventable** with persistence and backups. Patterns,
+emotives and metadata survive it in ClickHouse, but **pattern frequencies,
+retirement and symbol affinity** come back only from a backup.
 
 **Required Actions**:
-1. Set up automated daily backups
-2. Test restore procedures quarterly
-3. Monitor backup health continuously
-4. Consider implementing ClickHouse redundancy for emotives/metadata
+1. Set `REDIS_PERSISTENCE=true`
+2. Set up automated daily backups
+3. Test restore procedures quarterly
+4. Monitor backup health continuously

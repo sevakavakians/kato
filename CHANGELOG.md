@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   KATO logs one WARNING that sessions are per worker instead of an ERROR with
   a stack trace.
 - **`sort_symbols` must be a boolean**, on session create and config update.
+- **`indexer_type` accepts only `VI`**, the one vector indexer KATO has
+  (Qdrant nearest-neighbour search). `LSH`, `ANNOY` and `FAISS` were accepted
+  and ignored: the session went on using `VI`. They now get a 400 naming
+  `indexer_type`, on session create and config update. The setting stays,
+  so other indexers can be added.
 
 - **Monitoring responses changed shape** (the fields kato-dashboard reads keep
   their names and units):
@@ -80,6 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **An unsupported `INDEXER_TYPE` stops KATO at startup** with an error naming
+  the setting. Any value but `VI` (a typo like `vi` included) was accepted
+  and switched vector handling off: vectors were no longer indexed, clear-all
+  left them in Qdrant, and every observe with a vector failed.
 - **The monitoring routes report real numbers, the same from every worker.**
   - Before:
     - the per-store sections of `/metrics` and `/stats` were never recorded;

@@ -153,7 +153,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/config
 
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
-| `indexer_type` | string | VI\|LSH\|ANNOY\|FAISS | VI | Vector indexer algorithm |
+| `indexer_type` | string | VI | VI | Vector indexer. `VI` (the only one) stores the node's vectors in Qdrant and matches them by nearest-neighbour search; any other value is refused with a 400 |
 | `vector_event_mode` | string | neighbors_plus_self\|self_only | neighbors_plus_self | Symbols a vector observation emits (see [Vector modes](../../users/vector-modes.md)) |
 | `vector_search_limit` | integer | 1-100 | 3 | Nearest-neighbour IDs retrieved per vector; changes learned pattern identities |
 | `return_vector_search_results` | boolean | true\|false | false | Include vector search diagnostics in observation responses |
@@ -359,7 +359,6 @@ For millions of patterns with scalable filtering:
 ```json
 {
   "config": {
-    "indexer_type": "LSH",
     "filter_pipeline": ["minhash", "bloom", "rapidfuzz"],
     "minhash_threshold": 0.7,
     "minhash_bands": 20,

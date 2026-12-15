@@ -247,7 +247,7 @@ Period of inactivity before certain operations trigger. Used for pattern stabili
 Maximum depth for pattern search operations. Controls how extensively the system searches for matches.
 
 ### Indexer Type
-Type of vector indexing used (default: 'VI' for vector indexing).
+The vector indexer: how a node stores its vectors and finds the nearest ones. 'VI', the default and only indexer, stores them in the node's Qdrant collection and matches them by nearest-neighbour search.
 
 ### Auto-Act Method
 Method for automatic actions (default: 'none'). Can trigger automated responses based on patterns.

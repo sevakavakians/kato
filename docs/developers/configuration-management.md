@@ -324,7 +324,7 @@ enables it.
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| INDEXER_TYPE | str | "VI" | Type of vector indexer |
+| INDEXER_TYPE | str | "VI" | Vector indexer; only "VI" exists, any other value stops startup |
 | MAX_PREDICTIONS | int | 100 | Maximum predictions to return |
 | SORT_SYMBOLS | bool | true | Sort symbols alphabetically |
 | PROCESS_PREDICTIONS | bool | true | Enable prediction processing |

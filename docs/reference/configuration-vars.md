@@ -91,7 +91,7 @@ Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `INDEXER_TYPE` | string | `VI` | Vector indexer type |
+| `INDEXER_TYPE` | string | `VI` | Vector indexer. `VI` (the only one) stores vectors in Qdrant and matches them by nearest-neighbour search; any other value stops KATO at startup |
 | `MAX_PREDICTIONS` | integer | `100` | Maximum predictions to return (1-10000) |
 | `SORT_SYMBOLS` | boolean | `true` | Sort symbols alphabetically within events |
 | `PROCESS_PREDICTIONS` | boolean | `true` | Enable prediction processing |

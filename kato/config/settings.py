@@ -13,6 +13,8 @@ from typing import Literal
 from pydantic import AliasChoices, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
+from kato.config.session_config import VALID_INDEXERS
+
 
 class ServiceConfig(BaseSettings):
     """Service-level configuration."""
@@ -262,8 +264,25 @@ class ProcessingConfig(BaseSettings):
     indexer_type: str = Field(
         'VI',
         json_schema_extra={'env': 'INDEXER_TYPE'},
-        description="Type of vector indexer to use"
+        description=(
+            "Vector indexer. 'VI' (the only one) stores a node's vectors in its "
+            "Qdrant collection and matches them by nearest-neighbour search."
+        )
     )
+
+    @field_validator('indexer_type')
+    @classmethod
+    def _indexer_exists(cls, value):
+        """Refuse an indexer KATO does not have.
+
+        Any other name used to be accepted and switched vector handling off:
+        vectors were no longer indexed and every observe with a vector failed.
+        """
+        if value not in VALID_INDEXERS:
+            raise ValueError(
+                f"INDEXER_TYPE names {value!r}; supported: {', '.join(VALID_INDEXERS)}")
+        return value
+
     max_predictions: int = Field(
         100,
         json_schema_extra={'env': 'MAX_PREDICTIONS'},

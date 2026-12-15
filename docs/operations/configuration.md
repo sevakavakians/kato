@@ -178,9 +178,9 @@ request; database isolation follows from that, not from configuration.
 ### INDEXER_TYPE
 - **Type**: String
 - **Default**: `VI`
-- **Description**: Type of vector indexing to use
-- **Options**: `VI` (Vector Indexing)
-- **Notes**: Controls vector storage and retrieval strategy
+- **Description**: The vector indexer
+- **Options**: `VI`, the only indexer: vectors are stored in each node's Qdrant collection and matched by nearest-neighbour search
+- **Notes**: Any other value stops KATO at startup with an error naming `INDEXER_TYPE`. The setting exists so other indexers can be added
 
 ### MAX_PREDICTIONS
 - **Type**: Integer

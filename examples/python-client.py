@@ -83,8 +83,8 @@ class KATOClient:
             - 'CLEAR': STM cleared after auto-learn
             - 'ROLLING': STM maintained as sliding window
 
-        indexer_type: str ('VI'/'LSH'/'ANNOY'/'FAISS', default='VI')
-            - Vector indexer type for similarity search
+        indexer_type: str ('VI', the only indexer; default='VI')
+            - Vector indexer: Qdrant nearest-neighbour search. Other values get a 400
 
         vector_search_limit: int (1-100, default=3)
             - Nearest vector neighbours retrieved per observed vector

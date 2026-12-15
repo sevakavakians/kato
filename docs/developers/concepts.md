@@ -363,7 +363,7 @@ Emotives represent emotional, utility, or contextual values associated with obse
 2. **STM Accumulation** → Added to list: `self.pattern_processor.emotives += [emotives]`
 3. **Current State** → Averaged across all STM emotives: `average_emotives(self.pattern_processor.emotives)`
 4. **Pattern Learning** → Appended to the pattern's stored emotives (ClickHouse `patterns_metadata`), keeping the last PERSISTENCE entries
-5. **Pattern Storage** → Maintained as rolling window arrays per emotive
+5. **Pattern Storage** → A rolling window of entries, one dict per observation that carried emotives, never averaged before storage
 6. **Predictions** → Retrieved patterns include averaged emotives from their history
 
 #### Rolling Window Mechanism (PERSISTENCE)
@@ -386,26 +386,26 @@ if len(updated_emotives) > self.persistence:
 **Example with PERSISTENCE=5:**
 ```python
 # Initial pattern emotives
-{"happiness": [0.8]}
+[{"happiness": 0.8}]
 
-# After 3 more observations
-{"happiness": [0.8, 0.6, 0.9, 0.7]}
+# After 3 more observations with emotives
+[{"happiness": 0.8}, {"happiness": 0.6}, {"happiness": 0.9}, {"happiness": 0.7}]
 
-# After 6 total observations (oldest dropped)
-{"happiness": [0.6, 0.9, 0.7, 0.5, 0.8]}  # First value (0.8) dropped
+# After 6 total observations with emotives (oldest dropped)
+[{"happiness": 0.6}, {"happiness": 0.9}, {"happiness": 0.7}, {"happiness": 0.5}, {"happiness": 0.8}]
 ```
 
 #### Storage Format
 
-- **In Patterns**: Stored as arrays with length ≤ PERSISTENCE
-- **Format**: `{"emotive_name": [val1, val2, ...valN]}`
-- **Averaging**: When retrieved for predictions, arrays are averaged
+- **In Patterns**: Stored as a list with length ≤ PERSISTENCE, in ClickHouse `patterns_metadata.emotives`
+- **Format**: `[{"emotive_name": value, ...}, ...]`, oldest first, each entry as observed
+- **Averaging**: When retrieved for predictions, each key is averaged over the entries that carry it
 - **Validation**: System enforces array length ≤ PERSISTENCE
 
 #### Critical Insights
 
 1. **Emotives in Predictions**: Come from previously learned patterns, NOT current observations
-2. **Zero Values**: Emotives with value 0 are filtered out during storage
+2. **Zero Values**: Stored as sent, and counted in the average; a client omits a key to leave it out
 3. **New Emotives**: System tracks all emotive keys ever seen in `emotives_available`
 4. **Averaging Strategy**: Uses arithmetic mean to aggregate multiple values
 5. **Test Requirement**: Must learn pattern WITH emotives to see them in predictions

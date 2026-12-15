@@ -625,7 +625,7 @@ class KATOClient:
 
         Args:
             strings: List of string symbols to observe
-            vectors: List of vector embeddings (768-dim recommended)
+            vectors: List of vector embeddings (any dimension; a node keeps the dimension of its first stored vector)
             emotives: Emotional values as {emotion_name: value} (values -1.0 to 1.0)
             metadata: Pattern metadata as {key: value} (stored as unique string lists)
 

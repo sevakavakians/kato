@@ -41,10 +41,10 @@ HTTP status codes and error responses in KATO API.
 {
   "detail": {
     "error": "VectorDimensionError",
-    "message": "Vector dimension mismatch",
+    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
     "expected_dimension": 768,
     "actual_dimension": 512,
-    "vector_name": "VCTR|abc123..."
+    "vector_name": null
   }
 }
 ```
@@ -95,7 +95,9 @@ HTTP status codes and error responses in KATO API.
 
 **Code**: 400
 
-**Cause**: Vector not 768 dimensions
+**Cause**: The vector's dimension differs from the node's (each node keeps the
+dimension of its first stored vector), or the vectors of one observation differ
+in dimension. KATO accepts any dimension from 1 to 65,536.
 
 **Response**:
 
@@ -103,14 +105,16 @@ HTTP status codes and error responses in KATO API.
 {
   "detail": {
     "error": "VectorDimensionError",
-    "message": "Vector dimension mismatch",
+    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
     "expected_dimension": 768,
-    "actual_dimension": 512
+    "actual_dimension": 512,
+    "vector_name": null
   }
 }
 ```
 
-**Solution**: Use 768-dimensional embeddings
+**Solution**: Send vectors of one dimension to each node (one embedding model per
+node). For vectors of another dimension, use another node.
 
 ### Pattern Not Found
 

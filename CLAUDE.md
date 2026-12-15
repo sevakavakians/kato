@@ -251,7 +251,7 @@ POST /sessions/{session_id}/config
 
 ### Multi-Modal Processing
 - **Strings**: Discrete symbols
-- **Vectors**: 768-dim embeddings → hash-based names (VCTR|hash)
+- **Vectors**: embeddings of any dimension (1 to 65,536; each node keeps the dimension of its first stored vector) → hash-based names (VCTR|hash)
 - **Emotives**: Emotional context (-1 to +1), rolling window storage
 - **Metadata**: Contextual tags, set-union accumulation
 

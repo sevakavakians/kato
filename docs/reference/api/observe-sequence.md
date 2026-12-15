@@ -23,7 +23,7 @@ Each "observation" in the array represents:
   "observations": [
     {
       "strings": ["string1", "string2"],
-      "vectors": [[0.1, 0.2, ...]],  // 768-dimensional vectors
+      "vectors": [[0.1, 0.2, ...]],  // any dimension, one per node
       "emotives": {"joy": 0.8},
       "metadata": {"source": "user_input", "category": "action"},  // Contextual tags
       "unique_id": "optional-custom-id"

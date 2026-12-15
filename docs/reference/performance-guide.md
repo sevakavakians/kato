@@ -66,30 +66,39 @@ Async/Await:
 
 ### 1. Configuration Optimization
 
+Tune prediction settings per session: pass them in `config` when you create the
+session, or change them later with `POST /sessions/{session_id}/config`.
+`./start.sh` and `docker compose` take no configuration flags. See
+[Session Configuration](session-configuration.md) for every field.
+
 #### For Speed
+
+Fewer candidates pass a higher threshold, and fewer predictions are built:
+
 ```bash
-./start.sh \
-  --indexer-type VI \
-  --max-predictions 20 \
-  --recall-threshold 0.3 \
-  --max-seq-length 100
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_predictions": 20, "recall_threshold": 0.3}}'
 ```
 
 #### For Accuracy
+
+More candidates pass a low threshold, and more predictions are returned:
+
 ```bash
-./start.sh \
-  --indexer-type VI \
-  --max-predictions 500 \
-  --recall-threshold 0.01 \
-  --update-frequencies
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_predictions": 500, "recall_threshold": 0.01}}'
 ```
 
 #### For Memory Efficiency
+
+Smaller responses hold fewer predictions:
+
 ```bash
-./start.sh \
-  --max-predictions 50 \
-  --max-seq-length 50 \
-  --persistence 3
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_predictions": 50}}'
 ```
 
 ### 2. Batch Operations
@@ -269,19 +278,16 @@ stats.print_stats(10)
 
 ### CPU Optimization Strategies
 
-1. **Use VI Indexer (Optimized)**
-   - High performance vector indexing
-   - Efficient CPU usage
-   - Suitable for all use cases
+Both are per-session settings (see [Configuration Optimization](#1-configuration-optimization)).
 
-2. **Limit Max Predictions**
-```bash
---max-predictions 50  # Reduce from default 100
+1. **Limit Max Predictions**: reduce from the default 100.
+```json
+{"config": {"max_predictions": 50}}
 ```
 
-3. **Increase Recall Threshold**
-```bash
---recall-threshold 0.5  # Filter more aggressively
+2. **Increase Recall Threshold**: filter candidates more aggressively.
+```json
+{"config": {"recall_threshold": 0.5}}
 ```
 
 ## Network Optimization
@@ -498,7 +504,6 @@ Testing with 10,000 learned patterns, observing 10-element pattern:
 ## Performance Tuning Checklist
 
 ### Initial Setup
-- [ ] Configure VI indexer for vector processing
 - [ ] Set reasonable max_predictions limit
 - [ ] Configure appropriate recall_threshold (see Performance Impact section)
 - [ ] Set max_pattern_length if needed
@@ -536,10 +541,9 @@ Testing with 10,000 learned patterns, observing 10-element pattern:
 4. Check for memory leaks
 
 ### High CPU Usage
-1. Use VI indexer (optimized)
-2. Lower max_predictions
-3. Increase recall_threshold
-4. Check for infinite loops
+1. Lower max_predictions
+2. Increase recall_threshold
+3. Check for infinite loops
 
 ## Performance Targets
 

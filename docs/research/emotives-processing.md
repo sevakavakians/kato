@@ -19,9 +19,9 @@ Emotives in KATO are **emotional or utility values** that provide contextual met
 ### Key Concepts
 - **Format**: Dictionary mapping string keys to float values
 - **Purpose**: Capture contextual state during observations
-- **Association**: Stored with learned patterns, not individual observations
-- **Temporal**: Maintain rolling history limited by PERSISTENCE parameter
-- **Averaging**: Multiple values averaged rather than summed
+- **Association**: Stored with learned patterns, one entry per observation that carried emotives
+- **Temporal**: Each pattern keeps a rolling window of its latest entries, limited by PERSISTENCE
+- **Averaging**: Values are averaged rather than summed, when predictions are read; storage keeps the entries unaveraged
 
 ### Design Philosophy
 Emotives are designed to capture **persistent states** rather than cumulative values. This is why KATO uses averaging instead of summation - an emotional state like "happiness" shouldn't double just because two observations occur.
@@ -44,28 +44,28 @@ The emotives processing system flows through multiple components:
                   │
 ┌─────────────────▼───────────────────────────┐
 │          MemoryManager                      │
-│   • Adds to emotives accumulator list       │
-│   • Maintains current_emotives (averaged)   │
+│   • Appends the dict to the session's       │
+│     emotives accumulator (one per           │
+│     observation; {} adds nothing)           │
+└─────────────────┬───────────────────────────┘
+                  │  learn
+┌─────────────────▼───────────────────────────┐
+│        PatternProcessor.learn_from          │
+│   • Passes the accumulator on as a list     │
+│   • Never averages before storage           │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
-│        PatternProcessor                     │
-│   • Accumulates in self.emotives list       │
-│   • Averages when learning pattern          │
-│   • Clears after learning                   │
-└─────────────────┬───────────────────────────┘
-                  │
-┌─────────────────▼───────────────────────────┐
-│      SuperKnowledgeBase                     │
-│   • Stores with rolling window logic        │
-│   • Maintains rolling window per pattern    │
-│   • Filters zero values                     │
+│      SuperKnowledgeBase.learnPattern        │
+│   • Appends the entries to the pattern's    │
+│     window; keeps the last PERSISTENCE      │
+│   • Stores values as sent, zeros included   │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
 │        Persistent Storage                   │
-│   • Redis emotives cache                    │
-│   • emotives field as array of dicts        │
+│   • ClickHouse patterns_metadata.emotives   │
+│   • Array of dicts, oldest first            │
 │   • Limited by PERSISTENCE parameter        │
 └─────────────────┬───────────────────────────┘
                   │
@@ -100,8 +100,8 @@ observation = {
 ### 2. Accumulation During Observation
 
 ```python
-# Each observation's emotives are accumulated
-# PatternProcessor.emotives list grows:
+# Each observation's emotives dict is appended to the session's
+# emotives accumulator. An observation without emotives adds nothing.
 [
     {'happiness': 0.8, 'confidence': 0.6},  # From observation 1
     {'happiness': 0.7, 'arousal': 0.3},     # From observation 2
@@ -109,31 +109,23 @@ observation = {
 ]
 ```
 
-### 3. Averaging When Learning
+### 3. Storage When Learning (No Averaging)
 
 ```python
-# When pattern is learned, emotives are averaged:
-averaged = average_emotives(self.emotives)
-# Result:
-{
-    'happiness': 0.75,  # (0.8 + 0.7) / 2
-    'confidence': 0.75,  # (0.6 + 0.9) / 2
-    'arousal': 0.3       # 0.3 / 1
-}
+# The learn stores the accumulator's entries as they are, one per
+# observation, appended to the pattern's window (oldest first):
+pattern.emotives = [
+    {'happiness': 0.8, 'confidence': 0.6},
+    {'happiness': 0.7, 'arousal': 0.3},
+    {'confidence': 0.9}
+]
+# A learn of a new pattern keeps its last PERSISTENCE entries. A re-learn
+# appends its entries to the stored window, then keeps the last PERSISTENCE.
 ```
 
-### 4. Storage with Rolling Window
+### 4. Pattern Storage Evolution
 
-```python
-# Database update with rolling window
-storage.update_pattern_emotives(
-    pattern_name="PTRN|abc",
-    emotives=averaged_emotives,
-    persistence=5  # Keep last 5 entries
-)
-```
-
-### 5. Pattern Storage Evolution
+Each learn below had one observation with emotives, so it added one entry.
 
 ```python
 # Initial state
@@ -161,11 +153,11 @@ pattern.emotives = [
 ]
 ```
 
-### 6. Retrieval in Predictions
+### 5. Retrieval in Predictions
 
 When patterns are recalled for predictions, emotives are:
 1. Retrieved from the pattern's rolling window
-2. Averaged across all entries in the window
+2. Averaged per key, over the entries that carry that key
 3. Included in the prediction output
 
 ```python
@@ -186,47 +178,36 @@ prediction = {
 ### Pattern Data Schema
 
 ```python
-# Pattern storage structure
-pattern = {
-    "name": "PTRN|sha1_hash",
-    "pattern_data": [["A"], ["B", "C"]],
-    "frequency": 5,
-    "emotives": [
-        {"joy": 0.8, "confidence": 0.6},
-        {"joy": 0.7},
-        {"confidence": 0.9, "arousal": 0.3}
-    ]
-    # emotives array limited by PERSISTENCE
-}
+# A pattern's emotives: the `emotives` column of ClickHouse
+# `patterns_metadata` (frequency is kept in Redis)
+"emotives": [
+    {"joy": 0.8, "confidence": 0.6},
+    {"joy": 0.7},
+    {"confidence": 0.9, "arousal": 0.3}
+]
+# One entry per observation that carried emotives, oldest first,
+# at most PERSISTENCE entries
 ```
 
 ### Update Operation
 
-```python
-# Pattern update with upsert and rolling window
-storage.upsert_pattern(
-    name=pattern.name,
-    pattern_data=pattern.pattern_data,
-    frequency_increment=1,
-    emotives_update={
-        "new_entry": emotives_dict,
-        "persistence": self.persistence  # Rolling window size
-    }
-)
-```
+On every learn, `SuperKnowledgeBase.learnPattern` reads the pattern's stored
+row, appends the learn's entries to its `emotives` window, keeps the last
+PERSISTENCE entries, and writes the row back through
+`MetadataRouter.upsert_pattern_metadata`.
 
-### Zero Value Filtering
+### Zero Values Are Kept
 
-Before storage, zero values are filtered out:
+Entries are stored exactly as observed, zeros included: `{"calm": 0.0}` is
+stored, and it counts toward the average of `calm`. Whether a zero is sent is
+the client's choice: to leave a value out, omit its key from the observation's
+emotives.
 
-```python
-# Remove zeros to save space
-emotives = {k: v for k, v in emotives.items() if v != 0}
-```
 
 ## Averaging Algorithm
 
-The `average_emotives` function implements arithmetic mean calculation:
+The `average_emotives` function implements arithmetic mean calculation. It runs when
+predictions are read, over the pattern's window; it is not applied before storage:
 
 ```python
 def average_emotives(record: List[Dict[str, float]]) -> Dict[str, float]:
@@ -290,7 +271,7 @@ The PERSISTENCE parameter controls the rolling window size for emotive storage.
 
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
-| `PERSISTENCE` | `5` | 1-∞ | Number of historical emotive entries to maintain per pattern |
+| `PERSISTENCE` | `5` | 1-100 | Number of emotive entries to keep per pattern |
 
 ### Effects of Different Values
 
@@ -301,7 +282,7 @@ The PERSISTENCE parameter controls the rolling window size for emotive storage.
 - **Use Case**: Rapidly changing environments
 
 #### PERSISTENCE = 5 (Default)
-- **Behavior**: Keeps last 5 emotive entries
+- **Behavior**: Keeps the last 5 emotive entries
 - **Adaptation**: Balanced - smooths over recent history
 - **Memory**: Recent context maintained
 - **Use Case**: Most applications
@@ -314,18 +295,12 @@ The PERSISTENCE parameter controls the rolling window size for emotive storage.
 
 ### Setting PERSISTENCE
 
-```bash
-# Environment variable
-export PERSISTENCE=5
+Set PERSISTENCE in the KATO service's environment:
 
-# In docker compose.yml
+```yaml
+# docker-compose.yml, under the kato service
 environment:
   - PERSISTENCE=5
-
-# In configuration file
-{
-    "persistence": 5
-}
 ```
 
 ## Configuration
@@ -352,7 +327,7 @@ There are no predefined emotive dimensions - you can use any string keys:
 
 - **Typical Range**: -1.0 to 1.0 or 0.0 to 1.0
 - **No Hard Limits**: Any float value is accepted
-- **Zero Filtering**: Zero values are removed before storage
+- **Zero Values**: Stored as sent, and counted in the average; omit a key to leave it out
 
 ## Examples
 
@@ -374,7 +349,10 @@ observe({
 # Learn pattern
 learn()
 
-# Pattern stored with averaged emotives:
+# Pattern stored with one entry per observation:
+# [{'friendliness': 0.9, 'formality': 0.3},
+#  {'curiosity': 0.7, 'friendliness': 0.8}]
+# Predictions average them per key:
 # friendliness: (0.9 + 0.8) / 2 = 0.85
 # formality: 0.3 / 1 = 0.3
 # curiosity: 0.7 / 1 = 0.7
@@ -395,7 +373,7 @@ observations = [
     }
 ]
 
-# Averaged emotives when learned:
+# Both entries are stored; predictions average them:
 # comfort: (0.8 + 0.3) / 2 = 0.55
 # energy_cost: (-0.2 + -0.7) / 2 = -0.45
 ```
@@ -403,7 +381,7 @@ observations = [
 ### Example 3: Rolling Window Evolution
 
 ```python
-# PERSISTENCE = 3
+# PERSISTENCE = 3; each learn had one observation with emotives
 
 # Initial learning
 pattern.emotives = [{'joy': 0.8}]
@@ -450,20 +428,19 @@ processor.observe(observation)
 # Emotives flow through:
 # 1. Validated by ObservationProcessor
 # 2. Accumulated by MemoryManager
-# 3. Averaged by PatternProcessor
-# 4. Stored by SuperKnowledgeBase
-# 5. Retrieved in predictions
+# 3. Stored by SuperKnowledgeBase, one entry per observation
+# 4. Averaged per key when predictions are read
 ```
 
 ## Emotives in Batch Operations (observe_sequence)
 
 ### Overview
 
-The `observe_sequence` endpoint supports emotives on individual observations within the batch. **Importantly, the placement of emotives within the sequence does not affect the final learned pattern** - all emotives from all observations in the sequence are accumulated and averaged together.
+The `observe_sequence` endpoint supports emotives on individual observations within the batch. **Importantly, the placement of emotives within the sequence does not affect the final learned pattern** - each observation's emotives are stored as one entry, and predictions average all entries together, per key.
 
 ### Placement Independence
 
-Whether emotives are provided in the first observation, last observation, or distributed across multiple observations, the final averaged emotives will be identical:
+Whether emotives are provided in the first observation, last observation, or distributed across multiple observations, the averaged emotives in predictions will be identical, as long as no more observations carry emotives than PERSISTENCE (the window keeps only the last PERSISTENCE entries):
 
 ```python
 # Example 1: All emotives in first observation
@@ -484,15 +461,15 @@ observations_distributed = [
     {'strings': ['B'], 'emotives': {'confidence': 0.6}}
 ]
 
-# All three will produce the SAME averaged emotives when learned:
+# All three produce the SAME averaged emotives in predictions:
 # {'joy': 0.8, 'confidence': 0.6}
 ```
 
 ### Accumulation Process
 
 1. **During Sequence Processing**: Each observation's emotives are added to the accumulator
-2. **When Learning**: All accumulated emotives are averaged using `average_emotives()`
-3. **Result**: Final pattern contains averaged values from ALL observations
+2. **When Learning**: The entries are appended to the pattern's window, unaveraged; the window keeps the last PERSISTENCE
+3. **When Predicting**: `average_emotives()` averages the window, per key
 
 ### Use Cases
 
@@ -506,7 +483,7 @@ observations = [
     {'strings': ['event2'], 'emotives': {}},  # No emotives
     {'strings': ['event3'], 'emotives': {'mood': 0.9}}
 ]
-# Pattern will have mood: (0.7 + 0.9) / 2 = 0.8
+# Predictions will show mood: (0.7 + 0.9) / 2 = 0.8
 ```
 
 **2. Different Emotive Dimensions Per Observation**
@@ -517,7 +494,7 @@ observations = [
     {'strings': ['question'], 'emotives': {'curiosity': 0.7}},
     {'strings': ['farewell'], 'emotives': {'friendliness': 0.8, 'sadness': 0.3}}
 ]
-# Pattern will have:
+# Predictions will show:
 # - friendliness: (0.9 + 0.8) / 2 = 0.85
 # - curiosity: 0.7
 # - sadness: 0.3
@@ -624,11 +601,6 @@ Emotives provide context but don't directly control behavior:
    - Patterns must be re-learned with emotives
    - Existing patterns won't retroactively gain emotives
 
-3. **Zero values filtered out**:
-   ```python
-   # This will be filtered
-   {'emotives': {'joy': 0.0}}  # Removed during storage
-   ```
 
 ### Issue: Emotives Not Averaging Correctly
 
@@ -639,14 +611,14 @@ Emotives provide context but don't directly control behavior:
 1. Check accumulation:
    ```python
    # Emotives accumulate across ALL observations before learning
-   observe(obs1)  # Emotives added
-   observe(obs2)  # Emotives added
-   learn()        # All emotives averaged together
+   observe(obs1)  # One entry added
+   observe(obs2)  # One entry added
+   learn()        # Both entries stored; predictions average the window
    ```
 
-2. Verify PERSISTENCE setting:
+2. Verify the server's PERSISTENCE setting:
    ```bash
-   echo $PERSISTENCE  # Check current value
+   docker exec kato printenv PERSISTENCE  # Empty means the default, 5
    ```
 
 3. Inspect stored pattern:
@@ -655,6 +627,9 @@ Emotives provide context but don't directly control behavior:
    pattern = api.get_pattern('PTRN|...')
    print(pattern['emotives'])  # See rolling window
    ```
+
+4. Check for zeros: a zero is a value, so `{'joy': 0.0}` lowers the average
+   of `joy`. Omit the key when there is no value to record.
 
 ### Issue: Emotives Growing Unbounded
 
@@ -692,34 +667,31 @@ export PERSISTENCE=10  # More stable averaging
 
 1. **Input**: `Dict[str, float]` with observation
 2. **Validation**: `ObservationProcessor.validate_observation()`
-3. **Processing**: `MemoryManager.process_emotives()`
-4. **Accumulation**: `PatternProcessor.emotives.append()`
-5. **Averaging**: `average_emotives()` from `metrics.py`
-6. **Storage**: `SuperKnowledgeBase.learnPattern()`
+3. **Accumulation**: `MemoryManager.process_emotives()` appends to the session's accumulator
+4. **Learning**: `PatternProcessor.learn_from()` passes the accumulator on, unaveraged
+5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to PERSISTENCE
+6. **Averaging**: `average_emotives()` from `metrics.py`, when predictions are built
 7. **Retrieval**: Included in `Prediction` objects
 
 ### Key Files
 
 - `kato/workers/observation_processor.py`: Validation
-- `kato/workers/memory_manager.py`: Processing
-- `kato/workers/pattern_processor.py`: Accumulation
+- `kato/workers/memory_manager.py`: Accumulation
+- `kato/workers/pattern_processor.py`: Learning, and averaging for predictions
+- `kato/informatics/knowledge_base.py`: Rolling window (`learnPattern`, `_merge_learned_metadata`)
 - `kato/informatics/metrics.py`: Averaging function
-- `kato/storage/redis_writer.py`: Redis emotives storage
+- `kato/storage/metadata_router.py`: ClickHouse `patterns_metadata` reads and writes
 - `kato/representations/prediction.py`: Output format
 
 ### Storage Operations
 
-```python
-# Storage with rolling window
-storage.update_pattern_emotives(
-    pattern_name="PTRN|hash",
-    emotives={"joy": 0.8},
-    persistence=5  # Keep last 5
-)
-
-# Retrieval
-pattern = storage.get_pattern("PTRN|hash")
-emotives = pattern.emotives
+```sql
+-- A pattern's stored window. kb_id is the node_id followed by _<SERVICE_NAME>
+-- (e.g. my_node_kato); name is the plain hash, without the PTRN| prefix.
+SELECT argMax(emotives, version)
+FROM kato.patterns_metadata
+WHERE kb_id = '<kb_id>' AND name = '<pattern hash>'
+GROUP BY name
 ```
 
 ## See Also

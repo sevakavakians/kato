@@ -16,7 +16,7 @@ KATO processes **vector embeddings** as first-class citizens alongside discrete 
 
 ### Key Features
 
-1. **768-Dimensional Standard**: Compatible with popular transformer models
+1. **Any Dimension**: 1 to 65,536 (Qdrant's limit); each node keeps the dimension of its first stored vector
 2. **Deterministic Naming**: Hash-based symbol generation
 3. **Semantic Search**: Cosine similarity in Qdrant
 4. **Hybrid Patterns**: Mix vectors and symbols in same pattern
@@ -122,11 +122,11 @@ from qdrant_client.models import PointStruct, Distance, VectorParams
 # Initialize client
 qdrant = QdrantClient(host="localhost", port=6333)
 
-# Create collection (once per node_id)
+# Create collection (once per node_id), sized by the node's first vector
 qdrant.create_collection(
     collection_name=f"vectors_{node_id}",
     vectors_config=VectorParams(
-        size=768,
+        size=len(first_vector),
         distance=Distance.COSINE
     )
 )
@@ -338,9 +338,9 @@ def preprocess_vector(vector):
     """
     import numpy as np
 
-    # Validate
-    if len(vector) != 768:
-        raise ValueError(f"Expected 768 dimensions, got {len(vector)}")
+    # Validate: one dimension per node, set by its first stored vector
+    if len(vector) != node_dimension:
+        raise ValueError(f"Expected {node_dimension} dimensions, got {len(vector)}")
 
     # Convert to numpy
     vec = np.array(vector, dtype=np.float32)
@@ -359,9 +359,9 @@ def preprocess_vector(vector):
 ### Embedding Model Selection
 
 **Recommended Models**:
-- **all-MiniLM-L6-v2**: Fast, good quality, 768-dim
+- **all-MiniLM-L6-v2**: Fast, good quality, 384-dim
 - **all-mpnet-base-v2**: Higher quality, 768-dim, slower
-- **Custom**: Any model producing 768-dim embeddings
+- **Custom**: Any model; use one model per node, since a node keeps the dimension of its first stored vector
 
 ```python
 from sentence_transformers import SentenceTransformer

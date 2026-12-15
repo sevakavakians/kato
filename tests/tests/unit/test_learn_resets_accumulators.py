@@ -81,7 +81,7 @@ async def test_learn_endpoint_resets_accumulators(monkeypatch):
     saved = []
 
     class FakeProcessor:
-        async def learn(self, *, session_state):
+        async def learn(self, *, session_state, config=None):
             return 'PTRN|abc'
 
         async def publish_learned(self, **_):

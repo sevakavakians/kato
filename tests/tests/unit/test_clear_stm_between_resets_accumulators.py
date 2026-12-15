@@ -96,7 +96,7 @@ class _RecordingPatternOperations:
     def __init__(self):
         self.stored = []
 
-    def learn_pattern_from(self, stm, emotives, metadata):
+    def learn_pattern_from(self, stm, emotives, metadata, persistence=None):
         self.stored.append((
             [list(event) for event in stm],
             [dict(entry) for entry in emotives],

@@ -54,9 +54,13 @@ class PatternOperations:
         stm: list[list[str]],
         emotives: list[dict[str, float]],
         metadata: list[dict[str, Any]],
+        persistence: int | None = None,
     ) -> str:
         """
         Learn a pattern from the given STM (per-request state; no processor STM involved).
+
+        `persistence` is the learning session's emotive window size, passed per
+        call (None means the server's PERSISTENCE).
 
         Returns:
             Pattern name in format "PTRN|<hash>" if a pattern was created, "" if
@@ -69,7 +73,7 @@ class PatternOperations:
         try:
             # Index the staged vectors this STM names, before the pattern.
             self.vector_processor.learn_from(stm)
-            name = self.pattern_processor.learn_from(stm, emotives, metadata)
+            name = self.pattern_processor.learn_from(stm, emotives, metadata, persistence=persistence)
             if name:
                 logger.debug(f"Learned new pattern: PTRN|{name}")
                 return f"PTRN|{name}"

@@ -176,6 +176,7 @@ class KatoProcessor:
         self,
         *,
         session_state: 'SessionState',
+        config: SessionConfiguration | None = None,
     ) -> str:
         """
         Learn a pattern from the session's STM and return its name.
@@ -187,6 +188,9 @@ class KatoProcessor:
 
         Args:
             session_state: Current session state with STM to learn
+            config: The session's configuration. Its `persistence`, when set,
+                is how many emotive entries the pattern's window keeps after
+                this learn; unset means the server's PERSISTENCE.
 
         Returns:
             Name of the learned pattern, or an empty string if the STM held
@@ -197,6 +201,7 @@ class KatoProcessor:
             stm,
             session_state.emotives_accumulator,
             session_state.metadata_accumulator,
+            persistence=config.persistence if config is not None else None,
         )
 
     async def finalize_training(self) -> dict:

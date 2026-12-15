@@ -286,6 +286,7 @@ class ObservationProcessor:
         metadata: list[dict[str, Any]],
         max_pattern_length: int,
         stm_mode: str,
+        persistence: int | None = None,
     ) -> tuple[str | None, list[list[str]], bool, str | None]:
         """
         Auto-learn from the given STM if it has reached max_pattern_length.
@@ -309,6 +310,8 @@ class ObservationProcessor:
             metadata: Metadata to store with an auto-learned pattern
             max_pattern_length: Maximum pattern length for auto-learning (0 = disabled)
             stm_mode: STM mode ('CLEAR' or 'ROLLING')
+            persistence: The session's emotive window size for the learned
+                pattern; None means the server's PERSISTENCE
 
         Returns:
             (pattern name or None, STM after auto-learning, whether auto-learning
@@ -339,7 +342,8 @@ class ObservationProcessor:
         # (patterns need two events) but the STM is cleared, as it always was.
         refused_pattern = None
         try:
-            pattern_name = self.pattern_operations.learn_pattern_from(stm, emotives, metadata) or None
+            pattern_name = self.pattern_operations.learn_pattern_from(
+                stm, emotives, metadata, persistence=persistence) or None
         except RetiredPatternError as e:
             pattern_name = None
             refused_pattern = f"PTRN|{e.context['pattern_name']}"
@@ -517,6 +521,7 @@ class ObservationProcessor:
                     learn_metadata,
                     max_pattern_length=max_pattern_length,
                     stm_mode=stm_mode,
+                    persistence=config.persistence if config is not None else None,
                 )
                 logger.debug(f"Auto-learning result: {auto_learned_pattern}")
             else:

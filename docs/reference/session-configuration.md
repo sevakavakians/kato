@@ -21,7 +21,7 @@ Session configuration allows per-session customization of KATO's behavior. Each 
 
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
-| `indexer_type` | string | VI\|LSH\|ANNOY\|FAISS | VI | Vector indexer algorithm |
+| `indexer_type` | string | VI | VI | Vector indexer. `VI` (the only one) stores the node's vectors in Qdrant and matches them by nearest-neighbour search; any other value is refused with a 400 |
 | `vector_event_mode` | string | neighbors_plus_self\|self_only | neighbors_plus_self | Symbols a vector observation emits: nearest-neighbour IDs plus its own ID, or only its own ID |
 | `vector_search_limit` | integer | 1-100 | 3 | Nearest-neighbour IDs retrieved per vector. They become STM symbols, so changing this changes learned pattern identities |
 | `return_vector_search_results` | boolean | true\|false | false | Include vector search diagnostics in observation responses |
@@ -262,7 +262,6 @@ When fuzzy matching is enabled, predictions include a `fuzzy_matches` array docu
 
 ```json
 {
-  "indexer_type": "LSH",
   "filter_pipeline": ["minhash", "bloom", "rapidfuzz"],
   "minhash_threshold": 0.7,
   "minhash_bands": 20,

@@ -435,7 +435,8 @@ session learned before the upgrade are stored sorted.
 
 #### indexer_type
 
-Algorithm for vector similarity search.
+The vector indexer: how a node stores its vectors and finds the ones nearest
+to an observed vector.
 
 ```json
 {
@@ -444,36 +445,13 @@ Algorithm for vector similarity search.
 ```
 
 **Options**:
-- **VI** (default): Vector Index - Fast, accurate, general purpose
-- **LSH**: Locality-Sensitive Hashing - Approximate, scalable for millions of vectors
-- **ANNOY**: Spotify's Approximate Nearest Neighbors - High-dimensional embeddings
-- **FAISS**: Facebook's vector search library - GPU-accelerated search
+- **VI** (default, and the only indexer): the node's vectors are stored in its
+  Qdrant collection and matched by nearest-neighbour search. Qdrant uses an HNSW
+  index (approximate search) for large collections and scans small ones exactly.
 
-**Use Cases**:
-- **VI**: General purpose (recommended for most applications)
-- **LSH**: Large-scale vector search with millions of patterns
-- **ANNOY**: High-dimensional embeddings (768+ dimensions)
-- **FAISS**: GPU-accelerated similarity search
-
-**Example - LSH Indexing**:
-```bash
-# For large-scale vector search
-curl -X POST http://localhost:8000/sessions \
-  -d '{
-    "node_id": "vector_search",
-    "config": {"indexer_type": "LSH"}
-  }'
-```
-
-**Performance Characteristics**:
-| Type | Speed | Accuracy | Scale | GPU |
-|------|-------|----------|-------|-----|
-| VI | Fast | Exact | 10K-100K | No |
-| LSH | Very Fast | ~95% | 1M+ | No |
-| ANNOY | Fast | ~99% | 100K-1M | No |
-| FAISS | Fastest | Configurable | 10M+ | Yes |
-
-**Recommendation**: Use default `VI` unless handling millions of vector embeddings.
+The setting exists so that other indexers can be added. Any other value is
+refused: a session or config update answers 400 naming `indexer_type`, and an
+`INDEXER_TYPE` server setting other than `VI` stops KATO at startup.
 
 #### vector_search_limit, vector_event_mode, return_vector_search_results
 
@@ -975,7 +953,6 @@ SESSION_TTL=86400
 
 ```json
 {
-  "indexer_type": "LSH",
   "recall_threshold": 0.3,
   "max_predictions": 100,
   "use_token_matching": true,

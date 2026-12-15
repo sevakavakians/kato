@@ -141,7 +141,7 @@ the resolved defaults a session reports when you set nothing.
 | `max_pattern_length` | `0` | `0` means manual learning only; above zero auto-learns at that length. |
 | `persistence` | `5` | Emotive rolling-window size, 1–100. |
 | `stm_mode` | `CLEAR` | `CLEAR` or `ROLLING`, applied after auto-learn. |
-| `indexer_type` | `VI` | |
+| `indexer_type` | `VI` | The vector indexer; `VI` is the only one. |
 | `use_token_matching` | `True` | Token-level (exact difflib parity) vs character-level. See the note below about `sort_symbols`. |
 | `sort_symbols` | `True` | |
 | `fuzzy_token_threshold` | `0.0` | `0.0` disables fuzzy token matching. |

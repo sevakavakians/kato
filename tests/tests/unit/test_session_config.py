@@ -111,6 +111,7 @@ def test_config_validation_invalid_values(kato_fixture):
         {'max_predictions': 0},  # Below min
         {'max_predictions': 10001},  # Above max
         {'indexer_type': 'INVALID_TYPE'},  # Invalid indexer
+        {'indexer_type': 'LSH'},  # Named but never existed: only VI does
         {'rank_sort_algo': 'invalid_algorithm'},  # Invalid algorithm
     ]
 

@@ -11,6 +11,7 @@ from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
     MAX_VECTOR_SEARCH_LIMIT,
+    VALID_INDEXERS,
     VALID_VECTOR_EVENT_MODES,
     VECTOR_EVENT_MODE_SELF_ONLY,
 )
@@ -36,6 +37,13 @@ class VectorProcessor:
         self.name = "VectorProcessor"
         self.kb_id = kwargs["kb_id"]
         self.indexer_type = kwargs["indexer_type"]
+        if self.indexer_type not in VALID_INDEXERS:
+            # Another name would switch vector handling off: nothing indexed,
+            # and every observe with a vector failing. Settings refuse it at
+            # startup; this covers direct construction (benchmarks, scripts).
+            raise ValueError(
+                f"indexer_type {self.indexer_type!r} is not a vector indexer KATO has; "
+                f"supported: {', '.join(VALID_INDEXERS)}")
         self.procs_for_searches = procs_for_searches
         self.initialize_vector_searcher()
         # Observed vectors wait for their learn in Redis, not on this instance.

@@ -74,7 +74,11 @@ CONFIG_FIELDS = frozenset(CONFIG_KEYS)
 IDENTITY_FIELDS = ('session_id', 'node_id', 'created_at', 'updated_at', 'version')
 
 
-VALID_INDEXERS = ['VI', 'LSH', 'ANNOY', 'FAISS']
+# The vector indexers KATO has: 'VI' stores a node's vectors in its Qdrant
+# collection and matches them by nearest-neighbour search. The session field
+# and INDEXER_TYPE both accept only these names, so a value never names an
+# indexer that does not exist. Add a name here when its indexer exists.
+VALID_INDEXERS = ('VI',)
 VALID_STM_MODES = ['CLEAR', 'ROLLING']
 
 

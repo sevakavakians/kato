@@ -4032,3 +4032,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-15 - Task Completion (pending PR): backlog item 83 implemented and verified; item 94 filed
 - SPRINT_BACKLOG.md: item 83 marked implemented and verified on fix/83-indexer-type (378cafa, e13b8d2, 6c28212), PR pending, closes on merge, verification summary added; new item 94 (P3, stale start.sh / docker compose flag examples in docs/reference/performance-guide.md and docs/users/troubleshooting.md). DECISIONS.md: DECISION-069 status updated. SESSION_STATE.md: current task and next action (open PR, then owner merge approval). Evidence: red-green IDX-83 (8 of 9 fail on main, 9/9 pass on fix), equivalence 0 diffs in 348 steps, suite 1606/2/3, live 126 passed, deployment untouched. Edits uncommitted on fix/83-indexer-type; code untouched; no release (DECISION-067).
+
+## 2026-12-15 - Milestone/Task Completion: PR #58 merged, backlog item 83 closed, DECISION-069 complete
+- PR #58 merged into main as 24b33923a6a9ad603735a685a8d6fe28a217b248 (head 858941e, CI green, owner approved). No release; lands in deferred 9.0.0 (DECISION-067 unchanged).
+- SESSION_STATE.md: new Current Task (no active wave; item 83 closed; cleanup done; open items 61, 84-94 listed; branch fix/83-indexer-type kept), prior block marked superseded. SPRINT_BACKLOG.md: Last Updated, item 83 marked CLOSED. DECISIONS.md: DECISION-069 status COMPLETE, Last Updated.
+- Cleanup recorded: stack down, three kato-livetest images and venv removed, deployment untouched (exit 0).

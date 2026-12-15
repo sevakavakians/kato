@@ -4052,3 +4052,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Recorded commit 9c7aa11 (docs/users/pattern-learning.md, real learn response etc.) as an addition to item 87; PR #59 open; branch commits cba206c, 0cded35, 9c7aa11 plus the planning commit that follows.
 - SPRINT_BACKLOG.md: item 87 addition, item 97 addendum (MAX_PATTERN_LENGTH/STM_MODE in .env), new item 99 (PTN| vs PTRN| in ten docs, P3). SESSION_STATE.md: PR #59 line, remaining-open list.
 - Alerts: none.
+
+## 2026-12-15 - PR #59 merged; items 86, 87, 94 closed
+- PR #59 merged to main as 15b6bd1 (CI green on a058f42; owner approved). SPRINT_BACKLOG.md: items 86, 87, 94 marked CLOSED (87 includes the pattern-learning.md fix 9c7aa11) and header updated. SESSION_STATE.md: no active work; next action is the owner picking work; the PR-open Current Task kept as a Previous Task. Post-merge cleanup recorded (stack, image, venv; deployment untouched). Branch docs/86-87-94 not deleted.
+- Alerts: none.

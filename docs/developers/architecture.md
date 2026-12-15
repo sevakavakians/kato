@@ -275,31 +275,35 @@ class VectorProcessor:
 
 **File**: `kato/storage/clickhouse_writer.py`
 
-**Table Structure**:
+**Table Structure** (main tables; every column is in
+[Database Schema](../reference/database-schema.md)):
 ```
-ClickHouse Database
-└── patterns                   # Partitioned by kb_id
-    ├── name (String)          # Pattern identifier
-    ├── kb_id (String)         # Node isolation key
-    ├── length (UInt32)        # Pattern length
-    ├── events (Array)         # Event sequences
-    ├── emotive_profile (String) # JSON emotives
-    ├── metadata (String)      # JSON metadata
-    ├── created_at (DateTime)  # Creation timestamp
-    ├── updated_at (DateTime)  # Update timestamp
-    └── observation_count (UInt32) # Frequency
+ClickHouse database `kato`, every table partitioned by kb_id
+├── patterns_data                  # One row per pattern
+│   ├── kb_id, name (String)       # Node isolation key; SHA1 hash, no PTRN| prefix
+│   ├── pattern_data (Array(Array(String)))  # The events
+│   ├── length (UInt32)            # Symbol count, not event count
+│   └── token_set, minhash_sig, lsh_bands, ...  # Filter-pipeline columns
+└── patterns_metadata              # ReplacingMergeTree(version); read with argMax
+    ├── kb_id, name (String)
+    ├── emotives (String)          # JSON list, one entry per observation, <= PERSISTENCE
+    ├── metadata (String)          # JSON dict of sorted unique value lists
+    └── entropy, tf_vector, ...    # Pre-computed metrics; version, updated_at
 ```
 
-**Pattern Row**:
+A pattern's frequency is not in ClickHouse: it is the Redis counter
+`{kb_id}:frequency:{name}`.
+
+**Pattern Rows**:
 ```sql
-SELECT * FROM patterns WHERE name='abc123def456...' AND kb_id='my_app'
--- Returns:
--- name: "abc123def456..."
--- kb_id: "my_app"
--- length: 3
--- events: [['coffee','morning'],['commute','train'],['arrive','work']]
--- emotive_profile: '{"energy":[[-0.2],[0.0],[0.5]]}'
--- observation_count: 15
+SELECT pattern_data, length FROM kato.patterns_data
+WHERE kb_id = 'my_app_kato' AND name = '995add588a1bba8084176e9dd90b66f2a713cd74'
+-- [['coffee','morning'],['commute','train'],['arrive','work']]  6
+
+SELECT argMax(emotives, version), argMax(metadata, version) FROM kato.patterns_metadata
+WHERE kb_id = 'my_app_kato' AND name = '995add588a1bba8084176e9dd90b66f2a713cd74'
+GROUP BY name
+-- [{"energy": -0.2}, {"energy": 0.0}, {"energy": 0.5}]  {}
 ```
 
 **Key Operations**:
@@ -338,12 +342,10 @@ Qdrant Server
 **Vector Point**:
 ```python
 {
-    "id": "uuid-...",
-    "vector": [0.1, 0.2, ..., 0.768],  # 768 dimensions
+    "id": "fbff3e7f-4c49-5059-87ce-a3f350041520",
+    "vector": [0.1, 0.2, 0.3, 0.4],  # the node's dimension (any, 1 to 65,536)
     "payload": {
-        "pattern_name": "PTN|abc123",
-        "event_index": 0,
-        "vector_name": "VCTR|x1y2z3"
+        "vctr_name": "VCTR|86eaca9a763848a9df5c27e289aa1432f9f88863"
     }
 }
 ```

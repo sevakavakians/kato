@@ -48,7 +48,7 @@ logger.info(
 )
 
 # Search logs with jq
-docker logs kato | jq 'select(.pattern_name == "PTN|abc123")'
+docker logs kato | jq 'select(.pattern_name == "PTRN|abc123")'
 ```
 
 ### Viewing Logs
@@ -149,7 +149,7 @@ def test_pattern_learning(kato_fixture):
     # Learn pattern
     pattern = kato_fixture.learn()
 
-    assert pattern['pattern_name'].startswith('PTN|')
+    assert pattern['pattern_name'].startswith('PTRN|')
 
 # Run test
 pytest tests/tests/unit/test_patterns.py::test_pattern_learning -s

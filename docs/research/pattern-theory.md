@@ -143,7 +143,7 @@ def canonicalize(pattern):
     # 3. Generate deterministic hash
     pattern_hash = hashlib.sha1(canonical_str.encode()).hexdigest()
 
-    return f"PTN|{pattern_hash[:12]}"
+    return f"PTRN|{pattern_hash}"  # the full 40-character SHA1
 ```
 
 **Properties**:
@@ -167,7 +167,7 @@ P₂ = [["A", "B"], ["C"]]
 
 # Both canonicalize to:
 canonical = [["A", "B"], ["C"]]
-hash = "PTN|abc123def456"
+hash = "PTRN|<40-character sha1>"
 ```
 
 ### Pattern Equivalence Classes

@@ -357,7 +357,7 @@ def test_full_learn_predict_workflow(kato_client):
 
     # Learn
     pattern = kato_client.learn()
-    assert pattern["pattern_name"].startswith("PTN|")
+    assert pattern["pattern_name"].startswith("PTRN|")
 
     # Predict
     kato_client.clear_stm()

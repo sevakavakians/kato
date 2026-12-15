@@ -148,25 +148,26 @@ stm = deque([
 
 **Purpose**: Persistent storage of learned patterns
 
-**Storage**: ClickHouse (pattern data) + Redis (metadata/cache)
+**Storage**: ClickHouse (events in `patterns_data`; emotives, metadata and
+pre-computed metrics in `patterns_metadata`) + Redis (frequency counters, symbol
+statistics, retirement)
 
-**Structure**:
+**Structure** (as `GET /pattern/{name}?node_id={node_id}` returns it):
 ```python
 pattern = {
-  "name": "PTRN|a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-  "length": 3,
-  "events": [
-    ["morning", "coffee"],
+  "name": "PTRN|995add588a1bba8084176e9dd90b66f2a713cd74",
+  "pattern_data": [
+    ["coffee", "morning"],
     ["commute", "train"],
-    ["work", "arrive"]
+    ["arrive", "work"]
   ],
-  "emotive_profile": {
-    "energy": [[-0.2], [0.0], [0.5]]
-  },
-  "metadata": {},
-  "frequency": 42,
-  "created_at": "2025-11-13T00:00:00Z",
-  "updated_at": "2025-11-13T00:00:00Z"
+  "length": 6,                    # symbols, not events
+  "frequency": 1,
+  "emotives": [                   # one entry per observation, <= PERSISTENCE
+    {"energy": -0.2}, {"energy": 0.0}, {"energy": 0.5}
+  ],
+  "metadata": {},                 # each key: sorted list of unique values
+  "retired": False
 }
 ```
 

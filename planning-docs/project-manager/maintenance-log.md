@@ -4056,3 +4056,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-15 - PR #59 merged; items 86, 87, 94 closed
 - PR #59 merged to main as 15b6bd1 (CI green on a058f42; owner approved). SPRINT_BACKLOG.md: items 86, 87, 94 marked CLOSED (87 includes the pattern-learning.md fix 9c7aa11) and header updated. SESSION_STATE.md: no active work; next action is the owner picking work; the PR-open Current Task kept as a Previous Task. Post-merge cleanup recorded (stack, image, venv; deployment untouched). Branch docs/86-87-94 not deleted.
 - Alerts: none.
+
+## 2026-12-15 - Items 98, 99 implemented on docs/98-99; new items 100-104
+- SPRINT_BACKLOG.md: items 98 and 99 marked IMPLEMENTED (05fc533, docs only, PR not yet open, close on merge, no release); new items 100 (P2 owner decision, retirement only in Redis), 101 (P3 stale rehydrate/backup scripts), 102 (P2 owner decision, allkeys-lru eviction), 103 (P3 GET /pattern frequency 0 vs 1), 104 (P3 docs drift); header updated. Numbers 100-104 confirmed unused before adding.
+- SESSION_STATE.md: Current Task replaced with the 98/99 summary and the live Redis-loss measurement; prior task kept as Previous Task.
+- Alerts: none added to pending-updates.md; 100 and 102 flagged OWNER DECISION NEEDED in the backlog.

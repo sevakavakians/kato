@@ -85,6 +85,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **A session's `persistence` sets its emotive window.** The session setting
+  was accepted, validated and echoed by `GET /sessions/{id}/config`, but every
+  learn trimmed the pattern's emotives window to the server's `PERSISTENCE`.
+  A learn now keeps the learning session's number of entries, on the learn
+  endpoint, auto-learn and observe-sequence. The window is stored with the
+  pattern, so sessions that read the pattern later see it as the last learn
+  left it. Sessions that do not set `persistence` are unchanged.
 - **An unsupported `INDEXER_TYPE` stops KATO at startup** with an error naming
   the setting. Any value but `VI` (a typo like `vi` included) was accepted
   and switched vector handling off: vectors were no longer indexed, clear-all

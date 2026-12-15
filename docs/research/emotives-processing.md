@@ -271,7 +271,14 @@ The PERSISTENCE parameter controls the rolling window size for emotive storage.
 
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
-| `PERSISTENCE` | `5` | 1-100 | Number of emotive entries to keep per pattern |
+| `PERSISTENCE` (server) | `5` | 1-100 | Number of emotive entries a learn keeps per pattern, for sessions that do not set their own |
+| `persistence` (session config) | the server's `PERSISTENCE` | 1-100 | Number of emotive entries a learn from this session keeps |
+
+Each learn trims the pattern's window to the learning session's value. The
+window is stored with the pattern, so every session that later reads the
+pattern (its predictions average the window) sees it as the last learn left it.
+A session keeping 2 entries that re-learns a pattern holding 5 cuts it to 2; a
+later learn from a session keeping 8 lets it grow back to 8.
 
 ### Effects of Different Values
 
@@ -295,7 +302,15 @@ The PERSISTENCE parameter controls the rolling window size for emotive storage.
 
 ### Setting PERSISTENCE
 
-Set PERSISTENCE in the KATO service's environment:
+Per session, at creation or later:
+
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"persistence": 2}}'
+```
+
+The server default, in the KATO service's environment:
 
 ```yaml
 # docker-compose.yml, under the kato service
@@ -309,7 +324,7 @@ environment:
 
 | Variable | Default | Description | Impact |
 |----------|---------|-------------|--------|
-| `PERSISTENCE` | `5` | Rolling window size | Controls emotive memory depth |
+| `PERSISTENCE` | `5` | Rolling window size for sessions that do not set `persistence` | Controls emotive memory depth |
 
 ### Emotive Dimensions
 
@@ -616,10 +631,12 @@ Emotives provide context but don't directly control behavior:
    learn()        # Both entries stored; predictions average the window
    ```
 
-2. Verify the server's PERSISTENCE setting:
+2. Verify the window size of the sessions that learn the pattern:
    ```bash
-   docker exec kato printenv PERSISTENCE  # Empty means the default, 5
+   curl http://localhost:8000/sessions/$SESSION_ID/config | jq .config.persistence
+   docker exec kato printenv PERSISTENCE  # The server default; empty means 5
    ```
+   The last learn trims the window to its own session's value.
 
 3. Inspect stored pattern:
    ```python
@@ -669,7 +686,7 @@ export PERSISTENCE=10  # More stable averaging
 2. **Validation**: `ObservationProcessor.validate_observation()`
 3. **Accumulation**: `MemoryManager.process_emotives()` appends to the session's accumulator
 4. **Learning**: `PatternProcessor.learn_from()` passes the accumulator on, unaveraged
-5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to PERSISTENCE
+5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to the learning session's `persistence` (the server's PERSISTENCE when unset)
 6. **Averaging**: `average_emotives()` from `metrics.py`, when predictions are built
 7. **Retrieval**: Included in `Prediction` objects
 

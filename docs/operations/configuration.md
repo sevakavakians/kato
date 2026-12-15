@@ -137,15 +137,15 @@ request; database isolation follows from that, not from configuration.
 - **Type**: Integer
 - **Default**: `5`
 - **Range**: `1` to `100`
-- **Description**: Rolling window size for emotive value history per pattern
+- **Description**: Rolling window size for emotive value history per pattern, for sessions that do not set `persistence`
 - **Example**: `5`, `10`, `20`
 - **Notes**: Controls adaptive learning and memory for emotional/utility values
 
 **How PERSISTENCE Works:**
-- Each pattern maintains arrays of emotive values (one array per emotive type)
-- Arrays are limited to PERSISTENCE length using a rolling window
+- Each pattern keeps a window of emotive entries, one per observation that carried emotives
+- Each learn trims the window to the learning session's `persistence`, or to PERSISTENCE when the session does not set it
 - When a pattern is re-learned with new emotive values, oldest values drop off
-- This creates a rolling window that adapts to changing contexts
+- The window is stored with the pattern, so every session that reads the pattern sees it as the last learn left it
 
 **Configuration Impact:**
 - **Low values (1-5)**: Fast adaptation, quick forgetting of old emotives

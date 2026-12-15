@@ -4037,3 +4037,13 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - PR #58 merged into main as 24b33923a6a9ad603735a685a8d6fe28a217b248 (head 858941e, CI green, owner approved). No release; lands in deferred 9.0.0 (DECISION-067 unchanged).
 - SESSION_STATE.md: new Current Task (no active wave; item 83 closed; cleanup done; open items 61, 84-94 listed; branch fix/83-indexer-type kept), prior block marked superseded. SPRINT_BACKLOG.md: Last Updated, item 83 marked CLOSED. DECISIONS.md: DECISION-069 status COMPLETE, Last Updated.
 - Cleanup recorded: stack down, three kato-livetest images and venv removed, deployment untouched (exit 0).
+
+## 2026-12-15 - Task Completion + Owner Decision + New Findings: items 86, 87, 94 implemented; DECISION-070; items 95-98
+- Items 86, 87, 94 IMPLEMENTED on branch docs/86-87-94 (commit 6b4e6f4, docs only, 22 files; PR not yet open, closes on merge; no release, deferred 9.0.0). Verified origin github.com/sevakavakians/kato, branch docs/86-87-94. Nothing committed by the agent.
+- SPRINT_BACKLOG.md: status appended to 86, 87, 94; new items 95 (zero-valued emotives stored, P2, owner decision), 96 (session persistence never read, P2, owner decision), 97 (compose files do not pass env settings, P3, untested live), 98 (docs say emotives live in Redis, P3); addenda to 84 (65,537+ dim vector) and 93 (KATO_VECTOR_DIM unused); Last Updated.
+- DECISIONS.md: DECISION-070 (zero-valued emotives not stored; regression from 8c2a0cb; open design questions) and header. SESSION_STATE.md: new Current Task, prior block marked superseded.
+- Alerts: none added to pending-updates.md; items 96 and 93 are flagged OWNER DECISION NEEDED in the backlog.
+
+## 2026-12-15 - DECISION-070 reversed (owner)
+- DECISIONS.md: DECISION-070 marked REVERSED (zeros kept, client's choice, no code change; original text kept as history; questions a-c moot). SPRINT_BACKLOG.md: item 95 CLOSED not-a-bug; items 86/87/94 now cite commit cba206c (replaces 6b4e6f4, unpushed) and the zero-values docs. SESSION_STATE.md: Current Task and headers updated.
+- Alerts: none.

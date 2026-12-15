@@ -4061,3 +4061,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SPRINT_BACKLOG.md: items 98 and 99 marked IMPLEMENTED (05fc533, docs only, PR not yet open, close on merge, no release); new items 100 (P2 owner decision, retirement only in Redis), 101 (P3 stale rehydrate/backup scripts), 102 (P2 owner decision, allkeys-lru eviction), 103 (P3 GET /pattern frequency 0 vs 1), 104 (P3 docs drift); header updated. Numbers 100-104 confirmed unused before adding.
 - SESSION_STATE.md: Current Task replaced with the 98/99 summary and the live Redis-loss measurement; prior task kept as Previous Task.
 - Alerts: none added to pending-updates.md; 100 and 102 flagged OWNER DECISION NEEDED in the backlog.
+
+## 2026-12-15 - PR #60 merged; items 98, 99 closed
+- PR #60 merged to main as 2c7cbab (CI green on 6126c0e; owner approved). SPRINT_BACKLOG.md: items 98, 99 marked CLOSED, header updated. SESSION_STATE.md: no active work; next action is the owner picking work; the pre-merge Current Task kept as Previous Task.
+- Alerts: none. Owner decisions pending: 96, 93, 84/85, 100, 102.

@@ -9,6 +9,8 @@ worker process reloads it when any of them changes the statistics.
 import logging
 from typing import Any
 
+from kato.monitoring import recorder
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,6 +30,8 @@ class OptimizedQueryManager:
         self._symbol_cache = {}
         self._cache_valid = False
         self._cached_stats_version = None
+        self._invalidated = True
+        recorder.inc('cache', ('symbol_table', 'invalidate'))
 
     def _load_symbol_table(self) -> dict[str, dict[str, Any]]:
         """{name: {'name', 'frequency', 'pattern_member_frequency'}} from Redis."""
@@ -65,7 +69,19 @@ class OptimizedQueryManager:
         if self._cache_valid and self._symbol_cache and version_matches:
             logger.debug("Returning cached symbol table (%d symbols, version %s)",
                          len(self._symbol_cache), self._cached_stats_version)
+            recorder.inc('cache', ('symbol_table', 'hit'))
             return self._symbol_cache
+
+        # Why it reloads: another worker moved the stats version, this worker
+        # invalidated it (a learn, a clear, /cache/invalidate), or it was cold.
+        if self._cache_valid and not version_matches:
+            reason = 'reload_version'
+        elif getattr(self, '_invalidated', False):
+            reason = 'reload_invalidated'
+        else:
+            reason = 'reload_cold'
+        recorder.inc('cache', ('symbol_table', reason))
+        self._invalidated = False
 
         if not version_matches:
             logger.debug("Symbol table changed elsewhere (version %s -> %s), reloading",

@@ -39,7 +39,9 @@ from kato.config.configuration_service import get_configuration_service
 from kato.config.logging_config import configure_logging, generate_trace_id, trace_context
 from kato.config.settings import get_settings
 from kato.exceptions.handlers import setup_error_handlers
-from kato.monitoring.metrics import get_metrics_collector
+from kato.monitoring import recorder
+from kato.monitoring.instrument import request_op
+from kato.monitoring.monitor import get_monitor
 from kato.processors.processor_manager import ProcessorManager
 from kato.sessions.redis_session_manager import get_redis_session_manager
 from kato.sessions.session_manager import get_session_manager
@@ -166,53 +168,28 @@ async def concurrency_monitor_middleware(request: Request, call_next):
     finally:
         _concurrent_count -= 1
 
-# Add metrics collection middleware
+# Request metrics: operation, status and latency of every request. Recording is
+# an append to the monitor's queue (kato/monitoring/recorder.py): no lock and no
+# I/O in the request path.
 @app.middleware("http")
 async def metrics_middleware(request: Request, call_next):
-    """Middleware to collect request metrics"""
-    start_time = time.time()
-
+    started = time.perf_counter()
+    # Only exceptions without a typed handler escape call_next: KatoV2Exception,
+    # HTTPException and validation errors become responses inside the app and
+    # are recorded with their real status. What escapes is answered by the
+    # catch-all handler in ServerErrorMiddleware, outside this middleware, and
+    # that answer is always a 500.
+    status = 500
     try:
-        # Process request
         response = await call_next(request)
-
-        # Record metrics if collector is available
-        if hasattr(app_state, 'metrics_collector') and app_state.metrics_collector:
-            try:
-                duration_seconds = time.time() - start_time
-                app_state.metrics_collector.record_request(
-                    path=request.url.path,
-                    method=request.method,
-                    status_code=response.status_code,
-                    duration=duration_seconds
-                )
-            except Exception as e:
-                # Don't let metrics recording break the request
-                logger.warning(f"Failed to record request metrics: {e}")
-
+        status = response.status_code
         return response
-
-    except Exception:
-        # Only exceptions without a typed handler reach here: KatoV2Exception,
-        # HTTPException and validation errors become responses inside the app
-        # and are recorded above with their real status. What arrives here is
-        # answered by the catch-all handler in ServerErrorMiddleware, outside
-        # this middleware, and that answer is always a 500.
-        if hasattr(app_state, 'metrics_collector') and app_state.metrics_collector:
-            try:
-                duration_seconds = time.time() - start_time
-                app_state.metrics_collector.record_request(
-                    path=request.url.path,
-                    method=request.method,
-                    status_code=500,
-                    duration=duration_seconds
-                )
-            except Exception as metrics_error:
-                # Don't let metrics recording break the request
-                logger.warning(f"Failed to record error metrics: {metrics_error}")
-
-        # Re-raise the original exception
-        raise
+    finally:
+        # The router sets scope["route"]; a request no route matched has none.
+        route = request.scope.get('route')
+        op = request_op(request.method, getattr(route, 'path', None))
+        recorder.inc('requests', (op, str(status)))
+        recorder.observe('request_seconds', (op,), time.perf_counter() - started)
 
 
 # Add trace ID middleware
@@ -339,14 +316,15 @@ async def _startup() -> None:
     service_name = os.environ.get('SERVICE_NAME', 'kato')
     app_state.processor_manager = ProcessorManager(
         base_processor_id=service_name,
-        max_processors=100,
+        max_processors=settings.performance.max_processors,
         eviction_ttl_seconds=settings.session.session_ttl
     )
 
-    # Initialize monitoring
-    metrics_collector = get_metrics_collector()
-    app_state.metrics_collector = metrics_collector
-    await metrics_collector.start_collection()
+    # Monitoring: this worker's loop, aggregated across workers through the
+    # session manager's Redis client (no new pool). Without Redis the
+    # monitoring routes report this worker's own numbers.
+    _start_monitor()
+    await get_monitor().start()
 
     # Start concurrency monitoring task. The handle is kept so _shutdown() can
     # cancel it deterministically.
@@ -356,6 +334,18 @@ async def _startup() -> None:
     )
 
     logger.info("KATO FastAPI service started successfully")
+
+
+def _start_monitor() -> None:
+    """Wire this worker's monitor: Redis, gauges and cache invalidation."""
+    from kato.monitoring.gauges import cache_entry_gauges, drop_caches, pool_gauges, processor_gauges
+
+    monitor = get_monitor()
+    monitor.use_redis(lambda: getattr(app_state.session_manager, 'redis_client', None))
+    monitor.register_gauges('processors', lambda: processor_gauges(app_state.processor_manager))
+    monitor.register_gauges('cache_entries', lambda: cache_entry_gauges(app_state.processor_manager))
+    monitor.register_gauges('pool', lambda: pool_gauges(app_state.session_manager))
+    monitor.on_cache_generation(lambda generation: drop_caches(app_state.processor_manager))
 
 
 async def _concurrency_reporter():
@@ -410,13 +400,12 @@ async def _shutdown() -> None:
     except Exception as e:
         logger.error(f"Error closing the distributed STM log: {e}")
 
-    # Stop metrics collection
-    if hasattr(app_state, 'metrics_collector') and app_state.metrics_collector:
-        try:
-            await app_state.metrics_collector.stop_collection()
-            logger.info("Metrics collection stopped")
-        except Exception as e:
-            logger.error(f"Error stopping metrics collection: {e}")
+    # Stop the monitor (its last flush keeps this worker's counts).
+    try:
+        await get_monitor().stop()
+        logger.info("Monitor stopped")
+    except Exception as e:
+        logger.error(f"Error stopping the monitor: {e}")
 
     # Stop cross-worker event fan-out before the session manager goes away
     try:

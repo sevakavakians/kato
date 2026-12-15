@@ -4012,3 +4012,13 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-14 - Hygiene wave H4 done (PR #56, complete-pending-merge)
 - Updated SESSION_STATE.md (H4 DONE, PR #56 open awaiting owner merge, content and verification, next action: owner merge then H5) and SPRINT_BACKLOG.md (H4 status line; new items 87 stale emotives doc, 88 flaky B16 live test). Items 83 (owner decision), 84/85 (vector bugs, await owner confirmation and a fix wave) left open. 9.0.0 release stays deferred (DECISION-067). Code untouched, nothing committed.
+
+## 2026-12-14 - H4 merged, wave H5 started
+- Updated SESSION_STATE.md (current task set to H5 IN PROGRESS on hygiene/h5-monitoring; H4 marked MERGED, PR #56 as 068ff05e020b03474c096eb09310a3e0cd8805bc) and SPRINT_BACKLOG.md (H4 MERGED, H5 IN PROGRESS, Last Updated). Items 83 (owner decision), 84/85 (await owner confirmation and a fix wave), 86-88 (P3 notes) left open. 9.0.0 release stays deferred (DECISION-067). Code untouched, nothing committed.
+
+## 2026-12-14 - Hygiene wave H5 implemented (hygiene/h5-monitoring)
+- Updated SESSION_STATE.md (H5 IMPLEMENTED, content, live proof red 10/10 -> green 10/10, remaining: equivalence run, full and live suites, PR, owner merge) and SPRINT_BACKLOG.md (H5 status line rewritten; item 61 PARTLY resolved only (corrected: /concurrency and /status remain per worker, item stays open); new items 89 (P2, prediction-time ClickHouse read failures answered 200), 90 (P3, learn with refused INSERT answers 500 not 503), 91 (P3, kato-dashboard reads wrong /sessions/count fields)). Items 89-91 need owner confirmation and their own live red->green fixes. No release (DECISION-067). Nothing committed.
+- Correction: item 61 is not closed; reworded as partly resolved by H5, remaining /concurrency and /status per worker.
+
+## 2026-12-14 - H5 verification complete; item 92 filed
+- Updated SESSION_STATE.md and SPRINT_BACKLOG.md with H5 verification (equivalence 0 diffs, suite 1592/2/3, live 116/117 then M3 fix e9dee90, red->green proofs, deployment untouched); next action push and open PR. New item 92 (P3, first post-learn prediction runs ClickHouseWriter.ensure_visible on the event loop; owner decision needed). Nothing committed.

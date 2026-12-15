@@ -1,7 +1,9 @@
 """
 Monitoring and Metrics Endpoints
 
-Handles system metrics, cache statistics, and performance monitoring.
+The numbers are aggregated across every worker process (and pod) through Redis
+(kato/monitoring), so any worker answers with the same totals: scope
+"cluster". Without Redis a worker reports its own numbers: scope "worker".
 """
 
 import logging
@@ -9,7 +11,7 @@ import os
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from kato.api.schemas.monitoring import (
     CacheInvalidateResponse,
@@ -21,18 +23,31 @@ from kato.api.schemas.monitoring import (
     MetricsResponse,
     StatsResponse,
 )
-from kato.storage.pattern_cache import get_cache_manager
+from kato.monitoring import recorder
+from kato.monitoring.aggregator import pod_name
+from kato.monitoring.monitor import get_monitor
+from kato.monitoring.reports import (
+    ERROR_RATE_WINDOW,
+    SERIES,
+    cache_stats_report,
+    health_from,
+    metrics_report,
+    pools_report,
+    prometheus_text,
+    series_report,
+)
 
 router = APIRouter(tags=["monitoring"])
 logger = logging.getLogger('kato.api.monitoring')
 
-# Per-process TTL cache for the comprehensive /metrics response.
-# The dashboard polls /metrics every ~13s and previously each call invoked
-# get_active_session_count_async() up to 4 times — together with /sessions/count
-# polling, this kept Redis pinned. A short TTL collapses bursts without
-# meaningfully aging the metric data.
+# Per-process TTL cache for the /metrics response. kato-dashboard polls /metrics
+# every few seconds from each open page; a short TTL collapses bursts.
 _METRICS_CACHE_TTL = float(os.getenv('METRICS_CACHE_TTL_SECONDS', '5'))
 _metrics_cache: dict = {"value": None, "expires_at": 0.0}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 @router.get("/concurrency", response_model=ConcurrencyResponse)
@@ -128,58 +143,32 @@ def _get_concurrency_recommendations(current: int, peak: int, limit: int, worker
 
 @router.get("/cache/stats", response_model=CacheStatsResponse)
 async def get_cache_stats():
-    """Get Redis pattern cache performance statistics"""
-    try:
-        cache_manager = await get_cache_manager()
-        if cache_manager and cache_manager.is_initialized() and cache_manager.pattern_cache:
-            stats = await cache_manager.pattern_cache.get_cache_stats()
-            health = await cache_manager.health_check()
-
-            return {
-                "cache_performance": stats,
-                "cache_health": health,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        else:
-            return {
-                "cache_performance": {"status": "disabled", "reason": "Cache manager not available"},
-                "cache_health": {"status": "disabled"},
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-    except Exception as e:
-        logger.error(f"Cache stats failed: {e}")
-        return {
-            "cache_performance": {"status": "error", "error": str(e)},
-            "cache_health": {"status": "error", "error": str(e)},
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        }
+    """The in-process caches (hits, misses, reloads, evictions, entries) and the
+    monitor's own health (live workers, flush failures, dropped events)."""
+    monitor = get_monitor()
+    view = await monitor.view()
+    return {**cache_stats_report(view, monitor.interval), "timestamp": _now_iso()}
 
 
 @router.post("/cache/invalidate", response_model=CacheInvalidateResponse)
-async def invalidate_cache(session_id: str | None = None):
-    """Invalidate pattern cache (optionally for specific session)"""
-    try:
-        cache_manager = await get_cache_manager()
-        if cache_manager and cache_manager.is_initialized() and cache_manager.pattern_cache:
-            pattern_count = await cache_manager.pattern_cache.invalidate_pattern_cache(session_id)
-            symbol_count = await cache_manager.pattern_cache.invalidate_symbol_cache()
+async def invalidate_cache():
+    """Clear every worker's symbol tables and session searchers.
 
-            return {
-                "status": "success",
-                "patterns_invalidated": pattern_count,
-                "symbols_invalidated": symbol_count,
-                "session_id": session_id,
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
-        else:
-            return {
-                "status": "disabled",
-                "reason": "Cache manager not available",
-                "timestamp": datetime.now(timezone.utc).isoformat()
-            }
+    Raises the cluster's cache generation; each worker drops its caches at its
+    next flush, within one flush interval. Without Redis, only this worker's.
+    """
+    monitor = get_monitor()
+    if monitor.aggregator is None or monitor.aggregator.client() is None:
+        dropped = monitor.invalidate_locally()
+        return {"status": "applied", "scope": "worker", "generation": monitor.cache_generation,
+                "entries_dropped": dropped, "applies_within_seconds": 0.0, "timestamp": _now_iso()}
+    try:
+        generation = await monitor.aggregator.bump_cache_generation()
     except Exception as e:
         logger.error(f"Cache invalidation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Cache invalidation failed: {str(e)}")
+        raise HTTPException(status_code=503, detail=f"Cache invalidation failed: {e}") from e
+    return {"status": "scheduled", "scope": "cluster", "generation": generation,
+            "applies_within_seconds": monitor.interval + 1.0, "timestamp": _now_iso()}
 
 
 @router.get("/distributed-stm/stats", response_model=DistributedSTMStatsResponse)
@@ -248,237 +237,115 @@ async def get_distributed_stm_stats():
         }
 
 
+async def _active_sessions(app_state) -> int:
+    try:
+        return int(await app_state.session_manager.get_active_session_count_async() or 0)
+    except Exception as e:
+        logger.warning(f"Failed to resolve active session count: {e}")
+        return 0
+
+
+async def _metrics(app_state, series_minutes: int) -> tuple[dict, dict]:
+    monitor = get_monitor()
+    view = await monitor.view(series_minutes=series_minutes)
+    report = metrics_report(
+        view, view.get('series'), monitor.resources,
+        app_state.processor_manager.get_stats() if app_state.processor_manager else {},
+        await _active_sessions(app_state), app_state.startup_time)
+    return view, report
+
+
 @router.get("/metrics", response_model=MetricsResponse)
 async def get_comprehensive_metrics():
-    """Get comprehensive metrics including system resources and performance"""
+    """Requests, errors and latency (in total and per operation), store calls,
+    caches, resources and processors, aggregated across workers."""
     from kato.services.kato_fastapi import app_state
 
     now = time.time()
     cached = _metrics_cache["value"]
     if cached is not None and now < _metrics_cache["expires_at"]:
+        recorder.inc('cache', ('metrics_response', 'hit'))
         return cached
+    recorder.inc('cache', ('metrics_response', 'miss'))
 
-    try:
-        # Resolve session count exactly once per response (and reuse below).
-        try:
-            session_count = await app_state.session_manager.get_active_session_count_async() or 0
-        except Exception as e:
-            logger.warning(f"Failed to resolve active session count: {e}")
-            session_count = 0
-
-        if not hasattr(app_state, 'metrics_collector'):
-            # Return basic metrics if collector not available
-            result = {
-                "error": "Metrics collector not available",
-                "timestamp": now,
-                "processor_manager": app_state.processor_manager.get_stats() if app_state.processor_manager else {},
-                "uptime_seconds": now - app_state.startup_time,
-                "active_sessions": session_count
-            }
-            _metrics_cache["value"] = result
-            _metrics_cache["expires_at"] = now + _METRICS_CACHE_TTL
-            return result
-
-        # Get comprehensive metrics from collector
-        try:
-            summary_metrics = app_state.metrics_collector.get_summary_metrics()
-            rates = app_state.metrics_collector.calculate_rates()
-        except Exception as e:
-            logger.error(f"Error getting metrics: {e}")
-            # Return fallback metrics with basic structure for compatibility
-            result = {
-                "timestamp": now,
-                "sessions": {"total_created": 0, "total_deleted": 0, "active": 0, "operations_total": 0},
-                "performance": {"total_requests": 0, "total_errors": 0, "error_rate": 0.0, "average_response_time": 0.0},
-                "resources": {"cpu_percent": 0.0, "memory_percent": 0.0, "disk_percent": 0.0},
-                "databases": {
-                    "clickhouse": {"operations": 0, "errors": 0, "avg_response_time": 0.0},
-                    "qdrant": {"operations": 0, "errors": 0, "avg_response_time": 0.0},
-                    "redis": {"operations": 0, "errors": 0, "avg_response_time": 0.0}
-                },
-                "rates": {},
-                "processor_manager": app_state.processor_manager.get_stats() if app_state.processor_manager else {},
-                "uptime_seconds": now - app_state.startup_time,
-                "active_sessions": session_count
-            }
-            _metrics_cache["value"] = result
-            _metrics_cache["expires_at"] = now + _METRICS_CACHE_TTL
-            return result
-
-        # Merge processor manager data into summary
-        summary_metrics["processor_manager"] = app_state.processor_manager.get_stats() if app_state.processor_manager else {}
-
-        # Add session information
-        summary_metrics["sessions"]["active"] = session_count
-        summary_metrics["rates"] = rates
-
-        _metrics_cache["value"] = summary_metrics
-        _metrics_cache["expires_at"] = now + _METRICS_CACHE_TTL
-        return summary_metrics
-    except Exception as e:
-        logger.error(f"Failed to get metrics: {e}")
-        # Return basic fallback metrics — do not cache errors.
-        return {
-            "error": f"Metrics collection failed: {str(e)}",
-            "timestamp": now,
-            "processor_manager": app_state.processor_manager.get_stats() if app_state.processor_manager else {},
-            "uptime_seconds": now - app_state.startup_time,
-            "active_sessions": 0
-        }
+    _view, report = await _metrics(app_state, ERROR_RATE_WINDOW // 60)
+    _metrics_cache["value"] = report
+    _metrics_cache["expires_at"] = now + _METRICS_CACHE_TTL
+    return report
 
 
 @router.get("/metrics-prom", include_in_schema=False)
 async def get_metrics_prometheus() -> Response:
-    """Expose metrics in Prometheus text exposition format for ServiceMonitor scraping."""
-    from kato.monitoring.metrics import get_metrics_collector
-    body = get_metrics_collector().get_prometheus_format()
-    return Response(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")
+    """This pod's numbers in Prometheus text format (one pod per scrape target)."""
+    pod = pod_name()
+    view = await get_monitor().view(pod=pod)
+    if view['scope'] != 'worker':
+        view['workers'] = {w: g for w, g in view['workers'].items() if w.startswith(pod + ':')}
+    return Response(content=prometheus_text(view),
+                    media_type="text/plain; version=0.0.4; charset=utf-8")
+
+
+async def _series(minutes: int) -> list:
+    monitor = get_monitor()
+    if monitor.aggregator is not None:
+        series = await monitor.aggregator.read_series(minutes)
+        if series is not None:
+            return series
+    # No Redis: the only point is this worker's latest resource sample.
+    return [(time.time(), {f'r|{k}': v for k, v in monitor.resources.items()})]
 
 
 @router.get("/stats", response_model=StatsResponse)
-async def get_stats(minutes: int = 10):
-    """Get time-series statistics for the last N minutes"""
+async def get_stats(minutes: int = Query(10, ge=1, le=1440)):
+    """Time series of the last N minutes (10 s points up to 60 minutes, 5 min
+    points beyond), plus a summary."""
     from kato.services.kato_fastapi import app_state
 
-    try:
-        if not hasattr(app_state, 'metrics_collector'):
-            return {
-                "error": "Metrics collector not available",
-                "time_range_minutes": minutes,
-                "timestamp": time.time(),
-                "processor_manager": app_state.processor_manager.get_stats() if app_state.processor_manager else {}
-            }
-
-        # Available time series metrics
-        available_metrics = [
-            "kato_cpu_usage_percent", "kato_memory_usage_percent", "kato_memory_usage_bytes",
-            "kato_disk_usage_percent", "load_average_1m", "kato_requests_total",
-            "kato_request_duration_seconds", "kato_errors_total", "sessions_created",
-            "sessions_deleted", "session_operations",
-            "clickhouse_operations", "clickhouse_response_time", "clickhouse_errors",
-            "qdrant_operations", "qdrant_response_time", "qdrant_errors",
-            "redis_operations", "redis_response_time", "redis_errors"
-        ]
-
-        # Collect time series data for all metrics
-        time_series_data = {}
-        window_seconds = minutes * 60  # Convert minutes to seconds
-        for metric_name in available_metrics:
-            time_series_data[metric_name] = app_state.metrics_collector.get_time_series(metric_name, window_seconds)
-
-        # Summary statistics
-        current_status = app_state.metrics_collector.get_health_status()
-        summary = app_state.metrics_collector.get_summary_metrics()
-
-        return {
-            "time_range_minutes": minutes,
-            "timestamp": time.time(),
-            "processor_manager": app_state.processor_manager.get_stats() if app_state.processor_manager else {},
-            "current_status": current_status,
-            "time_series": time_series_data,
-            "summary": {
-                "sessions": summary["sessions"],
-                "performance": summary["performance"],
-                "resources": summary["resources"],
-                "databases": summary["databases"]
-            }
-        }
-    except Exception as e:
-        logger.error(f"Failed to get stats: {e}")
-        return {
-            "error": f"Stats collection failed: {str(e)}",
-            "time_range_minutes": minutes,
-            "timestamp": time.time(),
-            "processor_manager": app_state.processor_manager.get_stats() if app_state.processor_manager else {}
-        }
+    view, report = await _metrics(app_state, ERROR_RATE_WINDOW // 60)
+    series = await _series(minutes)
+    return {
+        "time_range_minutes": minutes,
+        "timestamp": time.time(),
+        "scope": view['scope'],
+        "processor_manager": report["processor_manager"],
+        "current_status": {**health_from(report["resources"], report["performance"]["error_rate"]),
+                           "timestamp": _now_iso()},
+        "time_series": series_report(series),
+        "summary": {key: report[key] for key in ("sessions", "performance", "resources", "databases")},
+    }
 
 
 @router.get("/metrics/{metric_name}", response_model=MetricHistoryResponse)
-async def get_specific_metric_history(metric_name: str, minutes: int = 10):
-    """Get time series data for a specific metric"""
-    from kato.services.kato_fastapi import app_state
-
-    try:
-        if not hasattr(app_state, 'metrics_collector'):
-            raise HTTPException(status_code=503, detail="Metrics collector not available")
-
-        time_series_data = app_state.metrics_collector.get_time_series(metric_name, minutes * 60)
-
-        if not time_series_data:
-            raise HTTPException(
-                status_code=404,
-                detail=f"No data available for metric '{metric_name}' in the last {minutes} minutes"
-            )
-
-        # Calculate basic statistics
-        values = [point["value"] for point in time_series_data]
-        stats = {
-            "count": len(values),
-            "min": min(values) if values else 0,
-            "max": max(values) if values else 0,
-            "avg": sum(values) / len(values) if values else 0
-        }
-
-        return {
-            "metric_name": metric_name,
-            "time_range_minutes": minutes,
-            "timestamp": time.time(),
-            "statistics": stats,
-            "data_points": time_series_data
-        }
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error(f"Failed to get metric {metric_name}: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to retrieve metric: {str(e)}")
+async def get_specific_metric_history(metric_name: str, minutes: int = Query(10, ge=1, le=1440)):
+    """One time series of the last N minutes, with its count, min, max and mean."""
+    if metric_name not in SERIES:
+        raise HTTPException(status_code=404, detail=f"Unknown metric '{metric_name}'. Known: {', '.join(SERIES)}")
+    points = series_report(await _series(minutes), (metric_name,))[metric_name]
+    if not points:
+        raise HTTPException(status_code=404,
+                            detail=f"No data available for metric '{metric_name}' in the last {minutes} minutes")
+    values = [point["value"] for point in points]
+    return {
+        "metric_name": metric_name,
+        "time_range_minutes": minutes,
+        "timestamp": time.time(),
+        "statistics": {"count": len(values), "min": min(values), "max": max(values),
+                       "avg": sum(values) / len(values)},
+        "data_points": points,
+    }
 
 
 @router.get("/connection-pools", response_model=ConnectionPoolsResponse)
 async def connection_pools_status():
-    """Get connection pool health and statistics for monitoring."""
-    logger.debug("Connection pools status endpoint called")
-    try:
-        from kato.storage.connection_manager import get_connection_manager
+    """Connection health (this worker's checks), and pool use and calls in
+    flight per store, summed over workers and per worker."""
+    from kato.storage.connection_manager import get_connection_manager
 
-        connection_manager = get_connection_manager()
-        health_status = connection_manager.get_health_status()
-        pool_stats = connection_manager.get_pool_stats()
-
-        return {
-            "status": "healthy" if all(h["healthy"] for h in health_status.values()) else "degraded",
-            "health": health_status,
-            "pool_statistics": pool_stats,
-            "connection_optimization": {
-                "clickhouse": {
-                    "pool_size_optimized": True,
-                    "connection_reuse": True,
-                    "health_monitoring": True,
-                    "features": ["http_client", "compression", "connection_pooling"]
-                },
-                "redis": {
-                    "pool_size_optimized": True,
-                    "connection_reuse": True,
-                    "health_monitoring": True,
-                    "features": ["socket_keepalive", "retry_on_timeout", "health_check"]
-                },
-                "qdrant": {
-                    "grpc_optimized": True,
-                    "connection_reuse": True,
-                    "health_monitoring": True,
-                    "features": ["prefer_grpc", "timeout_handling"]
-                }
-            },
-            "performance_improvements": {
-                "expected_connection_overhead_reduction": "60-80%",
-                "expected_concurrent_performance_improvement": "40-60%",
-                "expected_memory_efficiency_improvement": "30-50%"
-            },
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        }
-    except Exception as e:
-        logger.error(f"Connection pools status check failed: {e}")
-        return {
-            "status": "error",
-            "error": str(e),
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        }
+    health = get_connection_manager().get_health_status()
+    view = await get_monitor().view()
+    return {
+        "status": "healthy" if all(h["healthy"] for h in health.values()) else "degraded",
+        "health": health,
+        "pool_statistics": pools_report(view),
+        "timestamp": _now_iso(),
+    }

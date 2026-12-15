@@ -25,6 +25,7 @@ import kato.sessions.session_manager as session_manager_module
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import SESSION_TTL_MAX, redact_url, redis_socket_options
 from kato.exceptions import ConcurrencyError, StorageError, ValidationError
+from kato.monitoring.instrument import instrument_redis
 
 # Import event broadcaster for WebSocket notifications
 from kato.websocket import get_event_broadcaster
@@ -171,6 +172,8 @@ class RedisSessionManager(session_manager_module.SessionManager):
                     max_connections=50,
                     **redis_socket_options(),
                 )
+                # Count, time and fail-count every command (kato/monitoring).
+                instrument_redis(self.redis_client, 'sessions')
 
                 # Test connection
                 await self.redis_client.ping()

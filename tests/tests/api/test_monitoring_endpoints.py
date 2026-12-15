@@ -146,46 +146,33 @@ class TestMonitoringEndpoints:
         assert data["time_range_minutes"] == minutes
 
     def test_specific_metric_endpoint(self):
-        """Test /metrics/{metric_name} endpoint"""
-        # First, make a few requests to generate some metrics
+        """/metrics/{name} serves a known series once its requests are flushed.
+
+        Numbers reach the cross-worker view at each worker's next flush
+        (KATO_MONITOR_FLUSH_SECONDS, default 5 s), so this waits up to two.
+        """
         for _ in range(3):
             requests.get(f"{self.BASE_URL}/health")
-            time.sleep(0.1)
 
-        # Wait a bit for metrics to be collected
-        time.sleep(2)
+        deadline = time.time() + 15
+        while True:
+            response = requests.get(f"{self.BASE_URL}/metrics/kato_requests_total")
+            if response.status_code == 200 or time.time() > deadline:
+                break
+            time.sleep(1)
 
-        # Test getting response_time metrics
-        response = requests.get(f"{self.BASE_URL}/metrics/response_time")
-
-        if response.status_code == 200:
-            data = response.json()
-
-            # Check required fields
-            assert "metric_name" in data
-            assert "time_range_minutes" in data
-            assert "timestamp" in data
-            assert "statistics" in data
-            assert "data_points" in data
-
-            assert data["metric_name"] == "response_time"
-            assert data["time_range_minutes"] == 10  # Default
-
-            # Statistics should have basic stats
-            stats = data["statistics"]
-            stat_fields = ["count", "min", "max", "avg"]
-            for field in stat_fields:
-                assert field in stats, f"Missing statistic: {field}"
-                assert isinstance(stats[field], (int, float))
-
-            # Data points should be a list of metric points
-            assert isinstance(data["data_points"], list)
-        else:
-            # If no data available, should be 404
-            assert response.status_code == 404
-            error_data = response.json()
-            assert "detail" in error_data
-            assert "No data available" in error_data["detail"]
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["metric_name"] == "kato_requests_total"
+        assert data["time_range_minutes"] == 10  # Default
+        stats = data["statistics"]
+        for field in ["count", "min", "max", "avg"]:
+            assert isinstance(stats[field], (int, float)), f"Missing statistic: {field}"
+        assert stats["count"] == len(data["data_points"]) >= 1
+        points = data["data_points"]
+        assert [p["timestamp"] for p in points] == sorted(p["timestamp"] for p in points)
+        assert all(p["value"] >= 0 for p in points)
+        assert stats["max"] >= 1  # at least one bucket holds a request
 
     def test_specific_metric_invalid(self):
         """Test /metrics/{metric_name} with invalid metric"""

@@ -133,7 +133,7 @@ scrape_configs:
           - 'kato-1:8000'
           - 'kato-2:8000'
           - 'kato-3:8000'
-    metrics_path: '/metrics'
+    metrics_path: '/metrics-prom'
     scrape_interval: 10s
 
   # ClickHouse exporter
@@ -175,81 +175,95 @@ scrape_configs:
 
 ### KATO Metrics Endpoint
 
-**Add Prometheus metrics** (`kato/services/kato_fastapi.py`):
-```python
-from prometheus_client import Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
-from fastapi import Response
+KATO exports Prometheus text at `GET /metrics-prom`. Scrape that path, not
+`/metrics`, which returns JSON for the dashboard. Each pod exports its own
+workers' numbers, so a sum over pods counts everything once:
 
-# Define metrics
-request_count = Counter(
-    'kato_requests_total',
-    'Total number of requests',
-    ['method', 'endpoint', 'status']
-)
+| Metric | Type | Labels |
+|--------|------|--------|
+| `kato_requests_total` | counter | `op`, `status` |
+| `kato_request_duration_seconds` | histogram | `op` |
+| `kato_store_calls_total` | counter | `store`, `client`, `op` |
+| `kato_store_errors_total` | counter | `store`, `client`, `op` |
+| `kato_store_duration_seconds` | histogram | `store`, `client` |
+| `kato_cache_events_total` | counter | `cache`, `event` |
+| `kato_sessions_total` | counter | `event` |
+| `kato_store_inflight` | gauge | `store` |
+| `kato_processors` | gauge | `kind` (`count`, `max`) |
+| `kato_cache_entries` | gauge | `cache` |
+| `kato_workers` | gauge | |
+| `kato_monitor_dropped_events_total` | gauge | |
 
-request_duration = Histogram(
-    'kato_request_duration_seconds',
-    'Request duration in seconds',
-    ['method', 'endpoint']
-)
+The operation names and every field of the JSON routes are documented in the
+[Monitoring API](../reference/api/monitoring.md).
 
-observation_count = Counter(
-    'kato_observations_total',
-    'Total number of observations processed',
-    ['processor_id']
-)
+### How KATO Collects Its Numbers
 
-prediction_count = Counter(
-    'kato_predictions_total',
-    'Total number of predictions generated',
-    ['processor_id']
-)
+**Recording.** Each worker process records requests, store calls and cache
+events by appending to an in-memory queue. That append is atomic in CPython,
+so recording takes no lock and does no I/O on the request path. Once a
+second, the queue is folded into cumulative counters and histograms.
 
-pattern_count = Gauge(
-    'kato_patterns_stored',
-    'Number of patterns stored in LTM',
-    ['processor_id']
-)
+**Aggregation.** Every `KATO_MONITOR_FLUSH_SECONDS` (default 5), each worker
+adds what changed since its last acknowledged flush to shared totals in
+Redis, through the session manager's existing client (no extra connection
+pool):
+- The flush is one Lua script call (`EVALSHA`).
+- Each flush carries the worker's sequence number, and the script skips a
+  number it has already applied.
+- A flush that failed is resent unchanged.
 
-stm_size = Gauge(
-    'kato_stm_size',
-    'Current short-term memory size',
-    ['processor_id', 'session_id']
-)
+So a lost reply never counts twice, and a Redis outage loses nothing.
 
-# Metrics endpoint
-@app.get("/metrics")
-async def metrics():
-    """Prometheus metrics endpoint."""
-    return Response(
-        content=generate_latest(),
-        media_type=CONTENT_TYPE_LATEST
-    )
-```
+**Reading.** The monitoring routes read the totals with two pipelined round
+trips and never SCAN, so every worker answers with the same numbers.
 
-**Instrument endpoints**:
-```python
-@app.middleware("http")
-async def metrics_middleware(request: Request, call_next):
-    """Track request metrics."""
-    start_time = time.time()
+**Redis keys.** All the keys share the hash tag `{kato:mon:<namespace>}`. The
+namespace is `KATO_MONITOR_NAMESPACE`, falling back to `SERVICE_NAME`.
 
-    response = await call_next(request)
+| Key | Holds | Expires |
+|-----|-------|---------|
+| `...:total` | counters and histograms, every pod | never |
+| `...:pod:<pod>` | the same, per pod (for `/metrics-prom`) | 24 h |
+| `...:ts10:<n>` | per-10 s counts and resource samples (`/stats` up to 60 min) | 65 min |
+| `...:ts300:<n>` | per-5 min counts and resource samples (`/stats` beyond 60 min) | 25 h |
+| `...:w:<worker>` | one worker's gauges | 3 flush intervals |
+| `...:workers` | live workers by last flush (sorted set) | pruned after 24 h |
+| `...:seq:<worker>` | the worker's last applied flush | 24 h |
+| `...:since` | when counting started | never |
+| `...:cache_gen` | the cache generation `/cache/invalidate` raises | never |
 
-    duration = time.time() - start_time
-    request_count.labels(
-        method=request.method,
-        endpoint=request.url.path,
-        status=response.status_code
-    ).inc()
+**Memory.** About 2 MB in steady state:
+- 390 fine and 300 coarse time buckets of a few hundred fields each;
+- the totals, which grow with the number of distinct operations, stores and
+  caches, not with traffic.
 
-    request_duration.labels(
-        method=request.method,
-        endpoint=request.url.path
-    ).observe(duration)
+**Failure modes:**
+- **Redis unreachable or refusing writes.** Requests are unaffected. Each
+  worker keeps its unacknowledged numbers and resends them; nothing is lost,
+  and counting resumes exactly when Redis answers. `cache_health` in
+  `/cache/stats` shows `flush_failures`.
+- **A worker whose event loop is blocked** cannot flush. Its gauges expire
+  after three flush intervals, so it drops out of `live_workers`, and its
+  numbers arrive when it unblocks. A ClickHouse stall can do this. The first
+  prediction a worker serves after a learn drains ClickHouse's async insert
+  queue on the event loop.
+- **No Redis at all** (no `REDIS_URL`). Each worker reports its own numbers,
+  with `scope: "worker"`.
+- **Eviction.** Under `allkeys-lru` Redis may evict monitor keys under memory
+  pressure. A reset shows as a new `counters_since`.
+- **Overload.** Past 200,000 events waiting to be folded, a worker drops new
+  ones and counts them (`dropped_events` in `/cache/stats`), so an undercount
+  is visible.
 
-    return response
-```
+**Settings:**
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `KATO_MONITOR_FLUSH_SECONDS` | `5` | Seconds between a worker's flushes (minimum 0.2) |
+| `KATO_MONITOR_NAMESPACE` | `SERVICE_NAME` | Separates deployments sharing one Redis |
+| `METRICS_CACHE_TTL_SECONDS` | `5` | Per-worker cache of the `/metrics` response |
+| `SESSION_COUNT_CACHE_TTL_SECONDS` | `5` | Per-worker cache of `/sessions/count` |
 
 ### Database Exporters
 
@@ -409,8 +423,12 @@ curl -X POST http://localhost:3000/api/dashboards/db \
 - **Request duration (p50)**: `histogram_quantile(0.50, rate(kato_request_duration_seconds_bucket[5m]))`
 - **Request duration (p95)**: `histogram_quantile(0.95, rate(kato_request_duration_seconds_bucket[5m]))`
 - **Request duration (p99)**: `histogram_quantile(0.99, rate(kato_request_duration_seconds_bucket[5m]))`
-- **Observation rate**: `rate(kato_observations_total[5m])`
-- **Prediction rate**: `rate(kato_predictions_total[5m])`
+- **Observation rate**: `sum(rate(kato_requests_total{op=~"observe|observe_sequence"}[5m]))`
+- **Prediction rate**: `sum(rate(kato_requests_total{op="predictions"}[5m]))`
+- **Store latency (p95)**: `histogram_quantile(0.95, sum by (le, store) (rate(kato_store_duration_seconds_bucket[5m])))`
+- **Store errors**: `sum by (store) (rate(kato_store_errors_total[5m]))`
+- **Store calls in flight**: `sum by (store) (kato_store_inflight)`
+- **Symbol-table reloads**: `sum by (event) (rate(kato_cache_events_total{cache="symbol_table"}[5m]))`
 
 #### System Metrics
 - **CPU usage**: `rate(process_cpu_seconds_total[1m]) * 100`

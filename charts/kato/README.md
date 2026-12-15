@@ -102,6 +102,26 @@ serviceMonitor:
 
 JSON metrics (richer detail, used by the KATO dashboard) remain at `/metrics`.
 
+Each pod exports its own workers' numbers, so sums over pods count everything
+once. The main series:
+- `kato_requests_total{op,status}` and `kato_request_duration_seconds{op}` (histogram);
+- `kato_store_calls_total`, `kato_store_errors_total` and `kato_store_duration_seconds`
+  (histogram), labelled `{store,client}`, plus `op` on the counters;
+- `kato_store_inflight{store}`;
+- `kato_cache_events_total{cache,event}`.
+
+```promql
+# Server-error share of requests
+sum(rate(kato_requests_total{status=~"5.."}[5m])) / sum(rate(kato_requests_total[5m]))
+# p95 latency of observe
+histogram_quantile(0.95, sum by (le) (rate(kato_request_duration_seconds_bucket{op="observe"}[5m])))
+# ClickHouse p95 latency
+histogram_quantile(0.95, sum by (le) (rate(kato_store_duration_seconds_bucket{store="clickhouse"}[5m])))
+```
+
+The numbers are aggregated through the release's Redis (keys
+`{kato:mon:<namespace>}:*`, about 2 MB); see `docs/operations/monitoring.md`.
+
 ## Security posture
 
 The chart ships with PSS-restricted-compatible defaults:

@@ -22,11 +22,11 @@ class CacheStatsResponse(BaseModel):
 
 
 class CacheInvalidateResponse(BaseModel):
-    status: str
-    patterns_invalidated: int | None = None
-    symbols_invalidated: int | None = None
-    session_id: str | None = None
-    reason: str | None = None
+    status: str  # "scheduled" (every worker, at its next flush) or "applied" (this worker)
+    scope: str
+    generation: int | None = None
+    applies_within_seconds: float | None = None
+    entries_dropped: int | None = None
     timestamp: str
 
 
@@ -43,10 +43,14 @@ class DistributedSTMStatsResponse(BaseModel):
 
 class MetricsResponse(BaseModel):
     timestamp: float
+    scope: str | None = None  # "cluster" (every worker) or "worker" (no Redis)
+    counters_since: float | None = None
+    workers: Dict[str, Any] | None = None
     sessions: Dict[str, Any] | None = None
     performance: Dict[str, Any] | None = None
     resources: Dict[str, Any] | None = None
     databases: Dict[str, Any] | None = None
+    caches: Dict[str, Any] | None = None
     rates: Dict[str, Any] | None = None
     processor_manager: Dict[str, Any] | None = None
     uptime_seconds: float | None = None
@@ -57,6 +61,7 @@ class MetricsResponse(BaseModel):
 class StatsResponse(BaseModel):
     time_range_minutes: int
     timestamp: float
+    scope: str | None = None
     processor_manager: Dict[str, Any] | None = None
     current_status: Dict[str, Any] | None = None
     time_series: Dict[str, Any] | None = None
@@ -83,7 +88,5 @@ class ConnectionPoolsResponse(BaseModel):
     status: str
     health: Dict[str, Any] | None = None
     pool_statistics: Dict[str, Any] | None = None
-    connection_optimization: Dict[str, Any] | None = None
-    performance_improvements: Dict[str, str] | None = None
     error: str | None = None
     timestamp: str

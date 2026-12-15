@@ -29,6 +29,7 @@ from typing import Any
 from fastapi import WebSocket
 
 from kato.config.settings import redis_socket_options
+from kato.monitoring.instrument import instrument_redis
 
 try:
     import redis.asyncio as redis
@@ -105,6 +106,7 @@ class EventBroadcaster:
 
         client = redis.from_url(redis_url, encoding="utf-8", decode_responses=True,
                                 **redis_socket_options())
+        instrument_redis(client, 'events')
         pubsub = client.pubsub()
         try:
             await client.ping()

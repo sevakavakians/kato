@@ -27,6 +27,7 @@ from enum import Enum
 from typing import Any
 
 from kato.config.settings import redis_socket_options
+from kato.monitoring.instrument import instrument_redis
 
 try:
     import redis.asyncio as redis
@@ -162,6 +163,7 @@ class DistributedSTMManager:
                     health_check_interval=30,
                     **redis_socket_options(),
                 )
+                instrument_redis(self.redis, 'streams')
                 await self.redis.ping()
 
             # Create consumer group if it doesn't exist
@@ -461,6 +463,7 @@ async def _get_shared_client() -> Any:
             client_name='kato-dstm',
             **redis_socket_options(),
         )
+        instrument_redis(client, 'streams')
         await client.ping()
         _shared_client = client
     return _shared_client

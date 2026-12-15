@@ -12,6 +12,8 @@ from typing import Any
 
 import numpy as np
 
+from kato.monitoring.instrument import qdrant_answered, timed_call
+
 try:
     from qdrant_client import QdrantClient
     from qdrant_client.models import (
@@ -737,6 +739,10 @@ class QdrantStore(VectorStore):
         import functools
         loop = asyncio.get_event_loop()
         # run_in_executor doesn't support kwargs, so we use partial
+        op = getattr(func, '__name__', 'call')
         if kwargs:
             func = functools.partial(func, **kwargs)
-        return await loop.run_in_executor(None, func, *args)
+        # Timed inside the thread, so the executor's queueing is not counted
+        # as Qdrant's time (kato/monitoring).
+        call = functools.partial(timed_call, 'qdrant', 'vectors', op, func, _answered=qdrant_answered)
+        return await loop.run_in_executor(None, call, *args)

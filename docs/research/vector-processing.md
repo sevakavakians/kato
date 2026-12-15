@@ -96,13 +96,14 @@ embedding = model.encode("Hello world")  # Shape: (768,)
 custom_embedding = np.random.randn(768)
 ```
 
-### KATO's 768-Dimensional Standard
+### Vector Dimensions
 
-**Why 768 dimensions?**
-1. Common output from transformer models (BERT, etc.)
-2. Rich enough for semantic representation
-3. Manageable storage and computation
-4. Good balance of expressiveness vs. efficiency
+KATO accepts vectors of any dimension from 1 to 65,536 (Qdrant's limit). Each
+node keeps the dimension of its first stored vector and refuses other
+dimensions with a 400. 768 appears in the examples on this page because many
+transformer models (BERT-base, all-mpnet-base-v2) produce it; it is not a
+requirement. Higher dimensions cost more storage and search time: a vector
+takes 4 bytes per dimension.
 
 **Normalization**:
 ```python
@@ -299,7 +300,7 @@ reducer = umap.UMAP(n_components=2)
 embedding_2d = reducer.fit_transform(vectors_768d)
 ```
 
-**KATO's Approach**: Keep full 768-dimensional vectors for accuracy
+**KATO's Approach**: Store vectors at the dimension they are sent; reduce them before sending if you need to
 
 ### Intrinsic Dimensionality
 
@@ -529,8 +530,8 @@ def preprocess_vector(v):
     """
     Standard preprocessing pipeline.
     """
-    # 1. Check dimension
-    assert len(v) == 768, "Expected 768 dimensions"
+    # 1. Check dimension: the node's, set by its first stored vector
+    assert len(v) == node_dimension, f"Expected {node_dimension} dimensions"
 
     # 2. Convert to numpy
     v = np.array(v, dtype=np.float32)

@@ -54,7 +54,7 @@ Observations are multi-modal inputs to KATO containing strings, vectors, emotive
 
 **Required**: No
 
-**Description**: 768-dimensional vector embeddings.
+**Description**: Vector embeddings, of any dimension from 1 to 65,536.
 
 **Structure**:
 
@@ -68,7 +68,16 @@ Observations are multi-modal inputs to KATO containing strings, vectors, emotive
 ```
 
 **Requirements**:
-- Each vector MUST be exactly 768 dimensions
+- Any dimension from 1 to 65,536 (Qdrant's limit). 768 in these examples is
+  only a common model output size.
+- All vectors of one observation must have the same dimension (400 otherwise).
+- Each node keeps the dimension of its first stored vector, and refuses vectors
+  of any other dimension with a 400. Use one embedding model per node.
+- Must not be empty, and must not exceed 65,536 dimensions. KATO does not yet
+  refuse either one: such a vector is accepted but never stored, and its node
+  then refuses vectors of every other dimension.
+- Before a node's first learn, send vectors of one dimension only: KATO does
+  not yet compare them, and a vector of a second dimension is not stored.
 - Values: floating-point numbers
 - No limit on number of vectors
 
@@ -97,8 +106,10 @@ observation = {
 {
   "detail": {
     "error": "VectorDimensionError",
+    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
     "expected_dimension": 768,
-    "actual_dimension": 512
+    "actual_dimension": 512,
+    "vector_name": null
   }
 }
 ```
@@ -285,20 +296,21 @@ At least one of the following must be present:
 
 ### Vector Dimensions
 
-All vectors must be exactly 768 dimensions:
+A node keeps the dimension of its first stored vector. With a node whose
+vectors have 768 dimensions:
 
 **Valid**:
 
 ```python
-vector = model.encode("text")  # Returns 768-dim
+vector = model.encode("text")  # The same model as the node's other vectors
 assert len(vector) == 768
 ```
 
 **Invalid**:
 
 ```python
-vector = [0.1, 0.2]  # Only 2 dimensions
-# → VectorDimensionError
+vector = [0.1, 0.2]  # 2 dimensions on a 768-dimension node
+# → 400 VectorDimensionError
 ```
 
 ## Use Cases

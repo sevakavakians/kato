@@ -225,7 +225,7 @@ If pattern contains vector-derived symbols (`VCTR|hash`):
 
 **Collection**: `vectors_<kb_id>`
 
-**Vector Storage**: 768-dimensional embeddings
+**Vector Storage**: embeddings at the node's dimension, set by its first stored vector
 
 **Payload**: Links back to pattern via `VCTR|hash` name
 

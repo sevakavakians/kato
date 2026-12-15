@@ -12,31 +12,39 @@ A **pattern** in KATO is a learned sequence of observations that represents know
 
 ### Pattern Structure
 
+A stored pattern, as `GET /pattern/{name}?node_id={node_id}` returns it (the
+inner `pattern` object of the response):
+
 ```json
 {
-  "pattern_name": "PTN|a1b2c3d4e5f6",
-  "length": 3,
-  "events": [
+  "name": "PTRN|995add588a1bba8084176e9dd90b66f2a713cd74",
+  "pattern_data": [
     ["coffee", "morning"],
     ["commute", "train"],
     ["arrive", "work"]
   ],
-  "emotive_profile": {
-    "energy": [[-0.2], [0.0], [0.5]],
-    "focus": [[null], [0.3], [0.8]]
-  },
+  "length": 6,
+  "frequency": 1,
+  "emotives": [
+    {"energy": -0.2},
+    {"energy": 0.0, "focus": 0.3},
+    {"energy": 0.5, "focus": 0.8}
+  ],
   "metadata": {
-    "location": [["home"], ["transit"], ["office"]]
-  }
+    "location": ["home", "office", "transit"]
+  },
+  "retired": false
 }
 ```
 
 **Components**:
-- **pattern_name**: Unique hash identifier (`PTN|{hash}`)
-- **length**: Number of events in pattern
-- **events**: Time-ordered list of symbol sets (sorted within each event)
-- **emotive_profile**: Rolling window of emotive values per event
-- **metadata**: Accumulated metadata per event
+- **name**: `PTRN|` followed by the SHA1 hash of the events (stored without the prefix)
+- **pattern_data**: Time-ordered list of events (symbols sorted within each event when the session's `sort_symbols` is true, the default)
+- **length**: Number of symbols in the pattern (6 here), not of events
+- **frequency**: How many times the pattern has been learned
+- **emotives**: Rolling window, one entry per observation that carried emotives, at most PERSISTENCE entries (see [Emotives Processing](../research/emotives-processing.md))
+- **metadata**: Each key's values, accumulated as a sorted list of unique values
+- **retired**: Whether the pattern has been retired
 
 ## Learning Workflow
 
@@ -66,20 +74,22 @@ curl -X POST http://localhost:8000/sessions/{session_id}/learn
 **Response**:
 ```json
 {
-  "pattern_name": "PTN|a1b2c3",
-  "length": 3,
-  "events": [
-    ["coffee", "morning"],
-    ["commute", "train"],
-    ["arrive", "work"]
-  ],
-  "emotive_profile": {
-    "energy": [[-0.2], [0.0], [0.5]]
-  },
-  "message": "Pattern learned successfully",
-  "stored_in": "node_my_app_kato"
+  "status": "learned",
+  "pattern_name": "PTRN|995add588a1bba8084176e9dd90b66f2a713cd74",
+  "session_id": "session-<id>",
+  "processor_id": null,
+  "message": "Learned pattern PTRN|995add588a1bba8084176e9dd90b66f2a713cd74 from 3 events",
+  "replayed": false
 }
 ```
+
+**Step 3 (optional): Read the Stored Pattern**
+```bash
+curl "http://localhost:8000/pattern/995add588a1bba8084176e9dd90b66f2a713cd74?node_id={node_id}"
+```
+
+Its `emotives` holds one entry per observation, as sent:
+`[{"energy": -0.2}, {"energy": 0.0}, {"energy": 0.5}]`.
 
 ### Auto-Learning (Optional)
 
@@ -203,7 +213,7 @@ pattern = kato.learn()
 KATO generates unique names from pattern content:
 
 ```
-Pattern Content → Hash → PTN|a1b2c3d4e5f6
+Pattern Content → SHA1 hash → PTRN|995add588a1bba8084176e9dd90b66f2a713cd74
 ```
 
 **Properties**:
@@ -214,13 +224,15 @@ Pattern Content → Hash → PTN|a1b2c3d4e5f6
 ### Pattern Name Format
 
 ```
-PTN|{hash}
+PTRN|{sha1 hash}
 ```
 
+Databases store the bare hash; the `PTRN|` prefix is added for display. Vector
+symbols use `VCTR|{hash}`: they are symbols inside patterns, not patterns.
+
 **Examples**:
-- `PTN|a1b2c3d4e5f6`
-- `PTN|9f8e7d6c5b4a`
-- `VCTR|x1y2z3w4v5u6` (vector-derived pattern)
+- `PTRN|995add588a1bba8084176e9dd90b66f2a713cd74` (a pattern)
+- `VCTR|86eaca9a763848a9df5c27e289aa1432f9f88863` (a vector symbol)
 
 ### Pattern Deduplication
 
@@ -229,11 +241,11 @@ KATO automatically deduplicates patterns:
 ```python
 # Learn same pattern twice
 kato.observe(["hello", "world"])
-kato.learn()  # Creates PTN|abc123
+kato.learn()  # Creates PTRN|<hash>, frequency 1
 
 kato.clear_stm()
 kato.observe(["hello", "world"])
-kato.learn()  # Returns existing PTN|abc123 (not duplicate)
+kato.learn()  # Same PTRN|<hash>, frequency 2 (not a duplicate)
 ```
 
 **Benefit**: Natural deduplication - identical patterns share storage.
@@ -442,17 +454,16 @@ kato.observe([context, "morning", "routine"])
 
 ### Vector Storage (Qdrant)
 
-If pattern contains vectors, stored in Qdrant with pattern_name as payload:
+Vectors are stored in Qdrant, one point per vector symbol, with the symbol's
+name as the payload. Patterns refer to the vector through that `VCTR|` symbol.
 
 ```python
-# Qdrant collection: vectors_{node_id}
+# Qdrant collection: vectors_{node_id}_{SERVICE_NAME}
 {
-  "id": "uuid-...",
-  "vector": [0.1, 0.2, ..., 0.768],
+  "id": "fbff3e7f-4c49-5059-87ce-a3f350041520",
+  "vector": [0.1, 0.2, 0.3, 0.4],
   "payload": {
-    "pattern_name": "PTN|a1b2c3d4e5f6",
-    "event_index": 0,
-    "vector_name": "VCTR|x1y2z3"
+    "vctr_name": "VCTR|86eaca9a763848a9df5c27e289aa1432f9f88863"
   }
 }
 ```
@@ -461,10 +472,12 @@ If pattern contains vectors, stored in Qdrant with pattern_name as payload:
 
 ### List Patterns
 
-```python
-# Pattern inspection not directly exposed via API
-# Use internal storage queries for administrative access
-# Contact system administrator for pattern statistics
+```bash
+# One pattern, by name (bare hash or PTRN|hash)
+curl "http://localhost:8000/pattern/{pattern_hash}?node_id={node_id}"
+
+# Number of patterns on a node
+curl "http://localhost:8000/patterns/count?node_id={node_id}"
 ```
 
 ## Best Practices

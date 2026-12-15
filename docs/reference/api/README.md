@@ -258,10 +258,10 @@ See [../error-codes.md](../error-codes.md) for complete error reference.
 {
   "detail": {
     "error": "VectorDimensionError",
-    "message": "Vector dimension mismatch",
+    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
     "expected_dimension": 768,
     "actual_dimension": 512,
-    "vector_name": "VCTR|abc123..."
+    "vector_name": null
   }
 }
 ```

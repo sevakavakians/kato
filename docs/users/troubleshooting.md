@@ -340,12 +340,12 @@ curl http://localhost:8000/health
 docker stats kato
 ```
 
-2. Optimize configuration:
+2. Optimize the session's configuration (no restart needed; `docker compose`
+   takes no configuration flags):
 ```bash
-docker compose restart \
-  --indexer-type VI \
-  --max-predictions 50 \
-  --recall-threshold 0.3
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_predictions": 50, "recall_threshold": 0.3}}'
 ```
 
 3. Check async processing:
@@ -368,14 +368,18 @@ docker logs kato | grep -i "error\|warning"
 
 **Solutions:**
 
-1. Clear memory:
+1. Clear memory. This deletes the session's node's learned patterns as well as
+   its STM, so use it only on a node whose patterns you can lose:
 ```bash
-curl -X POST http://localhost:8000/clear-all
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-all
 ```
 
-2. Limit pattern length:
+2. Limit pattern length. With `max_pattern_length` set, the session learns
+   automatically when its STM reaches that many events:
 ```bash
-docker compose restart --max-seq-length 100
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_pattern_length": 100}}'
 ```
 
 3. Reduce pattern count:

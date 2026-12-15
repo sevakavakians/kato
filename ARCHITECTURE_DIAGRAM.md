@@ -87,7 +87,7 @@ graph TB
     %% Data Models
     subgraph "Data Models"
         PATTERN[Pattern<br/>Representation]
-        VECTOR_OBJ[VectorObject<br/>768-dim embeddings]
+        VECTOR_OBJ[VectorObject<br/>embeddings, any dimension]
         PYDANTIC[Pydantic Models<br/>Request/Response]
     end
 
@@ -203,7 +203,7 @@ The heart of KATO's AI processing:
   - Frequency and emotives tracking
   
 - **VectorProcessor**: Vector embedding operations
-  - 768-dimensional vector processing
+  - Vector processing (any dimension, one per node)
   - Vector similarity search
   - Vector-to-symbol conversion
   

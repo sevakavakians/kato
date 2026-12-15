@@ -75,7 +75,7 @@ If your Qdrant build supports per-collection API keys (Qdrant ≥ 1.9 with the r
 
 If your Qdrant policy prohibits dynamic collection creation:
 
-1. DBA pre-creates collections matching the pattern `{collectionPrefix}_<known_kb_ids>` with vector size 768 and `Distance: Euclid` (or `Cosine`/`Dot` per your `KATO_SIMILARITY_METRIC`).
+1. DBA pre-creates collections matching the pattern `{collectionPrefix}_<known_kb_ids>` with the vector size of the embeddings each node will receive (KATO refuses vectors of any other size on that node) and `Distance: Euclid` (or `Cosine`/`Dot` per your `KATO_SIMILARITY_METRIC`).
 2. Runtime API key only needs read/write on those collections.
 3. Note: this requires you to know all `kb_id` values in advance. Most KATO deployments create `kb_id` values dynamically per node, so this profile is rarely practical.
 

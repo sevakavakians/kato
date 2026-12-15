@@ -109,7 +109,7 @@ Processes an observation and adds it to the session's short-term memory.
 ```json
 {
   "strings": ["hello", "world"],      // Required: String symbols to observe
-  "vectors": [[0.1, 0.2, ...]],      // Optional: 768-dim vectors
+  "vectors": [[0.1, 0.2, ...]],      // Optional: any dimension, one per node
   "emotives": {"joy": 0.8},          // Optional: Dict[str, float] - emotional/utility values
   "metadata": {"book": "Alice"},     // Optional: Dict[str, Any] - contextual tags/attributes
   "unique_id": "obs-123"              // Optional: Tracking identifier
@@ -671,7 +671,7 @@ Common HTTP status codes:
 
 ### ObservationData
 - `strings`: List[str] - String symbols to observe
-- `vectors`: List[List[float]] - Optional 768-dim vectors
+- `vectors`: List[List[float]] - Optional vectors of any dimension (one dimension per node)
 - `emotives`: Dict[str, float] - Optional emotional values
 - `metadata`: Dict[str, Any] - Optional contextual tags/attributes (stored as unique string lists)
 - `unique_id`: Optional[str] - Tracking identifier

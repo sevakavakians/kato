@@ -6,7 +6,7 @@ Endpoints for processing observations and managing short-term memory.
 
 Observations are multi-modal inputs to KATO containing:
 - **Strings**: Discrete symbols
-- **Vectors**: 768-dimensional embeddings
+- **Vectors**: Embeddings of any dimension (one dimension per node)
 - **Emotives**: Emotional/utility values
 - **Metadata**: Contextual tags
 
@@ -57,7 +57,7 @@ POST /sessions/{session_id}/observe
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `strings` | array[string] | No | [] | String symbols to observe |
-| `vectors` | array[array[float]] | No | [] | 768-dimensional embeddings |
+| `vectors` | array[array[float]] | No | [] | Embeddings, 1 to 65,536 dimensions; one dimension per node |
 | `emotives` | object | No | {} | Emotional values (-∞ to +∞) |
 | `metadata` | object | No | {} | Contextual tags (stored as unique lists) |
 
@@ -72,10 +72,10 @@ POST /sessions/{session_id}/observe
 {
   "detail": {
     "error": "VectorDimensionError",
-    "message": "Vector dimension mismatch",
+    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
     "expected_dimension": 768,
     "actual_dimension": 512,
-    "vector_name": "VCTR|abc123..."
+    "vector_name": null
   }
 }
 ```
@@ -284,7 +284,7 @@ Direct string observations (most common):
 
 ### Vector Embeddings
 
-768-dimensional vector embeddings:
+Vector embeddings of any dimension from 1 to 65,536:
 
 ```json
 {
@@ -449,7 +449,9 @@ await fetch(`/sessions/${sessionId}/observe-sequence`, {
 
 ### 4. Handle Vector Dimensions
 
-Always use 768-dimensional vectors (KATO standard):
+Use one embedding model per node. A node keeps the dimension of its first
+stored vector and refuses any other dimension with a 400; any dimension from 1
+to 65,536 can be the first.
 
 ```python
 from sentence_transformers import SentenceTransformer
@@ -457,7 +459,7 @@ from sentence_transformers import SentenceTransformer
 model = SentenceTransformer('all-mpnet-base-v2')  # 768 dimensions
 embedding = model.encode("hello world")
 
-assert len(embedding) == 768  # Verify dimension
+assert len(embedding) == 768  # The dimension this node's vectors have
 ```
 
 ## Error Handling

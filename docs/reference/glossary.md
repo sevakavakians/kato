@@ -34,7 +34,7 @@ An atomic unit of information within an event. Symbols are strings that represen
 ### Observation
 Input data sent to KATO containing:
 - **strings**: List of string symbols
-- **vectors**: Optional 768-dimensional vector embeddings
+- **vectors**: Optional vector embeddings of any dimension (one dimension per node)
 - **emotives**: Optional emotional/utility values
 - **unique_id**: Optional tracking identifier
 

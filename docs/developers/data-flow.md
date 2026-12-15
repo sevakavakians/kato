@@ -100,7 +100,7 @@ class ObservationData(BaseModel):
 
 **Validation Rules**:
 - `strings`: List of any strings (can be empty)
-- `vectors`: Each vector must be exactly 768 dimensions
+- `vectors`: Any dimension from 1 to 65,536; all vectors of one observation share one dimension, and it must match the node's (set by its first stored vector)
 - `emotives`: Keys are emotive names, values in range -1.0 to 1.0
 - `metadata`: Arbitrary JSON-serializable tags
 
@@ -174,9 +174,10 @@ def process_vectors(self, vectors: list[list[float]], node_id: str) -> list[str]
 
     vector_names = []
     for vector in vectors:
-        # Validate dimensions
-        if len(vector) != 768:
-            raise ValueError(f"Vector must be 768 dimensions, got {len(vector)}")
+        # Validate dimensions: the node's, set by its first stored vector
+        if len(vector) != node_dimension:
+            raise VectorDimensionError(
+                f"this node's vectors have {node_dimension} dimensions, got {len(vector)}")
 
         # Generate hash-based name
         vector_hash = self._hash_vector(vector)

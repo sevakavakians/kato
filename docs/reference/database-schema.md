@@ -256,14 +256,13 @@ Field names, memory use and failure modes: [Monitoring](../operations/monitoring
 
 ## Qdrant
 
-Vector embedding storage. One collection per deployment (default: `kato_vectors`).
+Vector embedding storage. One collection per node: `vectors_<node_id>_<SERVICE_NAME>`.
 
 ### Collection configuration
 
 | Setting | Default | Description |
 |---|---|---|
-| Collection name | `kato_vectors` | Configurable via `QDRANT_COLLECTION` env var |
-| Vector dimensions | 512 | Auto-detected at first insertion; configurable via `KATO_VECTOR_DIM` |
+| Vector dimensions | set by the node's first stored vector | 1 to 65,536 (Qdrant's limit); a node refuses vectors of any other dimension |
 | Distance metric | Euclidean | Also supports: `cosine`, `dot`, `manhattan` |
 | On-disk payload | `true` | Payloads stored on disk |
 | HNSW `m` | 16 | Number of neighbors in HNSW graph |
@@ -297,11 +296,12 @@ Each stored vector is a Qdrant `PointStruct`:
 ```
 Observation -> KatoProcessor
   |-- Pattern learned      -> ClickHouse (pattern_data, minhash, LSH)
-  |                        -> Redis (frequency, emotives, metadata, symbol maps)
+  |                        -> ClickHouse patterns_metadata (emotives window, metadata)
+  |                        -> Redis (frequency, symbol maps)
   |                        -> Redis (affinity: averaged emotives -> each symbol)
   |-- Vector input         -> Qdrant (embedding + VCTR|hash payload)
   |-- Session state        -> Redis (STM, accumulators, config)
-  '-- Finalize training    -> Redis (entropy, normalized_entropy, tf_vector per pattern)
+  '-- Finalize training    -> ClickHouse patterns_metadata (entropy, normalized_entropy, tf_vector per pattern)
 ```
 
 ## See also

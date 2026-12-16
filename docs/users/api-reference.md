@@ -271,7 +271,9 @@ POST /sessions/{session_id}/clear-all
 
 Clears all session memory: the session's STM, and the node's learned patterns,
 metadata and vectors. It deletes every vector in the node's Qdrant collection
-and keeps the collection itself, so its vector dimension is unchanged. If the
+and keeps the collection itself, so its vector dimension is unchanged. A node
+that has never learned has no collection yet: clear-all deletes the dimension
+its first vector recorded, and the next vector sent sets it again. If the
 vectors cannot be deleted, the call fails instead of reporting success.
 
 **Response Model: `StatusResponse`**

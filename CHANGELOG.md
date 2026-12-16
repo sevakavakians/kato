@@ -85,6 +85,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **The first vector sent to a node sets its dimension.** Until a node's first
+  learn created its Qdrant collection, nothing recorded its dimension, so
+  vectors of different dimensions were all answered 200 and the learn silently
+  failed to store those not matching the first. The first vector observed now
+  records the node's dimension in Redis (`{kb_id}:vector_dimension`, shared by
+  every worker), and a vector of another dimension is refused at observe with
+  the same 400 `VectorDimensionError` as once the collection exists. Of two
+  concurrent first vectors, exactly one sets the dimension. `clear-all` frees
+  it on a node that has never learned; a learned node keeps its dimension, as
+  before.
+- **An empty vector, or one of more than 65,536 dimensions, is refused.** It
+  was answered 200 and never stored, and its learn locked the node to a
+  dimension Qdrant cannot hold, so the node refused every later vector. The
+  observe request now refuses it with a 422 naming the vector, like any other
+  malformed vector; an observe-sequence holding one is refused whole.
 - **A session's `persistence` sets its emotive window.** The session setting
   was accepted, validated and echoed by `GET /sessions/{id}/config`, but every
   learn trimmed the pattern's emotives window to the server's `PERSISTENCE`.

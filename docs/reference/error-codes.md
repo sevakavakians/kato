@@ -95,9 +95,10 @@ HTTP status codes and error responses in KATO API.
 
 **Code**: 400
 
-**Cause**: The vector's dimension differs from the node's (each node keeps the
-dimension of its first stored vector), or the vectors of one observation differ
-in dimension. KATO accepts any dimension from 1 to 65,536.
+**Cause**: The vector's dimension differs from the node's (the first vector
+sent to a node sets its dimension, before any learn), or the vectors of one
+observation differ in dimension. KATO accepts any dimension from 1 to 65,536;
+an empty or larger vector is a [malformed vector](#malformed-vector) (422).
 
 **Response**:
 
@@ -115,6 +116,34 @@ in dimension. KATO accepts any dimension from 1 to 65,536.
 
 **Solution**: Send vectors of one dimension to each node (one embedding model per
 node). For vectors of another dimension, use another node.
+
+### Malformed Vector
+
+**Code**: 422
+
+**Cause**: A vector is empty, has more than 65,536 dimensions (Qdrant's limit),
+or holds something other than numbers. The request is refused before anything
+runs: in an observe-sequence, none of its observations is processed.
+
+**Response** (FastAPI's request-validation body; `loc` names the vector):
+
+```json
+{
+  "detail": [
+    {
+      "type": "too_short",
+      "loc": ["body", "vectors", 0],
+      "msg": "List should have at least 1 item after validation, not 0",
+      "input": [],
+      "ctx": {"field_type": "List", "min_length": 1, "actual_length": 0}
+    }
+  ]
+}
+```
+
+In an observe-sequence, `loc` is `["body", "observations", i, "vectors", j]`.
+
+**Solution**: Send vectors of 1 to 65,536 numbers.
 
 ### Pattern Not Found
 

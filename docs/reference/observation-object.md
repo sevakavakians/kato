@@ -54,7 +54,8 @@ Observations are multi-modal inputs to KATO containing strings, vectors, emotive
 
 **Required**: No
 
-**Description**: Vector embeddings, of any dimension from 1 to 65,536.
+**Description**: Vector embeddings, each of 1 to 65,536 dimensions. The first
+vector sent to a node sets the node's dimension.
 
 **Structure**:
 
@@ -70,14 +71,17 @@ Observations are multi-modal inputs to KATO containing strings, vectors, emotive
 **Requirements**:
 - Any dimension from 1 to 65,536 (Qdrant's limit). 768 in these examples is
   only a common model output size.
+- An empty vector, or one of more than 65,536 dimensions, is refused with a
+  422 that names it (`"loc": ["body", "vectors", i]`), like any other malformed
+  vector. In an observe-sequence the whole request is refused, and none of its
+  observations runs.
 - All vectors of one observation must have the same dimension (400 otherwise).
-- Each node keeps the dimension of its first stored vector, and refuses vectors
-  of any other dimension with a 400. Use one embedding model per node.
-- Must not be empty, and must not exceed 65,536 dimensions. KATO does not yet
-  refuse either one: such a vector is accepted but never stored, and its node
-  then refuses vectors of every other dimension.
-- Before a node's first learn, send vectors of one dimension only: KATO does
-  not yet compare them, and a vector of a second dimension is not stored.
+- The first vector sent to a node sets the node's dimension, before any learn.
+  Every later vector must have it, from any session; another dimension is
+  refused with a 400. Use one embedding model per node.
+- The dimension stays with the node. `clear-all` frees it only on a node that
+  has never learned: once a node has learned, its Qdrant collection keeps the
+  dimension through `clear-all`.
 - Values: floating-point numbers
 - No limit on number of vectors
 
@@ -296,8 +300,8 @@ At least one of the following must be present:
 
 ### Vector Dimensions
 
-A node keeps the dimension of its first stored vector. With a node whose
-vectors have 768 dimensions:
+The first vector sent to a node sets its dimension. With a node whose first
+vector had 768 dimensions:
 
 **Valid**:
 
@@ -311,6 +315,9 @@ assert len(vector) == 768
 ```python
 vector = [0.1, 0.2]  # 2 dimensions on a 768-dimension node
 # → 400 VectorDimensionError
+
+vector = []  # empty, on any node
+# → 422, naming the vector
 ```
 
 ## Use Cases

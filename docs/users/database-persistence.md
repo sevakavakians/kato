@@ -181,7 +181,7 @@ Avoid changing SERVICE_NAME as it requires complex data migration. Contact suppo
 - Pattern statistics
 
 **Stored in Vector Database (`vectors_{node_id}_{SERVICE_NAME}`):**
-- Vector embeddings (at the node's dimension, set by its first stored vector)
+- Vector embeddings (at the node's dimension, set by the first vector sent to the node)
 - Vector similarity indices
 
 ### What Expires

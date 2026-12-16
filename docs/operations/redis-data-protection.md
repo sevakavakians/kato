@@ -18,6 +18,7 @@ vector and session rows follow from where KATO stores them:
 | **Retired patterns** (tombstones, including a purge in progress) | Redis `{kb_id}:retired_patterns` | ❌ Lost: retired patterns return to predictions | ❌ Not restored: retire them again |
 | Symbol affinity and its purge ledger | Redis `{kb_id}:affinity:*` | ❌ Lost | ❌ Not restored |
 | Sessions (STM, accumulators, config), vectors observed but not yet learned | Redis | ❌ Lost | ❌ Not restored |
+| Vector dimension of a node that has not learned yet | Redis `{kb_id}:vector_dimension` | ❌ Lost: the next vector sent sets it again | ❌ Not restored (a node that has learned keeps its dimension in its Qdrant collection) |
 
 Only a Redis backup restores frequencies, retirement and affinity.
 

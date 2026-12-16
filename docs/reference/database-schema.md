@@ -158,6 +158,7 @@ processor, shared by every session on the node.
 | Key pattern | Redis type | TTL | Description |
 |---|---|---|---|
 | `{kb_id}:vector_staging:{VCTR\|hash}` | STRING | Session TTL, renewed on each observe whose STM names it | The observed vector, as a base64-encoded `.npy` array (dtype and shape kept, so it hashes back to the same name). Deleted once a learn indexes it; a vector that is never learned expires. |
+| `{kb_id}:vector_dimension` | STRING | None | The node's vector dimension, written by the first vector observed on the node with `SET NX`, so of two concurrent first vectors exactly one is recorded. Until the first learn creates the node's Qdrant collection it is the only record of the dimension, and observe refuses a vector of another dimension against it; after that, the collection's dimension is checked first. |
 
 Keys are content-addressed, so two sessions observing the same vector share
 one. A learn indexes only the staged vectors that its own STM names.
@@ -262,7 +263,7 @@ Vector embedding storage. One collection per node: `vectors_<node_id>_<SERVICE_N
 
 | Setting | Default | Description |
 |---|---|---|
-| Vector dimensions | set by the node's first stored vector | 1 to 65,536 (Qdrant's limit); a node refuses vectors of any other dimension |
+| Vector dimensions | set by the first vector sent to the node | 1 to 65,536 (Qdrant's limit); a node refuses vectors of any other dimension |
 | Distance metric | Euclidean | Also supports: `cosine`, `dot`, `manhattan` |
 | On-disk payload | `true` | Payloads stored on disk |
 | HNSW `m` | 16 | Number of neighbors in HNSW graph |

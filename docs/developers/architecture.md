@@ -251,7 +251,7 @@ class VectorProcessor:
         vectors: list[list[float]]
     ) -> list[str]:
         """Convert vectors to symbol names."""
-        # 1. Validate dimensions (the node's, set by its first stored vector)
+        # 1. Validate dimensions (the node's, set by the first vector sent to it)
         # 2. Generate hash-based names
         # 3. Store in Qdrant
         # 4. Return vector names (VCTR|hash)

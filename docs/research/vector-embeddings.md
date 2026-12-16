@@ -16,7 +16,7 @@ KATO processes **vector embeddings** as first-class citizens alongside discrete 
 
 ### Key Features
 
-1. **Any Dimension**: 1 to 65,536 (Qdrant's limit); each node keeps the dimension of its first stored vector
+1. **Any Dimension**: 1 to 65,536 (Qdrant's limit); the first vector sent to a node sets its dimension
 2. **Deterministic Naming**: Hash-based symbol generation
 3. **Semantic Search**: Cosine similarity in Qdrant
 4. **Hybrid Patterns**: Mix vectors and symbols in same pattern
@@ -338,7 +338,7 @@ def preprocess_vector(vector):
     """
     import numpy as np
 
-    # Validate: one dimension per node, set by its first stored vector
+    # Validate: one dimension per node, set by the first vector sent to it
     if len(vector) != node_dimension:
         raise ValueError(f"Expected {node_dimension} dimensions, got {len(vector)}")
 
@@ -361,7 +361,7 @@ def preprocess_vector(vector):
 **Recommended Models**:
 - **all-MiniLM-L6-v2**: Fast, good quality, 384-dim
 - **all-mpnet-base-v2**: Higher quality, 768-dim, slower
-- **Custom**: Any model; use one model per node, since a node keeps the dimension of its first stored vector
+- **Custom**: Any model; use one model per node, since the first vector sent to a node sets its dimension
 
 ```python
 from sentence_transformers import SentenceTransformer

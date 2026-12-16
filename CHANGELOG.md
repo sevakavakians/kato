@@ -85,6 +85,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **A ClickHouse read failure on the prediction path answers 503.** With the
+  node's patterns unreadable, predictions answered `200` with none; with their
+  metadata unreadable, `200` with predictions whose emotives were empty; and an
+  observe answered `200` and stored empty predictions. Each now answers `503
+  STORAGE_ERROR` (recoverable, nothing written, safe to repeat), as the error
+  contract says; an observe that fails this way leaves the STM unchanged. A
+  filter stage that fails still filters nothing and the request goes on; a
+  large filter query split into chunks no longer drops a failed chunk's
+  candidates silently.
+- **A learn whose ClickHouse insert is refused answers 503,** not 500. Its
+  new-pattern claim in Redis is given back and its row leaves the insert
+  buffer, so the retry learns the pattern once, with frequency 1, and no later
+  learn writes the refused row.
 - **The first vector sent to a node sets its dimension.** Until a node's first
   learn created its Qdrant collection, nothing recorded its dimension, so
   vectors of different dimensions were all answered 200 and the learn silently

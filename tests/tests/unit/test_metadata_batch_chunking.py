@@ -23,7 +23,7 @@ class _RecordingRouter:
     def __init__(self):
         self.calls = []
 
-    def get_metadata_batch(self, names):
+    def get_metadata_batch(self, names, *, strict=False):
         self.calls.append(list(names))
         return {name: {'name': name, 'frequency': len(name)} for name in names}
 

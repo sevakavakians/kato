@@ -74,8 +74,9 @@ def test_relearn_whose_metadata_read_fails_writes_nothing(live_stack, faults):
     _observe(s, [["x"], ["y"]], emotives={"joy": 2.0}, metadata={"tag": "b"})
     with faults.clickhouse_revoke("SELECT", METADATA):
         resp = s.learn()
-        # Predictions read metadata leniently and keep working during the outage.
-        assert s.predictions().status_code == 200
+        # Item 89 (DECISION-073): a prediction whose metadata cannot be read is
+        # a 503 too, as the re-learn is; it used to answer 200 without emotives.
+        assert s.predictions().status_code == 503
 
     after = live_stack.metadata_row(s.kb_id, name)
     expect_fixed("B2", _row_core(after) == _row_core(before),

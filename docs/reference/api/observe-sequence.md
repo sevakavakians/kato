@@ -248,8 +248,14 @@ error; see `auto_learn_refused_patterns` above, and
 [pattern retirement](../../users/pattern-retirement.md#re-learning-a-retired-pattern).
 
 Invalid vector dimensions are a `400` carrying `observation_index`. A request body
-that fails validation is a `422`. Any other failure, including one of the final
-learn, is an error response; it is never reported as `completed`.
+that fails validation is a `422`. A store that cannot answer (for example
+ClickHouse, while an observation's predictions are read) is a `503
+STORAGE_ERROR` when nothing in the batch was learned yet: the stored session is
+unchanged and the whole request can be sent again. Once a pattern of the batch
+is learned, a failure is a `500 DATA_CONSISTENCY_ERROR` whose
+`context.persisted` lists the learned patterns and `context.resume_from_index`
+where to resume. Any other failure, including one of the final learn, is an
+error response; it is never reported as `completed`.
 
 ## Example Implementation
 

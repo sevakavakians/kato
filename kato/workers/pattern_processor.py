@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 from kato import resolve_log_level
 from kato.config.session_config import SessionConfiguration
 from kato.config.settings import get_settings, redact_url
-from kato.exceptions import DataConsistencyError
+from kato.exceptions import DataConsistencyError, KatoV2Exception, StorageError
 from kato.informatics.knowledge_base import SuperKnowledgeBase
 from kato.informatics.metrics import (
     accumulate_metadata,
@@ -1282,20 +1282,34 @@ class PatternProcessor:
         from kato.storage.connection_manager import get_clickhouse_client
         clickhouse_client = get_clickhouse_client()
         if not clickhouse_client:
-            logger.warning("ClickHouse not available; cannot select single-symbol candidates")
-            return []
+            # No client is a store that cannot answer, not a node without
+            # patterns: an empty list here was a 200 with no predictions.
+            raise StorageError(
+                storage_type="clickhouse",
+                operation="read patterns_data",
+                resource_id=self.superkb.id,
+                message="ClickHouse is not available; cannot select single-symbol candidates",
+            )
 
         # Filters on token_set, which carries the idx_token_bloom skip index, in
         # ClickHouse rather than building a large IN-clause from Redis, which
         # overflows max_query_size at scale.
-        result = clickhouse_client.query(
-            """
-            SELECT name, pattern_data, length
-            FROM kato.patterns_data
-            WHERE kb_id = %(kb_id)s AND has(token_set, %(symbol)s)
-            """,
-            parameters={'kb_id': self.superkb.id, 'symbol': symbol},
-        )
+        try:
+            result = clickhouse_client.query(
+                """
+                SELECT name, pattern_data, length
+                FROM kato.patterns_data
+                WHERE kb_id = %(kb_id)s AND has(token_set, %(symbol)s)
+                """,
+                parameters={'kb_id': self.superkb.id, 'symbol': symbol},
+            )
+        except Exception as e:
+            raise StorageError(
+                storage_type="clickhouse",
+                operation="read patterns_data",
+                resource_id=self.superkb.id,
+                message=f"Could not read the patterns of {self.superkb.id}: {e}",
+            ) from e
         # One candidate per pattern name. patterns_data is a plain MergeTree, so
         # a pattern can have more than one row (a re-learn after Redis lost its
         # frequency key wrote a second one); without this the pattern was
@@ -1501,6 +1515,10 @@ class PatternProcessor:
 
                 causal_patterns = searcher.causalBelief(
                     state, self.target_class_candidates, stm_events, max_workers, batch_size)
+        except KatoV2Exception:
+            # Typed errors keep their status: a store that cannot be read is a
+            # 503 (StorageError), not a bare 500.
+            raise
         except Exception as e:
             raise Exception(f"\nException in PatternProcessor.predictPattern: Error in candidate selection! {self.kb_id}: {e}")
 
@@ -1720,6 +1738,10 @@ class PatternProcessor:
                 causal_patterns, scores.future_potentials, scores.chance_posterior, scores.ends_here
             )
 
+        except KatoV2Exception:
+            # As for candidate selection: the emotives read (attach_pattern_metadata)
+            # raises StorageError when ClickHouse cannot answer.
+            raise
         except Exception as e:
             raise Exception(f"\nException in PatternProcessor.predictPattern (async): Error in metrics calculation! {self.kb_id}: {e}")
 

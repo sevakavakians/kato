@@ -11,6 +11,7 @@ from itertools import chain
 from os import environ
 from typing import Any, Dict, List, Set
 
+from kato.exceptions import StorageError
 from kato.filters.base import PatternFilter
 from kato.filters.recall_bounds import build_pattern_query, compute_recall_bound
 from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
@@ -134,8 +135,16 @@ class FilterPipelineExecutor:
                 result = self.clickhouse.query(unbounded_query, parameters=unbounded_params)
                 candidates = self._cache_result_rows(result)
             except Exception as retry_error:
+                # The patterns cannot be read. An empty set here was a 200 with
+                # no predictions, indistinguishable from a node that has none;
+                # a store that cannot answer is a 503 (StorageError).
                 logger.error("Unbounded retry also failed: %s", retry_error)
-                return set()
+                raise StorageError(
+                    storage_type="clickhouse",
+                    operation="read patterns_data",
+                    resource_id=self.kb_id,
+                    message=f"Could not read the patterns of {self.kb_id}: {retry_error}",
+                ) from retry_error
 
         elapsed_ms = (time.time() - started) * 1000
         self.stage_metrics.append({
@@ -284,6 +293,10 @@ class FilterPipelineExecutor:
                         f"Filter '{filter_name}' Python stage: {candidates_before_python} → {len(candidates)} candidates"
                     )
 
+            except StorageError:
+                # The full candidate set could not be read either: there is
+                # nothing to fall back on, so the request fails (503).
+                raise
             except Exception as e:
                 # A stage that fails filters nothing: keep the previous stage's
                 # candidates, or the full candidate set if it was the first.
@@ -555,7 +568,12 @@ class FilterPipelineExecutor:
                 result = self.clickhouse.query(chunk_query, parameters=chunk_params)
                 all_candidates |= self._cache_result_rows(result)
             except Exception as e:
+                # Raise rather than skip the chunk: skipping silently dropped
+                # that chunk's candidates. Raised, the stage fails open like
+                # the unchunked query: it filters nothing and the pipeline
+                # keeps the previous candidates.
                 logger.error(f"Chunked query failed (chunk {i//chunk_size + 1}): {e}")
+                raise
 
         logger.debug(f"Chunked query: {len(candidate_list)} candidates in "
                      f"{(len(candidate_list) + chunk_size - 1) // chunk_size} chunks, "

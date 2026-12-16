@@ -103,6 +103,10 @@ The example is a node that has learned three patterns: `login, browse, checkout`
 **Errors**:
 
 - `404 Not Found`: Session not found or expired
+- `503 Service Unavailable` (`STORAGE_ERROR`): ClickHouse could not be read
+  (the node's patterns, or their emotives and metrics). Nothing was written, so
+  the request can be repeated. KATO does not answer `200` with predictions
+  missing, or without their emotives, because a store failed.
 
 **Example**:
 

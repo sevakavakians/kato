@@ -52,7 +52,9 @@ answers `200` with the same `pattern_name` and `"replayed": true`.
 
 - `404 Not Found`: Session not found or expired
 - `400 Bad Request`: Cannot learn from empty STM
-- `503 Service Unavailable`: a store could not complete the learn; retry
+- `503 Service Unavailable`: a store could not complete the learn; retry. This
+  includes ClickHouse refusing the new pattern's row: nothing of the learn is
+  kept, and the retry learns the pattern once.
 
 **Example**:
 

@@ -240,7 +240,23 @@ class SuperKnowledgeBase:
                         raise
 
                 # Sole winner of the new-pattern race. Persist row + initial metadata.
-                self.clickhouse_writer.write_pattern(pattern_object)
+                try:
+                    self.clickhouse_writer.write_pattern(pattern_object)
+                except Exception as e:
+                    # The insert was refused, so nothing of this learn is stored
+                    # but the claim. Give the claim back and drop the row the
+                    # writer kept buffered: the answer is a 503 (retry), so the
+                    # retry must take this path again, and the row must not be
+                    # written later by another learn's flush on this worker
+                    # (patterns_data keeps duplicate rows).
+                    self.clickhouse_writer.discard_buffered(pattern_object.name)
+                    self.redis_writer.release_new_pattern_claim(pattern_object.name)
+                    raise StorageError(
+                        storage_type="clickhouse",
+                        operation="insert patterns_data",
+                        resource_id=self.id,
+                        message=f"Could not store pattern {pattern_object.name} in ClickHouse: {e}",
+                    ) from e
                 # NOTE: write_pattern uses server-side async_insert with
                 # wait_for_async_insert=0, so the patterns_data row may lag the
                 # call by up to async_insert_busy_timeout_ms before it is

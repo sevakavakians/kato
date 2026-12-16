@@ -98,9 +98,10 @@ custom_embedding = np.random.randn(768)
 
 ### Vector Dimensions
 
-KATO accepts vectors of any dimension from 1 to 65,536 (Qdrant's limit). Each
-node keeps the dimension of its first stored vector and refuses other
-dimensions with a 400. 768 appears in the examples on this page because many
+KATO accepts vectors of any dimension from 1 to 65,536 (Qdrant's limit) and
+refuses an empty or larger one with a 422. The first vector sent to a node sets
+its dimension, before any learn, and the node refuses other dimensions with a
+400. 768 appears in the examples on this page because many
 transformer models (BERT-base, all-mpnet-base-v2) produce it; it is not a
 requirement. Higher dimensions cost more storage and search time: a vector
 takes 4 bytes per dimension.
@@ -530,7 +531,7 @@ def preprocess_vector(v):
     """
     Standard preprocessing pipeline.
     """
-    # 1. Check dimension: the node's, set by its first stored vector
+    # 1. Check dimension: the node's, set by the first vector sent to it
     assert len(v) == node_dimension, f"Expected {node_dimension} dimensions"
 
     # 2. Convert to numpy

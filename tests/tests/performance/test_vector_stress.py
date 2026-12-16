@@ -346,25 +346,20 @@ def test_vector_of_another_dimension_is_rejected(kato_fixture):
     assert (detail['expected_dimension'], detail['actual_dimension']) == (4, 1000)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Backlog item 84: an empty vector is accepted (200) and, once learned, locks "
-    "the node's vector dimension at 0, so every later vector on the node is "
-    "refused. Intended: refused at observe with a 400."))
 def test_empty_vector_is_rejected(kato_fixture):
+    """Backlog item 84: an empty vector is refused at observe, like other
+    malformed vectors (422), and so cannot lock the node to dimension 0."""
     kato_fixture.clear_all_memory()
 
     with pytest.raises(requests.HTTPError) as exc_info:
         kato_fixture.observe({'strings': ['empty'], 'vectors': [[]], 'emotives': {}})
 
-    assert exc_info.value.response.status_code == 400
+    assert exc_info.value.response.status_code == 422
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Backlog item 85: before a node's first learn, vectors of different dimensions "
-    "are all accepted, and the learn then stores only those of the first "
-    "dimension, silently. Intended: the second dimension is refused at observe "
-    "with a 400, as it is once the node has stored vectors."))
 def test_second_dimension_before_first_learn_is_rejected(kato_fixture):
+    """Backlog item 85: the first vector sent to a node sets its dimension, so a
+    second dimension is refused at observe (400) before any learn too."""
     kato_fixture.clear_all_memory()
 
     kato_fixture.observe({'strings': ['four'], 'vectors': [[1.0, 0.0, 0.0, 0.0]], 'emotives': {}})

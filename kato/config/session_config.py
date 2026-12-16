@@ -44,6 +44,9 @@ VECTOR_EVENT_MODE_SELF_ONLY = 'self_only'
 # vector_search_limit instead.
 DEFAULT_VECTOR_SEARCH_LIMIT = 3
 MAX_VECTOR_SEARCH_LIMIT = 100
+# The most dimensions a vector may have: Qdrant refuses a collection of larger
+# vectors. An observed vector has 1 to MAX_VECTOR_DIMENSION numbers.
+MAX_VECTOR_DIMENSION = 65536
 DEFAULT_RETURN_VECTOR_SEARCH_RESULTS = False
 VALID_VECTOR_EVENT_MODES = frozenset({
     DEFAULT_VECTOR_EVENT_MODE,

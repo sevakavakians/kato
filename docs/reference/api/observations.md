@@ -57,7 +57,7 @@ POST /sessions/{session_id}/observe
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `strings` | array[string] | No | [] | String symbols to observe |
-| `vectors` | array[array[float]] | No | [] | Embeddings, 1 to 65,536 dimensions; one dimension per node |
+| `vectors` | array[array[float]] | No | [] | Embeddings of 1 to 65,536 dimensions (422 otherwise); the first vector sent to a node sets its dimension (400 for another) |
 | `emotives` | object | No | {} | Emotional values (-∞ to +∞) |
 | `metadata` | object | No | {} | Contextual tags (stored as unique lists) |
 
@@ -449,9 +449,10 @@ await fetch(`/sessions/${sessionId}/observe-sequence`, {
 
 ### 4. Handle Vector Dimensions
 
-Use one embedding model per node. A node keeps the dimension of its first
-stored vector and refuses any other dimension with a 400; any dimension from 1
-to 65,536 can be the first.
+Use one embedding model per node. The first vector sent to a node sets its
+dimension, before any learn, and the node refuses any other dimension with a
+400; any dimension from 1 to 65,536 can be the first. An empty or larger vector
+is refused with a 422, and an observe-sequence holding one is refused whole.
 
 ```python
 from sentence_transformers import SentenceTransformer

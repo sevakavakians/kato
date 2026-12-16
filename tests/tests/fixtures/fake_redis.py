@@ -1,7 +1,7 @@
 """A minimal in-memory stand-in for the sync Redis client, for unit tests.
 
-Covers only what VectorStaging uses: set (with ex), mget, delete, expire and a
-non-transactional pipeline. Values are stored as str, as the real client
+Covers only what VectorStaging uses: get, set (with ex or nx), mget, delete,
+expire and a non-transactional pipeline. Values are stored as str, as the real client
 returns them with decode_responses=True.
 """
 
@@ -11,7 +11,12 @@ class FakeRedis:
         self.data: dict[str, str] = {}
         self.ttl: dict[str, int] = {}
 
-    def set(self, key, value, ex=None):
+    def get(self, key):
+        return self.data.get(key)
+
+    def set(self, key, value, ex=None, nx=False):
+        if nx and key in self.data:
+            return None
         self.data[key] = value.decode() if isinstance(value, bytes) else str(value)
         if ex is not None:
             self.ttl[key] = ex

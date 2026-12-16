@@ -4202,3 +4202,14 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SPRINT_BACKLOG.md: item 88 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); header updated.
 - SESSION_STATE.md: phases 2-5 DONE; verification recorded; next = commit planning, push, PR, CI, owner approves merge, cleanup; header updated.
 **Human Alert**: No. Owner approves the merge of this PR. Owner decisions pending: 92, 93, 100, 102.
+
+## 2026-12-16 - Item 88 CLOSED: PR #66 merged as e8ca8c7 (DECISION-076 COMPLETE)
+
+**Trigger**: Task Completion / Milestone (merge, cleanup).
+**Files updated**:
+- SPRINT_BACKLOG.md: item 88 -> CLOSED (PR #66, merge e8ca8c7, owner approved, CI green after one rerun, no release); earlier text kept after "Was:"; header updated.
+- DECISIONS.md: DECISION-076 heading -> COMPLETE, merged as e8ca8c7 on 2026-12-16 via PR #66; merge line added; header updated.
+- SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images removed, venv removed, deployment untouched); item 88 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102; open 61 (partly), 91, 97, 101, 103, 104, 105, 108.
+**Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.
+
+---

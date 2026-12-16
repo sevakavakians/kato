@@ -65,7 +65,10 @@ def test_learn_on_another_worker_indexes_the_observed_vector():
 
     assert indexed_names(worker_b) == symbols
     assert indexed_names(worker_a) == []
-    assert shared_redis.data == {}, "indexed vector should leave staging"
+    staged = [key for key in shared_redis.data if key.startswith('node:vector_staging:')]
+    assert staged == [], "indexed vector should leave staging"
+    # The node's dimension, recorded by the first vector observed, stays.
+    assert shared_redis.data == {'node:vector_dimension': '3'}
 
 
 def test_learn_indexes_only_the_vectors_its_stm_names():

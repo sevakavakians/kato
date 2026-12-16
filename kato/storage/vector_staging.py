@@ -18,6 +18,13 @@ Lifetime: a staged vector expires ``ttl`` seconds after it was last observed or
 after the last observe in a session whose STM names it (see ``refresh``), so a
 long training run keeps its early vectors. One that is never learned -- a
 prediction-only client, or an STM that is cleared -- expires on its own.
+
+The node's vector dimension is recorded here too, ``{kb_id}:vector_dimension``,
+by the first vector observed on the node. Until the first learn creates the
+node's Qdrant collection, this record is the only place that dimension is
+kept, and it is what refuses a vector of another dimension at observe. It has
+no TTL: the client chooses one dimension per node, and the first vector sent
+says which. clear-all deletes it with the node's other keys.
 """
 
 import base64
@@ -67,6 +74,30 @@ class VectorStaging:
 
     def _key(self, name: str) -> str:
         return f"{self.kb_id}:vector_staging:{name}"
+
+    def _dimension_key(self) -> str:
+        return f"{self.kb_id}:vector_dimension"
+
+    def node_dimension(self, dimension: int) -> int:
+        """The node's vector dimension, recording `dimension` if it has none yet.
+
+        The first vector observed on a node sets the dimension: SET NX writes it
+        once, atomically, so of two first observations with different
+        dimensions on different workers exactly one is recorded and the other
+        reads it back. Nothing waits and nothing is released, so it is not a
+        lock. Raises on a Redis failure: an observe must not go on without
+        knowing the node's dimension.
+        """
+        key = self._dimension_key()
+        # A second pass only when a clear-all deleted the record between the
+        # lost SET NX and the read; a third is never expected.
+        for _ in range(3):
+            recorded = self.client.get(key)
+            if recorded is not None:
+                return int(recorded)
+            if self.client.set(key, int(dimension), nx=True):
+                return int(dimension)
+        raise RuntimeError(f"Could not record the vector dimension of {self.kb_id}")
 
     def stage(self, vector_object: VectorObject, ttl_seconds: int) -> None:
         """Hold an observed vector until a learn indexes it. Raises on failure."""

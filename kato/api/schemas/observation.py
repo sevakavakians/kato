@@ -2,15 +2,25 @@
 Observation-related Pydantic models for KATO API
 """
 
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
+
+from kato.config.session_config import MAX_VECTOR_DIMENSION
+
+# One embedding: 1 to MAX_VECTOR_DIMENSION numbers. An empty or larger vector
+# can never be stored in Qdrant, so it is refused with the request's other
+# fields (422) and never reaches the node, whose dimension it would set.
+Vector = Annotated[list[float], Field(min_length=1, max_length=MAX_VECTOR_DIMENSION)]
 
 
 class ObservationData(BaseModel):
     """Input data for observations"""
     strings: list[str] = Field(default_factory=list, description="String symbols to observe")
-    vectors: list[list[float]] = Field(default_factory=list, description="Vector embeddings")
+    vectors: list[Vector] = Field(
+        default_factory=list,
+        description=f"Vector embeddings, each of 1 to {MAX_VECTOR_DIMENSION} dimensions; "
+                    "the first vector sent to a node sets its dimension")
     emotives: dict[str, float] = Field(default_factory=dict, description="Emotional values")
     metadata: dict[str, Any] = Field(default_factory=dict, description="Pattern metadata (stored as unique string lists)")
 

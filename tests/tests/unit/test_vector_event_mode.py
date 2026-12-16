@@ -35,7 +35,8 @@ def make_vector_processor(neighbors=None):
 
 def staged_names(processor):
     prefix = 'test-node:vector_staging:'
-    return [key[len(prefix):] for key in processor.vector_staging.client.data]
+    return [key[len(prefix):] for key in processor.vector_staging.client.data
+            if key.startswith(prefix)]
 
 
 def make_settings():

@@ -10,6 +10,7 @@ from kato import resolve_log_level
 from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     DEFAULT_VECTOR_SEARCH_LIMIT,
+    MAX_VECTOR_DIMENSION,
     MAX_VECTOR_SEARCH_LIMIT,
     VALID_INDEXERS,
     VALID_VECTOR_EVENT_MODES,
@@ -259,11 +260,18 @@ class VectorProcessor:
     def _check_dimensions(self, vector_data) -> None:
         """Reject vectors whose dimension cannot be used, before anything is staged.
 
-        The vectors of one observation are summed into one percept vector, so
-        they must have one dimension; and it must be the node's collection
-        dimension. Unchecked, a mixed observation failed on numpy broadcasting
-        (500), and a wrong dimension was observed without neighbour symbols and
-        then failed to index on every learn.
+        A vector has 1 to MAX_VECTOR_DIMENSION numbers: Qdrant can store no
+        other. The observe endpoints refuse other sizes first (422); this
+        refuses them for direct callers, before they can set the node's
+        dimension. The vectors of one observation are summed into one percept
+        vector, so they must have one dimension; and it must be the node's.
+
+        The node's dimension is its Qdrant collection's once the first learn
+        has created it, and until then the one recorded in Redis by the first
+        vector observed on the node (VectorStaging.node_dimension): the first
+        vector sent sets it, on every worker. Unchecked, a mixed observation
+        failed on numpy broadcasting (500), and a vector of a second dimension
+        observed before the first learn was accepted and then never stored.
 
         Raises:
             VectorDimensionError: mapped to 400 by the observe endpoints.
@@ -271,6 +279,12 @@ class VectorProcessor:
         from kato.exceptions import VectorDimensionError
 
         dims = sorted({len(v) for v in vector_data})
+        outside = [d for d in dims if not 1 <= d <= MAX_VECTOR_DIMENSION]
+        if outside:
+            raise VectorDimensionError(
+                message=(f"A vector must have 1 to {MAX_VECTOR_DIMENSION} dimensions; "
+                         f"got {outside[0]}"),
+                expected_dim=None, actual_dim=outside[0])
         if len(dims) > 1:
             raise VectorDimensionError(
                 message=(f"Vectors in one observation must have one dimension; "
@@ -279,7 +293,9 @@ class VectorProcessor:
         if not dims or self.indexer_type != "VI":
             return
         expected = self.vector_indexer.expected_dimension()
-        if expected is not None and dims[0] != expected:
+        if expected is None:
+            expected = self._require_staging().node_dimension(dims[0])
+        if dims[0] != expected:
             raise VectorDimensionError(
                 message=(f"Vector dimension mismatch: this node's vectors have {expected} "
                          f"dimensions, got {dims[0]}"),

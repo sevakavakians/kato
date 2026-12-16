@@ -371,10 +371,11 @@ Emotives represent emotional, utility, or contextual values associated with obse
 The PERSISTENCE parameter controls how many historical emotive values are retained for each pattern:
 
 ```python
-# KnowledgeBase._merge_learned_metadata: append, then keep the newest PERSISTENCE entries
+# KnowledgeBase._merge_learned_metadata: append, then keep the newest `window` entries,
+# where window is the learning session's persistence (passed per call) or PERSISTENCE
 updated_emotives = existing_emotives + new_emotives
-if len(updated_emotives) > self.persistence:
-    updated_emotives = updated_emotives[-self.persistence:]
+if len(updated_emotives) > window:
+    updated_emotives = updated_emotives[-window:]
 ```
 
 **Why Rolling Windows?**

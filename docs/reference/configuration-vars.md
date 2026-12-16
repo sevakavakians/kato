@@ -80,7 +80,7 @@ Collection names are not configurable: KATO always uses
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `MAX_PATTERN_LENGTH` | integer | `0` | Auto-learn when STM reaches this length (0 = manual learning only) |
-| `PERSISTENCE` | integer | `5` | Emotive rolling window size (1-100) |
+| `PERSISTENCE` | integer | `5` | Emotive rolling window size (1-100) for sessions that do not set `persistence` |
 | `RECALL_THRESHOLD` | float | `0.1` | Pattern matching sensitivity (>0.0-1.0) |
 | `STM_MODE` | string | `CLEAR` | STM mode after auto-learn (CLEAR or ROLLING) |
 

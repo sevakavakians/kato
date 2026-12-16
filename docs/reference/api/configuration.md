@@ -145,7 +145,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/config
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
 | `max_pattern_length` | integer | 0+ | 0 | Auto-learn when STM reaches this length (0=manual) |
-| `persistence` | integer | 1-100 | 5 | Emotive rolling window size |
+| `persistence` | integer | 1-100 | server `PERSISTENCE` (5) | Emotive entries a learn from this session keeps in the pattern's window; later readers of the pattern see that window |
 | `recall_threshold` | float | >0.0-1.0 | 0.1 | Pattern matching sensitivity |
 | `stm_mode` | string | CLEAR\|ROLLING | CLEAR | STM mode after auto-learning |
 
@@ -525,14 +525,16 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
 
 ```python
 # Short-term emotives
-{"persistence": 5}
+{"persistence": 2}
 
-# Medium-term (default)
+# Medium-term (the server default, PERSISTENCE=5)
 {"persistence": 5}
 
 # Long-term history
 {"persistence": 100}
 ```
+
+A session can set its own `persistence` (1-100): a learn from that session keeps that many entries. The window is stored with the pattern, so every session that later reads the pattern sees it as the last learn left it. Sessions that do not set it use the server's `PERSISTENCE`.
 
 ---
 

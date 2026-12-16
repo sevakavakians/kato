@@ -119,12 +119,14 @@ class SuperKnowledgeBase:
                 pattern_name=pattern_name
             )
 
-    def _merge_learned_metadata(self, existing_meta, emotives, metadata):
+    def _merge_learned_metadata(self, existing_meta, emotives, metadata, persistence=None):
         """A stored row's emotives and metadata, with this learn's added.
 
-        Emotives append to the rolling window (trimmed to PERSISTENCE);
-        metadata values accumulate as sorted unique lists.
+        Emotives append to the rolling window, which keeps the last `persistence`
+        entries (the learning session's setting; None means the server's
+        PERSISTENCE). Metadata values accumulate as sorted unique lists.
         """
+        window = self.persistence if persistence is None else persistence
         existing_meta = existing_meta or {}
 
         updated_emotives = existing_meta.get('emotives', [])
@@ -140,9 +142,9 @@ class SuperKnowledgeBase:
                 logger.warning(f"Received non-list emotives during re-learning: {type(emotives)}")
                 updated_emotives.append(emotives)
 
-            # Enforce PERSISTENCE rolling window
-            if len(updated_emotives) > self.persistence:
-                updated_emotives = updated_emotives[-self.persistence:]
+            # Enforce the rolling window
+            if len(updated_emotives) > window:
+                updated_emotives = updated_emotives[-window:]
 
         updated_metadata = existing_meta.get('metadata', {})
         if metadata:
@@ -156,7 +158,7 @@ class SuperKnowledgeBase:
 
         return updated_emotives, updated_metadata
 
-    def learnPattern(self, pattern_object, emotives=None, metadata=None):
+    def learnPattern(self, pattern_object, emotives=None, metadata=None, persistence=None):
         """
         Core machine learning function.
         Store pattern in ClickHouse + Redis.
@@ -171,6 +173,10 @@ class SuperKnowledgeBase:
             pattern_object: Pattern object with name, pattern_data, length
             emotives: Emotional context dictionary (optional)
             metadata: Additional metadata dictionary (optional)
+            persistence: How many emotive entries the pattern's window keeps
+                after this learn: the learning session's setting, passed per
+                call because every session of the node shares this object.
+                None means the server's PERSISTENCE.
 
         Returns:
             True if this is a new pattern, False if pattern already existed
@@ -244,13 +250,14 @@ class SuperKnowledgeBase:
                     # A rehydrated pattern: this learn adds to its stored
                     # history, as a re-learn would.
                     new_emotives, new_metadata = self._merge_learned_metadata(
-                        existing_meta, emotives, metadata)
+                        existing_meta, emotives, metadata, persistence)
                 else:
-                    # Enforce persistence window for NEW patterns
+                    # Enforce the persistence window for NEW patterns
+                    window = self.persistence if persistence is None else persistence
                     new_emotives = emotives if emotives else []
-                    if isinstance(new_emotives, list) and len(new_emotives) > self.persistence:
-                        new_emotives = new_emotives[-self.persistence:]
-                        logger.debug(f"[HYBRID] Trimmed emotives from {len(emotives)} to {self.persistence} entries for NEW pattern {pattern_object.name}")
+                    if isinstance(new_emotives, list) and len(new_emotives) > window:
+                        new_emotives = new_emotives[-window:]
+                        logger.debug(f"[HYBRID] Trimmed emotives from {len(emotives)} to {window} entries for NEW pattern {pattern_object.name}")
                     new_metadata = metadata if metadata else {}
 
                 # Write emotives + metadata via the migration router, keeping
@@ -289,7 +296,7 @@ class SuperKnowledgeBase:
             # upsert does not re-issue the same SELECT.
             if emotives or metadata:
                 updated_emotives, updated_metadata = self._merge_learned_metadata(
-                    existing_meta, emotives, metadata)
+                    existing_meta, emotives, metadata, persistence)
 
                 # Write emotives + metadata via the migration router.
                 # Frequency is owned by INCR above and never touched here.

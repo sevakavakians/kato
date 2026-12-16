@@ -13,7 +13,7 @@ Session configuration allows per-session customization of KATO's behavior. Each 
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
 | `max_pattern_length` | integer | 0+ | 0 | Auto-learn when STM reaches this length (0=manual only) |
-| `persistence` | integer | 1-100 | 5 | Emotive rolling window size |
+| `persistence` | integer | 1-100 | server `PERSISTENCE` (5) | Emotive entries a learn from this session keeps in the pattern's window; later readers of the pattern see that window |
 | `recall_threshold` | float | >0.0-1.0 | 0.1 | Pattern matching sensitivity threshold |
 | `stm_mode` | string | CLEAR\|ROLLING | CLEAR | STM behavior after auto-learning |
 

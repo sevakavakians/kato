@@ -315,6 +315,7 @@ class PatternProcessor:
         stm: list[list[str]],
         emotives: list[dict[str, float]],
         metadata: list[dict[str, Any]],
+        persistence: int | None = None,
     ) -> str | None:
         """
         Convert the given short-term memory into a persistent pattern.
@@ -329,6 +330,9 @@ class PatternProcessor:
             emotives: Rolling-window emotives to store with the pattern (kept as
                 a list - never averaged before storage).
             metadata: Metadata dicts accumulated for the pattern.
+            persistence: How many emotive entries the pattern's window keeps
+                after this learn (the learning session's setting); None means
+                the server's PERSISTENCE.
 
         Returns:
             Pattern name (bare hash) if learned, None for patterns holding
@@ -344,7 +348,8 @@ class PatternProcessor:
         x = self.superkb.learnPattern(
             pattern,
             emotives=list(emotives),
-            metadata=accumulate_metadata(metadata) if metadata else {}
+            metadata=accumulate_metadata(metadata) if metadata else {},
+            persistence=persistence,
         )
         if x:
             # Add newly learned pattern to the searcher

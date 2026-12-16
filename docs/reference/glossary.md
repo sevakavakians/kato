@@ -231,7 +231,7 @@ Each processor instance uses a unique `kb_id` for complete database isolation:
 ## Configuration Terms
 
 ### Persistence
-Rolling window size for emotive value history in patterns. Each pattern maintains arrays of emotive values (one per emotive type) limited to PERSISTENCE length. When patterns are re-learned with new emotives, oldest values drop off, creating an adaptive window. Lower values (1-5) enable fast adaptation, higher values (10+) provide longer memory but slower adaptation to changes.
+Rolling window size for emotive value history in patterns. Each pattern keeps a window of emotive entries (one per observation that carried emotives); each learn trims it to the learning session's `persistence`, or to the server's PERSISTENCE when the session does not set it. When patterns are re-learned with new emotives, oldest values drop off, creating an adaptive window. Lower values (1-5) enable fast adaptation, higher values (10+) provide longer memory but slower adaptation to changes.
 
 ### Rolling Window
 A data structure mechanism used for emotives storage where a fixed-size array maintains the most recent N values (controlled by PERSISTENCE). When new values are added beyond the limit, the oldest values are automatically removed. Implemented using Redis lists with LPUSH/LTRIM operations to maintain array bounds.

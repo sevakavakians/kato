@@ -4065,3 +4065,11 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-15 - PR #60 merged; items 98, 99 closed
 - PR #60 merged to main as 2c7cbab (CI green on 6126c0e; owner approved). SPRINT_BACKLOG.md: items 98, 99 marked CLOSED, header updated. SESSION_STATE.md: no active work; next action is the owner picking work; the pre-merge Current Task kept as Previous Task.
 - Alerts: none. Owner decisions pending: 96, 93, 84/85, 100, 102.
+
+## 2026-12-15 - Item 96 owner decision; DECISION-071
+- DECISIONS.md: DECISION-071 added (session persistence sets stored emotives window; per-call parameter plumbing; tests and verification plan). SPRINT_BACKLOG.md: item 96 IN PROGRESS, header updated. SESSION_STATE.md: Current Task set to item 96 on fix/96-session-persistence.
+- Alerts: none. Owner decisions still pending: 93, 84/85, 100, 102.
+
+## 2026-12-15 - Item 96 implemented and verified
+- DECISIONS.md: DECISION-071 status IMPLEMENTED AND VERIFIED, PR pending, with evidence. SPRINT_BACKLOG.md: item 96 status and header. SESSION_STATE.md: Current Task and next action (push, open PR, CI, owner merge).
+- Alerts: none.

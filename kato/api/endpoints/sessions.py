@@ -617,7 +617,7 @@ async def learn_in_session(session_id: str):
             logger.info(f"Learn retry for {session_id}: {pattern_name} was already learned")
         else:
             # NO PROCESSOR LOCK NEEDED (stateless processor)
-            pattern_name = await processor.learn(session_state=session)
+            pattern_name = await processor.learn(session_state=session, config=session.session_config)
             receipt_written = await manager.put_learn_receipt(
                 session_id,
                 {"revision": session.revision, "stm_digest": digest,
@@ -1032,7 +1032,8 @@ async def observe_sequence_in_session(
                 if data.learn_after_each and current_state.stm:
                     events_in_stm = len(current_state.stm)
                     try:
-                        pattern_name = await processor.learn(session_state=current_state)
+                        pattern_name = await processor.learn(
+                            session_state=current_state, config=session.session_config)
                     except RetiredPatternError as e:
                         e.context['observation_index'] = i
                         refused_learn = e
@@ -1073,7 +1074,8 @@ async def observe_sequence_in_session(
             if refused_learn is None and batch_error is None and data.learn_at_end and current_state.stm:
                 events_in_stm = len(current_state.stm)
                 try:
-                    final_learned_pattern = await processor.learn(session_state=current_state)
+                    final_learned_pattern = await processor.learn(
+                        session_state=current_state, config=session.session_config)
                 except RetiredPatternError as e:
                     e.context['learn_at_end'] = True
                     refused_learn = e

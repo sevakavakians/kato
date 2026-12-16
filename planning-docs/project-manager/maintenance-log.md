@@ -4169,3 +4169,14 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-075 heading -> IMPLEMENTED AND VERIFIED, PR PENDING; progress line added; header updated.
 - SPRINT_BACKLOG.md: item 107 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); item 88 data point (third failure in three consecutive live runs, prioritize); new item 108 (P3 docs, three symbol endpoints undocumented); header updated.
 **Human Alert**: Item 88 now fails most live runs (prioritization suggested). Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-16 - Item 107 CLOSED: PR #65 merged as 50bdea3 (DECISION-075 COMPLETE)
+
+**Trigger**: Task Completion / Milestone (merge, cleanup).
+**Files updated**:
+- SPRINT_BACKLOG.md: item 107 -> CLOSED (PR #65, merge 50bdea3, owner pre-approved on green CI, no release); earlier text kept after "Was:"; header updated.
+- DECISIONS.md: DECISION-075 heading -> COMPLETE, merged as 50bdea3 on 2026-12-16 via PR #65; merge line added; header updated.
+- SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images removed, venv removed, deployment untouched, assert-deployment-untouched exit 0); item 107 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102; open 61 (partly), 88, 91, 97, 101, 103, 104, 105, 108.
+**Human Alert**: Item 88 now fails most live runs (prioritization suggested). Owner decisions pending: 92, 93, 100, 102.

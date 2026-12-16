@@ -147,6 +147,41 @@ def test_redis_deny_writes_hits_only_the_prefix(live_stack, faults):
     app.delete(session_key, counter, counter + ":n", *other_keys)
 
 
+def test_redis_deny_reads_hits_only_the_prefix(live_stack, faults):
+    app = _redis_as_app()
+    prefix = f"test_harness:deny_reads:{uuid.uuid4().hex}:"
+    denied, other = prefix + "freq", f"test_harness:{uuid.uuid4().hex}"
+    app.set(denied, "before")
+    app.set(other, "before")
+    with faults.redis_deny_reads(prefix):
+        for read in (lambda: app.get(denied), lambda: app.mget([denied, other])):
+            with pytest.raises(redis.exceptions.NoPermissionError):
+                read()
+        assert app.exists(denied) == 1, "EXISTS reads no data: write permission allows it"
+        assert app.get(other) == "before", "reads of other keys must still work"
+        assert app.set(denied, "written"), "writes to the denied prefix must still work"
+        assert app.set(other, "written")
+    assert app.get(denied) == "written"
+    app.delete(denied, other)
+
+
+def test_redis_deny_access_hits_only_the_prefix(live_stack, faults):
+    app = _redis_as_app()
+    prefix = f"test_harness:deny_access:{uuid.uuid4().hex}:"
+    denied, other = prefix + "retired", f"test_harness:{uuid.uuid4().hex}"
+    app.set(denied, "before")
+    app.set(other, "before")
+    with faults.redis_deny_access(prefix):
+        for command in (lambda: app.get(denied), lambda: app.exists(denied),
+                        lambda: app.hmget(denied, ["f"]), lambda: app.set(denied, "v")):
+            with pytest.raises(redis.exceptions.NoPermissionError):
+                command()
+        assert app.get(other) == "before" and app.exists(other) == 1, "other keys must still work"
+        assert app.set(other, "written")
+    assert app.get(denied) == "before"
+    app.delete(denied, other)
+
+
 @pytest.mark.parametrize("service", ["clickhouse", "redis", "qdrant"])
 def test_paused_store_stops_answering_and_comes_back(live_stack, faults, service):
     ep = get_endpoints()

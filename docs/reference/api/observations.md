@@ -65,6 +65,11 @@ POST /sessions/{session_id}/observe
 
 - `404 Not Found`: Session not found or expired
 - `400 Bad Request`: Vector dimension mismatch
+- `422 Unprocessable Entity`: a malformed field, such as a vector that is empty,
+  has more than 65,536 dimensions, or holds something other than numbers
+- `503 Service Unavailable` (`STORAGE_ERROR`): a store could not answer, for
+  example ClickHouse while the observation's predictions were read. The
+  observation was not added to the STM, so it can be sent again.
 
 **Vector Dimension Error**:
 

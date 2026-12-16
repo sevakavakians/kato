@@ -4119,3 +4119,24 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Merge commit 934e204 on main; owner pre-approved ("merge it once CI passes"), CI green (lint and security 37s, unit tests 4m52s). No release; lands in deferred 9.0.0.
 - SPRINT_BACKLOG.md: items 89, 90 -> CLOSED; new item 106 (P3: GET /pattern lenient metadata read and Redis get_frequency_batch lenient reads, same class as 89). DECISIONS.md: DECISION-073 -> COMPLETE. SESSION_STATE.md: no active work; cleanup recorded (stack down, images and venv removed, deployment untouched, exit 0).
 - Alerts: none. Owner decisions pending: 92, 93, 100, 102.
+
+---
+## 2026-12-16 - DECISION-074 recorded (item 106, owner "yes", full scope)
+- DECISIONS.md: DECISION-074 added (ACCEPTED, IN PROGRESS on fix/106-storage-503-reads from main f539152): GET /pattern and prediction-path Redis reads answer 503 STORAGE_ERROR; findings corrected (get_pattern_data None -> 404; failed frequency read scores every candidate frequency 1, not 0); 7-step plan; header updated.
+- SPRINT_BACKLOG.md: item 106 -> OWNER DECIDED, IN PROGRESS, earlier text kept after "Was:"; header updated.
+- SESSION_STATE.md: current task = item 106 with phases (planning DONE, others NOT STARTED); previous task kept; header updated.
+- Alerts: none. Owner decisions pending: 92, 93, 100, 102.
+
+---
+## 2026-12-16 - Item 106 implemented, verification running (DECISION-074)
+- SESSION_STATE.md: phases 2-6 -> DONE (commits 990156a code+17 unit tests, d051826 harness+8 live tests, 3c1d3fc docs+CHANGELOG), phase 7 IN PROGRESS (red->green STOR-106 running; remaining equivalence vs main, full suite -n 4, live suite, CI), phase 8 NOT STARTED; next action updated; out-of-scope symbol-stats 500 noted.
+- DECISIONS.md: DECISION-074 heading -> IMPLEMENTED, VERIFICATION RUNNING; Progress line added (as-built details, retirement EXISTS finding, 31 passed on the fix).
+- SPRINT_BACKLOG.md: item 106 -> IMPLEMENTED, VERIFICATION RUNNING; header updated.
+- Alerts: none. Follow-up candidate: symbol-stats endpoint 500 (same class). Owner decisions pending: 92, 93, 100, 102.
+
+---
+## 2026-12-16 - Item 106 implemented and verified, PR pending (DECISION-074)
+- SESSION_STATE.md: phase 7 DONE with red->green (7 of 8 red, green 8/8), equivalence 348 steps 0 diffs, full suite 1675 passed (1 fixed in 96e6203), live 165 passed (1 flaky, item 88), ruff clean; next = commit planning, push, PR, CI, owner approves merge, cleanup; header updated.
+- DECISIONS.md: DECISION-074 heading -> IMPLEMENTED AND VERIFIED, PR PENDING; verification paragraph added; header updated.
+- SPRINT_BACKLOG.md: item 106 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); item 88 data point (186 ms outlier near the ~200 ms stall) added; header updated.
+- Alerts: none. Owner decisions pending: 92, 93, 100, 102.

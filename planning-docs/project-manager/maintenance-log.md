@@ -4147,3 +4147,25 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-074 heading -> COMPLETE, merged as f96d293; header updated.
 - SESSION_STATE.md: Current Task -> no active work; cleanup recorded (stack down, kato-livetest images and venv removed, deployment untouched, exit 0); item 106 task kept as Previous Task.
 - Alerts: none. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-16 - New Task + Architectural Decision: Item 107 kato_ops 503 (DECISION-075)
+
+**Trigger**: New Task (owner "Fix 107"), Architectural Decision (DECISION-075), Knowledge Refinement (item 107 scope: one endpoint -> four).
+**Files updated**:
+- DECISIONS.md: DECISION-075 added (ACCEPTED, IN PROGRESS on fix/107-kato-ops-503); header updated.
+- SPRINT_BACKLOG.md: item 107 -> IN PROGRESS with expanded findings, earlier text kept after "Was:"; header updated.
+- SESSION_STATE.md: Current Task = item 107 with phases (planning DONE, others NOT STARTED); item 106 task kept as Previous Task.
+**Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-16 - Item 107 implemented and verified, PR pending (DECISION-075)
+
+**Trigger**: Task Completion (implementation and verification), New Task (item 108), Blocker/pattern data (item 88).
+**Files updated**:
+- SESSION_STATE.md: phases 2-6 DONE with commits 222544f, 70fe170, 8e166b3 and verification numbers (red 4 of 5, green 5/5, equivalence 348 steps 0 diffs, full suite 1685 passed, live 170 passed with item 88 flaky, ruff clean, deployment untouched); next = commit planning, push, PR, merge on green CI (owner pre-approved), cleanup; header updated.
+- DECISIONS.md: DECISION-075 heading -> IMPLEMENTED AND VERIFIED, PR PENDING; progress line added; header updated.
+- SPRINT_BACKLOG.md: item 107 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); item 88 data point (third failure in three consecutive live runs, prioritize); new item 108 (P3 docs, three symbol endpoints undocumented); header updated.
+**Human Alert**: Item 88 now fails most live runs (prioritization suggested). Owner decisions pending: 92, 93, 100, 102.

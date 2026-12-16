@@ -431,9 +431,14 @@ class ClickHouseWriter:
             logger.error(f"Failed to drop partition {self.kb_id}: {e}")
             raise
 
-    def count_patterns(self) -> int:
+    def count_patterns(self, *, strict: bool = False) -> int:
         """
         Count patterns for this kb_id.
+
+        Args:
+            strict: Raise StorageError when ClickHouse cannot answer, instead
+                of returning 0 as if the node had no patterns. GET
+                /patterns/count passes True: a failed count answered 200 with 0.
 
         Returns:
             Number of patterns in ClickHouse for this kb_id
@@ -448,6 +453,14 @@ class ClickHouseWriter:
 
         except Exception as e:
             logger.error(f"Failed to count patterns for {self.kb_id}: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="clickhouse", operation="count patterns_data",
+                    resource_id=self.kb_id,
+                    message=f"Could not count the patterns of {self.kb_id}: {e}",
+                ) from e
             return 0
 
     def pattern_exists(self, pattern_name: str) -> bool:

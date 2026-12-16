@@ -284,15 +284,25 @@ class PatternOperations:
 
         Returns:
             Number of patterns in database
+
+        Raises:
+            StorageError: ClickHouse could not answer (503). A failed count
+                used to be 0, indistinguishable from a node with no patterns.
         """
         try:
             if flush:
                 writer = self.pattern_processor.superkb.clickhouse_writer
                 writer.flush_if_pending()
                 writer.flush_async_insert_queue()
-            count = self.pattern_processor.superkb.clickhouse_writer.count_patterns()
+            count = self.pattern_processor.superkb.clickhouse_writer.count_patterns(strict=True)
             logger.debug(f"Pattern count: {count}")
             return count
+        except KatoV2Exception:
+            raise
         except Exception as e:
             logger.error(f"Failed to get pattern count: {str(e)}")
-            return 0
+            kb_id = self.pattern_processor.superkb.id
+            raise StorageError(
+                storage_type="clickhouse", operation="count patterns_data", resource_id=kb_id,
+                message=f"Could not count the patterns of {kb_id}: {e}",
+            ) from e

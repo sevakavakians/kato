@@ -110,9 +110,9 @@ def test_the_event_loop_keeps_serving_while_predictions_are_scored():
     node = Node(LEARNED)
     real_read = node.get_frequency_batch
 
-    def slow_read(names):
+    def slow_read(names, **kwargs):
         time.sleep(SLOW_SECONDS)
-        return real_read(names)
+        return real_read(names, **kwargs)
 
     node.get_frequency_batch = slow_read
 

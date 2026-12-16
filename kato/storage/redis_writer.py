@@ -1261,12 +1261,23 @@ return 0
             logger.error(f"Failed to batch update symbol affinity: {e}")
             raise
 
-    def get_symbol_affinity(self, symbol: str) -> dict[str, float]:
+    def _affinity_unreadable(self, error: Exception):
+        from kato.exceptions import StorageError
+
+        return StorageError(
+            storage_type="redis", operation="read symbol affinity", resource_id=self.kb_id,
+            message=f"Could not read the symbol affinity of {self.kb_id}: {error}",
+        )
+
+    def get_symbol_affinity(self, symbol: str, *, strict: bool = False) -> dict[str, float]:
         """
         Get affinity (cumulative emotive sums) for a symbol.
 
         Args:
             symbol: Symbol name
+            strict: Raise StorageError when Redis cannot answer, instead of
+                returning {} as if the symbol had no affinity. The affinity
+                endpoints pass True: a failed read answered 200 with none.
 
         Returns:
             Dictionary mapping emotive name -> cumulative sum value.
@@ -1287,14 +1298,20 @@ return 0
 
         except Exception as e:
             logger.error(f"Failed to get affinity for symbol {symbol}: {e}")
+            if strict:
+                raise self._affinity_unreadable(e) from e
             return {}
 
-    def get_all_symbol_affinities(self) -> dict[str, dict[str, float]]:
+    def get_all_symbol_affinities(self, *, strict: bool = False) -> dict[str, dict[str, float]]:
         """
         Get affinity data for all symbols in this kb_id.
 
         Uses scan_iter to find all affinity keys, then pipelines HGETALL
         for each.
+
+        Args:
+            strict: Raise StorageError when Redis cannot answer, instead of
+                returning {} as if no symbol had affinity.
 
         Returns:
             Dictionary mapping symbol name -> {emotive_name: cumulative_sum}.
@@ -1331,6 +1348,8 @@ return 0
 
         except Exception as e:
             logger.error(f"Failed to get all symbol affinities for {self.kb_id}: {e}")
+            if strict:
+                raise self._affinity_unreadable(e) from e
             return {}
 
     def get_symbol_affinity_batch(self, symbols: list[str]) -> dict[str, dict[str, float]]:

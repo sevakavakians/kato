@@ -102,6 +102,9 @@ async def get_pattern_count(
         # which learns fill and flush on the event loop, so it stays here.
         count = processor.get_pattern_count(flush)
         return {"pattern_count": count, "node_id": processor.id}
+    except KatoV2Exception:
+        # A store that cannot answer is a 503 (StorageError), not a 500.
+        raise
     except Exception as e:
         logger.error(f"Error getting pattern count: {e}")
         raise HTTPException(status_code=500, detail=f"Pattern count retrieval failed: {str(e)}")
@@ -204,8 +207,10 @@ async def get_all_symbol_affinities(
     processor = await app_state.processor_manager.get_processor(node_id)
 
     try:
-        affinities = processor.pattern_processor.superkb.redis_writer.get_all_symbol_affinities()
+        affinities = processor.pattern_processor.superkb.redis_writer.get_all_symbol_affinities(strict=True)
         return {"affinities": affinities, "node_id": processor.id}
+    except KatoV2Exception:
+        raise
     except Exception as e:
         logger.error(f"Error getting symbol affinities: {e}")
         raise HTTPException(status_code=500, detail=f"Symbol affinity retrieval failed: {str(e)}")
@@ -235,6 +240,8 @@ async def get_all_symbol_stats(
     try:
         symbols = processor.pattern_processor.superkb.redis_writer.get_all_symbols_batch()
         return {"symbols": symbols, "node_id": processor.id}
+    except KatoV2Exception:
+        raise
     except Exception as e:
         logger.error(f"Error getting symbol stats: {e}")
         raise HTTPException(status_code=500, detail=f"Symbol stats retrieval failed: {str(e)}")
@@ -264,8 +271,10 @@ async def get_symbol_affinity(
     processor = await app_state.processor_manager.get_processor(node_id)
 
     try:
-        affinity = processor.pattern_processor.superkb.redis_writer.get_symbol_affinity(symbol)
+        affinity = processor.pattern_processor.superkb.redis_writer.get_symbol_affinity(symbol, strict=True)
         return {"symbol": symbol, "affinity": affinity, "node_id": processor.id}
+    except KatoV2Exception:
+        raise
     except Exception as e:
         logger.error(f"Error getting affinity for symbol {symbol}: {e}")
         raise HTTPException(status_code=500, detail=f"Symbol affinity retrieval failed: {str(e)}")

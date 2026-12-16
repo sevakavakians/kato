@@ -1097,7 +1097,9 @@ class PatternSearcher:
         metadata: dict[str, Any] = {}
         for start in range(0, len(pattern_hashes), PATTERN_NAMES_PER_STATEMENT):
             chunk = pattern_hashes[start:start + PATTERN_NAMES_PER_STATEMENT]
-            metadata.update(metadata_router.get_metadata_batch(chunk))
+            # strict: a metadata read that fails raises StorageError (503)
+            # instead of returning predictions without their emotives.
+            metadata.update(metadata_router.get_metadata_batch(chunk, strict=True))
         return metadata
 
     def _build_predictions_batch(

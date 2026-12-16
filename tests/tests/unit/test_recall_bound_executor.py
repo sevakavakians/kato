@@ -127,7 +127,12 @@ class TestFailOpen:
         assert 'hasAny' in ch.queries[0][0]
         assert 'hasAny' not in ch.queries[1][0]
 
-    def test_total_failure_returns_empty_without_raising(self):
+    def test_total_failure_raises_storage_error(self):
+        """Item 89 (DECISION-073): when the unbounded retry fails too, the
+        patterns cannot be read. An empty set was a 200 with no predictions;
+        a store that cannot answer is a 503 (StorageError)."""
+        from kato.exceptions import StorageError
+
         class AlwaysFails:
             def query(self, *a, **k):
                 raise RuntimeError("clickhouse is down")
@@ -137,7 +142,8 @@ class TestFailOpen:
             config=config, state=['alpha'], clickhouse_client=AlwaysFails(),
             redis_client=None, kb_id='k', recall_threshold=0.3, use_token_matching=True,
         )
-        assert ex._get_all_patterns() == set()
+        with pytest.raises(StorageError):
+            ex._get_all_patterns()
 
 
 class TestAuditHasTeeth:

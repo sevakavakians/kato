@@ -82,7 +82,8 @@ class MetadataRouter:
         'entropy', 'normalized_entropy', 'global_normalized_entropy', 'tf_vector',
     )
 
-    def get_metadata_batch(self, pattern_names: list[str]) -> dict[str, dict]:
+    def get_metadata_batch(self, pattern_names: list[str], *,
+                           strict: bool = False) -> dict[str, dict]:
         """Returns dict[name → {name, frequency, emotives?, metadata?, metrics?}].
 
         Metadata comes from ClickHouse; frequency is merged from Redis.
@@ -90,11 +91,17 @@ class MetadataRouter:
         absent otherwise (matches the prior RedisWriter.get_metadata_batch
         contract). The precomputed entropy/tf columns are passed through when
         present, so a caller needing both does not have to query twice.
+
+        Args:
+            strict: Raise StorageError when ClickHouse cannot be read, instead
+                of answering as if the patterns had no metadata row. The
+                prediction path passes True: a failed read there gave
+                predictions with no emotives behind a 200.
         """
         if not pattern_names:
             return {}
 
-        ch_meta = self.clickhouse.get_pattern_metadata_batch(pattern_names)
+        ch_meta = self.clickhouse.get_pattern_metadata_batch(pattern_names, strict=strict)
         frequencies = self.redis.get_frequency_batch(pattern_names)
 
         out: dict[str, dict] = {}

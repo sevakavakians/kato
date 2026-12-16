@@ -336,6 +336,25 @@ class ClickHouseWriter:
             logger.error(f"Traceback: {traceback.format_exc()}")
             raise
 
+    def discard_buffered(self, name: str) -> int:
+        """Drop a pattern's rows from the client buffer, after its insert failed.
+
+        flush() keeps a failed batch buffered, so the next write sends it again.
+        A learn whose insert fails answers 503 -- nothing written, retry -- so
+        its row must not be written later by another learn's flush. Rows of
+        other patterns stay.
+
+        Returns:
+            Number of rows dropped
+        """
+        if not self._write_buffer or not self._column_names:
+            return 0
+        index = self._column_names.index('name')
+        kept = [row for row in self._write_buffer if row[index] != name]
+        dropped = len(self._write_buffer) - len(kept)
+        self._write_buffer = kept
+        return dropped
+
     def flush(self) -> int:
         """
         Flush buffered patterns to ClickHouse in a single batch insert.

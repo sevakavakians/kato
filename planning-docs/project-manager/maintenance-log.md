@@ -4180,3 +4180,25 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-075 heading -> COMPLETE, merged as 50bdea3 on 2026-12-16 via PR #65; merge line added; header updated.
 - SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images removed, venv removed, deployment untouched, assert-deployment-untouched exit 0); item 107 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102; open 61 (partly), 88, 91, 97, 101, 103, 104, 105, 108.
 **Human Alert**: Item 88 now fails most live runs (prioritization suggested). Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-16 - New Task + Architectural Decision: Item 88 test_cpu_sampling_b16 rhythm detection (DECISION-076)
+
+**Trigger**: New Task (owner "Fix 88"), Architectural Decision (DECISION-076), Knowledge Refinement (original B16 bug was two ~100 ms stalls every ~10 s, not one 200 ms stall; CPU sampling now Monitor._sample_resources every 10 s).
+**Files updated**:
+- DECISIONS.md: DECISION-076 added (ACCEPTED, IN PROGRESS on fix/88-cpu-sampling-test); header updated.
+- SPRINT_BACKLOG.md: item 88 -> IN PROGRESS with the plan, earlier text kept after "Was:"; header updated.
+- SESSION_STATE.md: new Current Task (planning DONE, other phases NOT STARTED); item 107 task kept as Previous Task; header updated.
+**Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-16 - Item 88 IMPLEMENTED AND VERIFIED, PR pending (DECISION-076)
+
+**Trigger**: Task Completion (implementation and verification), Knowledge Refinement (thresholds confirmed by red/green).
+**Files updated**:
+- DECISIONS.md: DECISION-076 heading -> IMPLEMENTED AND VERIFIED, PR PENDING; progress line with commit fa92e8d, red->green B16-88 (mutant efab1d6), 8/8 repeats, live suite 177 passed; header updated.
+- SPRINT_BACKLOG.md: item 88 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); header updated.
+- SESSION_STATE.md: phases 2-5 DONE; verification recorded; next = commit planning, push, PR, CI, owner approves merge, cleanup; header updated.
+**Human Alert**: No. Owner approves the merge of this PR. Owner decisions pending: 92, 93, 100, 102.

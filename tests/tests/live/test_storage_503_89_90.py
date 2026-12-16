@@ -122,7 +122,11 @@ def test_refused_learn_insert_answers_503_and_its_retry_learns_once(live_stack, 
         for symbol in ("x1", "x2"):
             assert send(first, "POST", "/observe", json={"strings": [symbol]}).status_code == 200
         with faults.clickhouse_revoke("INSERT", DATA):
-            refused = send(first, "POST", "/learn")
+            # Sent on the pinned connection without the pin check: an unhandled
+            # 500 (the bug) makes the server close the connection, and the check
+            # would raise before the status is asserted. The requests below
+            # check the pin, so a replaced connection still fails the test.
+            refused = worker.client.request("POST", f"/sessions/{first.session_id}/learn")
         expect_fixed(BUG, refused.status_code == 503,
                      f"a refused insert answered {refused.status_code}, not 503: {refused.text[:300]}")
         assert _storage_error(refused)["context"]["operation"] == "insert patterns_data"

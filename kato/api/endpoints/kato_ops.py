@@ -18,6 +18,7 @@ from kato.api.schemas.kato_ops import (
     SymbolAffinityResponse,
     SymbolStatsResponse,
 )
+from kato.exceptions import KatoV2Exception
 
 router = APIRouter(tags=["kato-ops"])
 logger = logging.getLogger('kato.api.kato_ops')
@@ -55,7 +56,9 @@ async def get_pattern(
             raise HTTPException(status_code=404, detail=f"Pattern {pattern_id} not found")
 
         return {"pattern": pattern, "node_id": processor.id}
-    except HTTPException:
+    except (HTTPException, KatoV2Exception):
+        # KatoV2Exception keeps its status: a store that cannot answer is a
+        # 503 (StorageError), not this handler's 500.
         raise
     except Exception as e:
         logger.error(f"Error getting pattern {pattern_id}: {e}")

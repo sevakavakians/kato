@@ -403,15 +403,32 @@ class RedisWriter:
         absent = [name for name, removed in zip(normalized, results, strict=False) if not bool(removed)]
         return {'un_retired': un_retired, 'not_retired': absent}
 
+    def _retirement_unreadable(self, error: Exception):
+        from kato.exceptions import StorageError
+
+        logger.error(f"Failed to read retired patterns for {self.kb_id}: {error}")
+        return StorageError(
+            storage_type="redis", operation="read retired patterns", resource_id=self.kb_id,
+            message=f"Could not read the retired patterns of {self.kb_id}: {error}",
+        )
+
     def get_retirement_records(self, pattern_names: list[str]) -> dict[str, dict[str, Any]]:
-        """Read tombstone state for a bounded set of pattern IDs."""
+        """Read tombstone state for a bounded set of pattern IDs.
+
+        Raises:
+            StorageError: Redis could not answer. Never read as "nothing
+                retired": retired patterns would return to predictions.
+        """
         normalized = list(dict.fromkeys(
             normalize_pattern_name(name) for name in pattern_names
         ))
         if not normalized:
             return {}
 
-        raw_records = self.client.hmget(self.retired_patterns_key, normalized)
+        try:
+            raw_records = self.client.hmget(self.retired_patterns_key, normalized)
+        except Exception as e:
+            raise self._retirement_unreadable(e) from e
         records: dict[str, dict[str, Any]] = {}
         for name, raw in zip(normalized, raw_records, strict=False):
             if raw is None:
@@ -427,11 +444,20 @@ class RedisWriter:
         return records
 
     def get_retired_pattern_ids(self, pattern_names: list[str] | None = None) -> set[str]:
-        """Return tombstoned hashes, optionally restricted to candidate IDs."""
-        if not self.client.exists(self.retired_patterns_key):
+        """Return tombstoned hashes, optionally restricted to candidate IDs.
+
+        Raises:
+            StorageError: Redis could not answer (see get_retirement_records).
+        """
+        try:
+            any_retired = self.client.exists(self.retired_patterns_key)
+            if any_retired and pattern_names is None:
+                raw_names = self.client.hkeys(self.retired_patterns_key)
+        except Exception as e:
+            raise self._retirement_unreadable(e) from e
+        if not any_retired:
             return set()
         if pattern_names is None:
-            raw_names = self.client.hkeys(self.retired_patterns_key)
             return {
                 name.decode('utf-8') if isinstance(name, bytes) else name
                 for name in raw_names
@@ -835,7 +861,8 @@ return 0
             str(time.time_ns()),
         ))
 
-    def get_frequency_batch(self, pattern_names: list[str]) -> dict[str, int]:
+    def get_frequency_batch(self, pattern_names: list[str], *,
+                            strict: bool = False) -> dict[str, int]:
         """
         Batch fetch pattern frequencies via a single MGET.
 
@@ -846,6 +873,10 @@ return 0
 
         Args:
             pattern_names: List of pattern name hashes
+            strict: Raise StorageError when Redis cannot answer, instead of
+                returning 0 for every pattern. Predictions pass True: the 0s
+                were counted as "learned once", and every candidate was scored
+                with frequency 1 behind a 200.
 
         Returns:
             Dict mapping pattern_name → frequency (0 if not found)
@@ -861,6 +892,13 @@ return 0
             }
         except Exception as e:
             logger.error(f"Failed to batch get frequencies for {len(pattern_names)} patterns: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="redis", operation="read pattern frequencies", resource_id=self.kb_id,
+                    message=f"Could not read pattern frequencies for {self.kb_id}: {e}",
+                ) from e
             return dict.fromkeys(pattern_names, 0)
 
     def batch_update_symbol_stats(self, symbol_counts: dict[str, int],
@@ -1083,7 +1121,12 @@ return 0
 
         except Exception as e:
             logger.error(f"Failed to get all symbols for {self.kb_id}: {e}")
-            raise
+            from kato.exceptions import StorageError
+
+            raise StorageError(
+                storage_type="redis", operation="read symbol statistics", resource_id=self.kb_id,
+                message=f"Could not read the symbol statistics of {self.kb_id}: {e}",
+            ) from e
 
     def write_prediction(self, unique_id: str, predictions: list) -> bool:
         """

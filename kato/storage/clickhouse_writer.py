@@ -473,12 +473,15 @@ class ClickHouseWriter:
             logger.error(f"Failed to check if pattern {pattern_name} exists: {e}")
             return False
 
-    def get_pattern_data(self, pattern_name: str) -> dict[str, Any] | None:
+    def get_pattern_data(self, pattern_name: str, *, strict: bool = False) -> dict[str, Any] | None:
         """
         Retrieve pattern data from ClickHouse.
 
         Args:
             pattern_name: Pattern name (hash)
+            strict: Raise StorageError when ClickHouse cannot be read, instead
+                of returning None as if the pattern did not exist. GET /pattern
+                passes True: a failed read answered 404 "not found".
 
         Returns:
             Dictionary with pattern_data and length, or None if not found
@@ -502,6 +505,15 @@ class ClickHouseWriter:
 
         except Exception as e:
             logger.error(f"Failed to get pattern data for {pattern_name}: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="clickhouse",
+                    operation="read patterns_data",
+                    resource_id=self.kb_id,
+                    message=f"Could not read pattern {pattern_name} of {self.kb_id}: {e}",
+                ) from e
             return None
 
     # ── Pattern metadata sidecar (offloaded from Redis) ─────────────────

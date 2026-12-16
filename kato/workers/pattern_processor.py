@@ -1206,8 +1206,11 @@ class PatternProcessor:
         names = [prediction['name'] for prediction in predictions]
         frequencies: dict[str, int] = {}
         for start in range(0, len(names), FREQUENCY_BATCH_SIZE):
+            # Strict: a failed read raises StorageError (503). Read leniently,
+            # it returned 0s, which the loop below counts as "learned once".
             frequencies.update(
-                self.superkb.redis_writer.get_frequency_batch(names[start:start + FREQUENCY_BATCH_SIZE]))
+                self.superkb.redis_writer.get_frequency_batch(
+                    names[start:start + FREQUENCY_BATCH_SIZE], strict=True))
 
         unrecorded = 0
         for prediction in predictions:
@@ -1600,7 +1603,9 @@ class PatternProcessor:
             # that missed the learn served stale totals indefinitely. The same
             # MGET also returns stats_version, which tells the (genuinely
             # expensive) symbol table whether another process changed the data.
-            global_metadata = self.superkb.redis_writer.get_global_metadata()
+            # Strict: unreadable counters raise StorageError (503) rather than
+            # scoring every candidate against zero totals.
+            global_metadata = self.superkb.redis_writer.get_global_metadata(strict=True)
             stats_version = global_metadata.get('stats_version', 0)
 
             # Load all symbols (cached by QueryManager, validated against the

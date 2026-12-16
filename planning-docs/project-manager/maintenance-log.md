@@ -4140,3 +4140,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-074 heading -> IMPLEMENTED AND VERIFIED, PR PENDING; verification paragraph added; header updated.
 - SPRINT_BACKLOG.md: item 106 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); item 88 data point (186 ms outlier near the ~200 ms stall) added; header updated.
 - Alerts: none. Owner decisions pending: 92, 93, 100, 102.
+
+---
+## 2026-12-16 - Task Completion (merge): Item 106 closed, PR #64 merged as f96d293 (DECISION-074)
+- SPRINT_BACKLOG.md: item 106 -> CLOSED (PR #64, f96d293, owner approved, CI green, no release); new item 107 (P3, symbol-stats endpoint and other kato_ops catch-alls should pass KatoV2Exception so Redis failure answers 503); header updated.
+- DECISIONS.md: DECISION-074 heading -> COMPLETE, merged as f96d293; header updated.
+- SESSION_STATE.md: Current Task -> no active work; cleanup recorded (stack down, kato-livetest images and venv removed, deployment untouched, exit 0); item 106 task kept as Previous Task.
+- Alerts: none. Owner decisions pending: 92, 93, 100, 102.

@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **The pattern-count and symbol endpoints answer 503 when a store cannot be
+  read.** `GET /patterns/count` answered `200` with `pattern_count: 0` when
+  ClickHouse could not count, the same as a node with no patterns; `GET
+  /symbols/affinity` and `GET /symbols/{symbol}/affinity` answered `200` with
+  no affinity when Redis could not be read; `GET /symbols/stats` answered `500`.
+  Each is now `503 STORAGE_ERROR`.
 - **`GET /pattern` answers 503 when a store cannot be read.** With the pattern
   unreadable in ClickHouse it answered `404` "not found"; with its metadata
   unreadable, `200` without emotives or metadata; with its frequency unreadable

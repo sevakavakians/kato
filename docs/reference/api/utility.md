@@ -90,6 +90,11 @@ Pass the bare node identifier: the service name is appended to form the storage
 `kb_id`, which is what the response echoes back (`user_alice` → `user_alice_kato`
 for a service named `kato`).
 
+**Errors**:
+- `503 Service Unavailable` (`STORAGE_ERROR`): ClickHouse could not count the
+  patterns (or drain the pending writes first). Nothing was written, so the
+  request can be repeated; a failed count is never answered as `0`.
+
 **Example**:
 
 ```bash

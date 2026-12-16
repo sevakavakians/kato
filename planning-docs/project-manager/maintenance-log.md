@@ -4077,3 +4077,19 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-16 - PR #61 merged; item 96 closed
 - PR #61 merged to main as ed7299d (owner approved; CI green). SPRINT_BACKLOG.md: item 96 CLOSED, header updated. DECISIONS.md: DECISION-071 status COMPLETE (merged ed7299d, 2026-12-16). SESSION_STATE.md: no active work; cleanup recorded (stack down, images and venv removed, deployment untouched); next action updated; pre-merge Current Task kept as Previous Task.
 - Alerts: none. Owner decisions pending: 93, 84/85, 100, 102.
+
+## 2026-12-16 - Item 85 owner decision; DECISION-072
+- DECISIONS.md: DECISION-072 added (one vector dimension per node, set by the first observed vector; Redis `{kb_id}:vector_dimension` via SET NX, no TTL, no lock; item 84 folded in as proposed; proof plan). ACCEPTED, NOT STARTED. SPRINT_BACKLOG.md: item 85 OWNER DECIDED (option b), item 84 proposed behaviour noted, headers updated. SESSION_STATE.md: decision noted, no active work, next action awaits owner go-ahead for 85 (and 84).
+- Alerts: none. Owner decisions pending: 93, 84 (explicit confirmation), 100, 102.
+
+## 2026-12-16 - Items 84 and 85 started; plan documented (DECISION-072 IN PROGRESS)
+- Owner: "yes, fix 84 and 85 together"; item 84 behaviour confirmed; owner chose status 422 over 400 for empty / over-65,536 vectors (a size differing from the node's stays 400). DECISIONS.md: DECISION-072 IN PROGRESS plus addendum (confirmation, 422, implementation plan). SPRINT_BACKLOG.md: items 84 and 85 IN PROGRESS on fix/84-85-vector-dimension, 84 wording changed 400 -> 422. SESSION_STATE.md: Current Task replaced with the six-phase plan (previous no-active-work entry demoted to Previous Task).
+- Alerts: none. Owner decisions pending: 93, 100, 102.
+
+## 2026-12-16 - Items 84 and 85: Phases 1-5 complete, verification running (DECISION-072)
+- SESSION_STATE.md: phases 1-5 marked DONE with commits (1f9b593 code and unit tests, 893ab4b live test, 4691a57 docs); phase 6 IN PROGRESS (equivalence vs main running; full suite -n 4, live suite, CI, cleanup pending); next action updated. DECISIONS.md: DECISION-072 progress line (red 13/16 failed, green 16/16, 3 regression guards; 422 body is FastAPI's flat detail shape by design). SPRINT_BACKLOG.md: items 84 and 85 now "implemented, red->green proven, verification running".
+- Alerts: none. Owner decisions pending: 93, 100, 102.
+
+## 2026-12-16 - Items 84 and 85: verification complete, PR pending (DECISION-072)
+- SESSION_STATE.md: phase 6 DONE with results (equivalence vs main 348 steps, 0 unexpected differences, 1 allowed new key `{kb_id}:vector_dimension`, allow-list commit 2841a32; full suite 1642 passed / 2 skipped / 1 xfailed / 1 failed; live 151 passed; ruff clean; deployment untouched); next action: planning commit, push, PR, CI, owner approves merge, cleanup after merge. DECISIONS.md: DECISION-072 progress line "implemented and verified, PR pending". SPRINT_BACKLOG.md: items 84 and 85 "IMPLEMENTED AND VERIFIED 2026-12-16, PR PENDING" (closes on merge, no release); new item 105 (P3, test_websocket_ping_pong parallel race, test fix only, same class as item 88).
+- Alerts: none. Owner decisions pending: 93, 100, 102.

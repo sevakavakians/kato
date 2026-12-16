@@ -4097,3 +4097,19 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-16 - PR #62 merged (d6cfbb9): items 84 and 85 CLOSED, DECISION-072 COMPLETE
 - SPRINT_BACKLOG.md: items 84 and 85 CLOSED (fixed by PR #62, merge d6cfbb9; owner approved; CI green; no release, deferred 9.0.0), earlier text kept after "Was:"; header updated. DECISIONS.md: DECISION-072 status COMPLETE (merged as d6cfbb9); header updated. SESSION_STATE.md: Current Task is now no active work with cleanup recorded (stack down, kato-livetest images removed, venv removed, assert-deployment-untouched exit 0); items 84/85 task kept as a Previous Task with its verification evidence.
 - Alerts: none. Owner decisions pending: 93, 100, 102.
+
+## 2026-12-16 - Items 89 and 90 started; plan documented (DECISION-073 IN PROGRESS)
+- Owner: "yes" to fixing 89 and 90 together; behaviour confirmed (503 STORAGE_ERROR on prediction read failures and learn insert failure; observe whose predictions cannot be read fails with a retry-safe 503). DECISIONS.md: DECISION-073 added (ACCEPTED, IN PROGRESS on fix/89-90-storage-503) with the plan. SPRINT_BACKLOG.md: items 89 and 90 IN PROGRESS, earlier text kept after "Was:". SESSION_STATE.md: Current Task replaced with the 7-phase plan (phase 1 planning DONE, rest NOT STARTED); previous no-active-work entry demoted.
+- Alerts: none. Owner decisions pending: 93, 100, 102.
+
+## 2026-12-16 - Items 89 and 90 implemented; verification running (DECISION-073)
+- Phases 1-6 DONE: code + 17 unit tests (7b3f8dc), live test with 5 tests (9c65665), docs + CHANGELOG (f1c3132). SESSION_STATE.md phases updated (7 = IN PROGRESS: red->green STOR-89-90 running; remaining equivalence vs main, full suite -n 4, live suite, CI, cleanup, delivery). DECISIONS.md: DECISION-073 progress line added, including the strict-flag deviation (opt-in `strict` on get_metadata_batch, prediction path only, to keep GET /pattern at 200 on metadata-read failure; get_precomputed_metrics_batch unchanged; GET /pattern lenient read is a follow-up candidate). SPRINT_BACKLOG.md: items 89, 90 marked implemented, verification running.
+- Owner-approved assertion changes recorded: test_recall_bound_executor total-failure test (now StorageError), test_metadata_integrity_b02 relearn metadata-read test (now 503 predictions).
+- Alerts: none. Owner decisions pending: 93, 100, 102.
+
+---
+## 2026-12-16 - Items 89 and 90 verification DONE (DECISION-073), PR pending
+- SESSION_STATE.md phase 7 -> DONE with results: red->green STOR-89-90 proven 5/5 (logs/test-runs/livetest/20261216T170239Z-STOR-89-90; first run 20261216T165748Z not proven, fixed by 5d150eb), equivalence 0 diffs/348 steps, full suite 1660 passed, live 155 passed + test_cpu_sampling_b16 flake. Next: commit planning, push, PR, merge on green CI (owner pre-approved), cleanup.
+- DECISIONS.md: DECISION-073 heading and progress line -> IMPLEMENTED AND VERIFIED, PR PENDING.
+- SPRINT_BACKLOG.md: items 89, 90 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); item 88 note: recurred (4 of 590 over 60 ms).
+- Alerts: none new (item 88 flake recurring, already tracked). Owner decisions pending: 93, 100, 102.

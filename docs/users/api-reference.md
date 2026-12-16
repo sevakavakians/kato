@@ -387,7 +387,8 @@ GET /pattern/{pattern_id}
 ```
 
 Retrieves a specific pattern by ID. A retired pattern is returned too, with
-`"retired": true`. An ID the node has no pattern for is a `404`.
+`"retired": true`. An ID the node has no pattern for is a `404`. A store that
+cannot be read (ClickHouse or Redis) is a `503 STORAGE_ERROR`, safe to repeat.
 
 **Parameters:**
 - `pattern_id`: Pattern identifier (with or without `PTRN|` prefix)

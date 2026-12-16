@@ -4113,3 +4113,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-073 heading and progress line -> IMPLEMENTED AND VERIFIED, PR PENDING.
 - SPRINT_BACKLOG.md: items 89, 90 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); item 88 note: recurred (4 of 590 over 60 ms).
 - Alerts: none new (item 88 flake recurring, already tracked). Owner decisions pending: 93, 100, 102.
+
+---
+## 2026-12-16 - PR #63 merged (items 89 and 90, DECISION-073 COMPLETE)
+- Merge commit 934e204 on main; owner pre-approved ("merge it once CI passes"), CI green (lint and security 37s, unit tests 4m52s). No release; lands in deferred 9.0.0.
+- SPRINT_BACKLOG.md: items 89, 90 -> CLOSED; new item 106 (P3: GET /pattern lenient metadata read and Redis get_frequency_batch lenient reads, same class as 89). DECISIONS.md: DECISION-073 -> COMPLETE. SESSION_STATE.md: no active work; cleanup recorded (stack down, images and venv removed, deployment untouched, exit 0).
+- Alerts: none. Owner decisions pending: 92, 93, 100, 102.

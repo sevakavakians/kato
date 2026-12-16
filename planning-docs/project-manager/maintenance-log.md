@@ -4093,3 +4093,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-16 - Items 84 and 85: verification complete, PR pending (DECISION-072)
 - SESSION_STATE.md: phase 6 DONE with results (equivalence vs main 348 steps, 0 unexpected differences, 1 allowed new key `{kb_id}:vector_dimension`, allow-list commit 2841a32; full suite 1642 passed / 2 skipped / 1 xfailed / 1 failed; live 151 passed; ruff clean; deployment untouched); next action: planning commit, push, PR, CI, owner approves merge, cleanup after merge. DECISIONS.md: DECISION-072 progress line "implemented and verified, PR pending". SPRINT_BACKLOG.md: items 84 and 85 "IMPLEMENTED AND VERIFIED 2026-12-16, PR PENDING" (closes on merge, no release); new item 105 (P3, test_websocket_ping_pong parallel race, test fix only, same class as item 88).
 - Alerts: none. Owner decisions pending: 93, 100, 102.
+
+## 2026-12-16 - PR #62 merged (d6cfbb9): items 84 and 85 CLOSED, DECISION-072 COMPLETE
+- SPRINT_BACKLOG.md: items 84 and 85 CLOSED (fixed by PR #62, merge d6cfbb9; owner approved; CI green; no release, deferred 9.0.0), earlier text kept after "Was:"; header updated. DECISIONS.md: DECISION-072 status COMPLETE (merged as d6cfbb9); header updated. SESSION_STATE.md: Current Task is now no active work with cleanup recorded (stack down, kato-livetest images removed, venv removed, assert-deployment-untouched exit 0); items 84/85 task kept as a Previous Task with its verification evidence.
+- Alerts: none. Owner decisions pending: 93, 100, 102.

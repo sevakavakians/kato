@@ -12,6 +12,11 @@ admin user, so it can take one privilege away from KATO mid-test:
                                 (OOM); reads, EXPIRE and DEL keep working.
   redis_deny_writes(prefix)     KATO may not write keys starting with `prefix`
                                 (NOPERM); every other key and every read works.
+  redis_deny_reads(prefix)      KATO may not read the data of keys starting with
+                                `prefix` (NOPERM); existence checks (EXISTS), every
+                                write and every other key work.
+  redis_deny_access(prefix)     KATO may not touch keys starting with `prefix` at
+                                all, EXISTS included (NOPERM); every other key works.
   paused(svc) / stopped(svc)    a hung store (docker pause) or a dead one.
 
 Every container touched is checked for the kato-livetest labels first, and the
@@ -131,6 +136,34 @@ class StackFaults:
     @contextmanager
     def redis_deny_writes(self, prefix: str):
         rules = ["reset", "on", f">{KATO_REDIS_PASSWORD}", "%R~*", *self.complement_patterns(prefix),
+                 "&*", "+@all"]
+        self._redis().execute_command("ACL", "SETUSER", "kato_app", *rules)
+        try:
+            yield
+        finally:
+            self.reset_redis()
+
+    @contextmanager
+    def redis_deny_reads(self, prefix: str):
+        """The mirror of redis_deny_writes: writes everywhere, reads everywhere but `prefix`.
+
+        A read of a key's data under `prefix` (GET, MGET, HMGET, ...) fails with
+        NOPERM, as a store that cannot answer that read would. EXISTS still
+        works: Redis allows a command that does not read the value with either
+        permission, and writes are granted. Use redis_deny_access to fail it too.
+        """
+        rules = ["reset", "on", f">{KATO_REDIS_PASSWORD}", "%W~*", *self.complement_patterns(prefix),
+                 "&*", "+@all"]
+        self._redis().execute_command("ACL", "SETUSER", "kato_app", *rules)
+        try:
+            yield
+        finally:
+            self.reset_redis()
+
+    @contextmanager
+    def redis_deny_access(self, prefix: str):
+        """No command may touch a key under `prefix`, EXISTS included; every other key works."""
+        rules = ["reset", "on", f">{KATO_REDIS_PASSWORD}", *self.complement_patterns(prefix),
                  "&*", "+@all"]
         self._redis().execute_command("ACL", "SETUSER", "kato_app", *rules)
         try:

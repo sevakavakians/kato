@@ -94,7 +94,7 @@ class Node:
         return {}
 
     # -- the Redis writer's part -----------------------------------------
-    def get_frequency_batch(self, names):
+    def get_frequency_batch(self, names, *, strict=False):
         self.frequency_reads.append(list(names))
         return {name: self.frequency.get(name, 0) for name in names}
 
@@ -105,7 +105,7 @@ class Node:
         processor.superkb = SimpleNamespace(
             clickhouse_writer=SimpleNamespace(ensure_visible=lambda version: None),
             redis_writer=SimpleNamespace(
-                get_global_metadata=lambda: self.totals,
+                get_global_metadata=lambda *, strict=False: self.totals,
                 get_retired_pattern_ids=lambda names: set(),
                 get_frequency_batch=self.get_frequency_batch,
             ),

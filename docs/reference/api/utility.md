@@ -44,6 +44,10 @@ GET /pattern/{pattern_id}?node_id={node_id}
 
 **Errors**:
 - `404 Not Found`: Pattern not found
+- `503 Service Unavailable` (`STORAGE_ERROR`): ClickHouse or Redis could not
+  read the pattern, its emotives and metadata, its frequency or its retirement
+  state. Nothing was written, so the request can be repeated; a store that cannot
+  answer is never reported as "not found" or as a pattern without its data.
 
 **Example**:
 

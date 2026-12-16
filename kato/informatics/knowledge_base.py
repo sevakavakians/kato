@@ -370,13 +370,15 @@ class SuperKnowledgeBase:
                 self.redis_writer.get_global_metadata().get('stats_version', 0)
             )
 
-            # Get pattern data from ClickHouse
-            pattern_data = self.clickhouse_writer.get_pattern_data(pattern)
+            # Get pattern data from ClickHouse. Strict: a failed read is a 503,
+            # not None -- which answered 404 "not found" for a stored pattern.
+            pattern_data = self.clickhouse_writer.get_pattern_data(pattern, strict=True)
             if not pattern_data:
                 return None
 
-            # Get metadata via the migration router (Redis or ClickHouse per flags)
-            pattern_metadata = self.metadata_router.get_metadata(pattern)
+            # Emotives and metadata from ClickHouse, frequency from Redis. Strict:
+            # a failed read is a 503, not a pattern without them.
+            pattern_metadata = self.metadata_router.get_metadata(pattern, strict=True)
 
             # Combine ClickHouse and Redis data
             result = {
@@ -394,6 +396,9 @@ class SuperKnowledgeBase:
 
             return result
 
+        except KatoV2Exception:
+            # StorageError keeps its 503 (see learnPattern).
+            raise
         except Exception as e:
             raise Exception(f"\nException in getPattern ({pattern}): {e}")
 

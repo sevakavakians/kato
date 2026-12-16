@@ -47,13 +47,13 @@ class MetadataRouter:
 
     # ── Reads: emotives / metadata (+ frequency) ────────────────────────
 
-    def get_metadata(self, pattern_name: str) -> dict[str, Any]:
+    def get_metadata(self, pattern_name: str, *, strict: bool = False) -> dict[str, Any]:
         """Single-pattern convenience around get_metadata_batch.
 
         Returns {name, frequency, emotives?, metadata?} matching the prior
-        RedisWriter.get_metadata contract.
+        RedisWriter.get_metadata contract. ``strict`` as in get_metadata_batch.
         """
-        batch = self.get_metadata_batch([pattern_name])
+        batch = self.get_metadata_batch([pattern_name], strict=strict)
         return batch.get(pattern_name, {'name': pattern_name, 'frequency': 0})
 
     def get_metadata_for_merge(self, pattern_name: str) -> dict[str, Any]:
@@ -93,16 +93,17 @@ class MetadataRouter:
         present, so a caller needing both does not have to query twice.
 
         Args:
-            strict: Raise StorageError when ClickHouse cannot be read, instead
-                of answering as if the patterns had no metadata row. The
-                prediction path passes True: a failed read there gave
-                predictions with no emotives behind a 200.
+            strict: Raise StorageError when ClickHouse or Redis cannot be
+                read, instead of answering as if the patterns had no metadata
+                row and frequency 0. The prediction path and GET /pattern pass
+                True: a failed read there gave predictions with no emotives, or
+                a pattern without them, behind a 200.
         """
         if not pattern_names:
             return {}
 
         ch_meta = self.clickhouse.get_pattern_metadata_batch(pattern_names, strict=strict)
-        frequencies = self.redis.get_frequency_batch(pattern_names)
+        frequencies = self.redis.get_frequency_batch(pattern_names, strict=strict)
 
         out: dict[str, dict] = {}
         for name in pattern_names:

@@ -85,6 +85,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **`GET /pattern` answers 503 when a store cannot be read.** With the pattern
+  unreadable in ClickHouse it answered `404` "not found"; with its metadata
+  unreadable, `200` without emotives or metadata; with its frequency unreadable
+  in Redis, `200` with frequency 0; with its retirement state unreadable, `500`.
+  Each is now `503 STORAGE_ERROR`. A pattern the node does not have is still a
+  `404`.
+- **A Redis read failure on the prediction path answers 503.** Unreadable
+  frequencies scored every candidate as learned once, and unreadable global
+  counters scored them against zero totals, both behind a `200`; unreadable
+  symbol statistics or retired patterns answered `500`. Each is now `503
+  STORAGE_ERROR`. A failed retirement read also makes a learn answer `503`, not
+  `500`; it is the learn's first step, before anything is written.
 - **A ClickHouse read failure on the prediction path answers 503.** With the
   node's patterns unreadable, predictions answered `200` with none; with their
   metadata unreadable, `200` with predictions whose emotives were empty; and an

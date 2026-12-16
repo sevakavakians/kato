@@ -9,6 +9,7 @@ from typing import Any
 
 from kato.exceptions import (
     DataConsistencyError,
+    KatoV2Exception,
     LearningError,
     PatternProcessingError,
     ResourceNotFoundError,
@@ -143,6 +144,10 @@ class PatternOperations:
                     'message': f'Pattern {pattern_id} not found'
                 }
 
+        except KatoV2Exception:
+            # A store that cannot answer is a 503 (StorageError); wrapped in
+            # PatternProcessingError it became a 500.
+            raise
         except Exception as e:
             raise PatternProcessingError(
                 f"Failed to retrieve pattern {pattern_id}: {str(e)}",

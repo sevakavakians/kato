@@ -1,6 +1,13 @@
 # Utility Operations API
 
-Endpoints for pattern retrieval and processor data access.
+Endpoints for pattern retrieval, symbol statistics and processor data access.
+
+## Choosing the node
+
+The pattern and symbol endpoints read one node's long-term memory, which every
+session on that node shares. Name the node with the `node_id` query parameter.
+Without it, the `X-Node-ID` request header names the node, and without either the
+node is `default_node`.
 
 ## Endpoints
 
@@ -99,6 +106,170 @@ for a service named `kato`).
 
 ```bash
 curl "http://localhost:8000/patterns/count?node_id=user_alice"
+```
+
+---
+
+### Get Symbol Statistics
+
+List every symbol in a node's learned patterns, with how often it was learned
+and how many patterns contain it.
+
+```http
+GET /symbols/stats?node_id={node_id}
+```
+
+**Parameters**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `node_id` | string (query) | No | Node identifier (see [Choosing the node](#choosing-the-node)) |
+
+**Response** (`200 OK`), after learning `[["hello", "world"], ["world"]]` twice
+and then `[["world"], ["again"]]` once:
+
+```json
+{
+  "symbols": {
+    "again": {"name": "again", "frequency": 1, "pattern_member_frequency": 1},
+    "hello": {"name": "hello", "frequency": 2, "pattern_member_frequency": 1},
+    "world": {"name": "world", "frequency": 5, "pattern_member_frequency": 2}
+  },
+  "node_id": "user_alice_kato"
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `frequency` | The symbol's occurrences in every learn. Each learn, of a new pattern or a repeat, adds the number of times the symbol occurs in that pattern. `world` occurs twice in the first pattern, learned twice (4), and once in the second (5) |
+| `pattern_member_frequency` | How many distinct patterns contain the symbol. Learning a pattern again does not change it |
+
+`symbols` is keyed by symbol and lists them in no particular order. A node with
+nothing learned answers `{"symbols": {}}`. `node_id` in the response is the
+node's storage `kb_id`, as for [Get Pattern Count](#get-pattern-count).
+
+**What changes the values**:
+- **Learn** adds to them, as above.
+- **Retire** leaves them unchanged: a retired pattern still counts.
+- **Purge** subtracts the pattern's share. A symbol left with no learned
+  occurrences disappears from the list.
+- **Clear all** (`POST /sessions/{session_id}/clear-all`) empties the list.
+
+**Errors**:
+- `503 Service Unavailable` (`STORAGE_ERROR`): Redis could not read the symbol
+  statistics. Nothing was written, so the request can be repeated; a failed read
+  is never answered as an empty list.
+
+**Example**:
+
+```bash
+curl "http://localhost:8000/symbols/stats?node_id=user_alice"
+```
+
+---
+
+### Get All Symbol Affinities
+
+List the emotive affinity of every symbol in a node: the running sum of the
+emotives the symbol was learned with.
+
+```http
+GET /symbols/affinity?node_id={node_id}
+```
+
+**Parameters**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `node_id` | string (query) | No | Node identifier (see [Choosing the node](#choosing-the-node)) |
+
+**Response** (`200 OK`), for the example below:
+
+```json
+{
+  "affinities": {
+    "hello": {"joy": 1.6},
+    "world": {"joy": 1.6}
+  },
+  "node_id": "user_alice_kato"
+}
+```
+
+**How affinity accumulates**. Each learn that carries emotives averages each
+emotive over the observations that carried it, and adds the average to every
+distinct symbol in the pattern, once per symbol however often it occurs.
+Observing `["hello", "world"]` with `{"joy": 0.8}`, then `["world"]` with
+`{"joy": 0.4}`, and learning adds `0.6` to both `hello` and `world`. Learning the
+same events again with `joy` `1.0` and `1.0` adds `1.0`, so both stand at `1.6`.
+It is a sum, not an average: it grows with every learn.
+
+- A symbol only ever learned without emotives has no entry.
+- Values are floating-point sums, so expect rounding in the last digits
+  (`0.6000000000000001`).
+- **Retire** leaves affinity unchanged.
+- **Purge** subtracts the pattern's contribution. An emotive whose sum returns
+  to zero is removed, and a symbol with no emotives left has no entry. See
+  [pattern retirement and purging](../../users/pattern-retirement.md) for when
+  the subtracted amount is an estimate.
+- **Clear all** empties the list.
+
+Setting a session's `affinity_emotive` weights pattern matching by these values;
+see [affinity-weighted pattern matching](../../users/concepts.md#affinity-weighted-pattern-matching).
+
+**Errors**:
+- `503 Service Unavailable` (`STORAGE_ERROR`): Redis could not read the
+  affinity. Nothing was written, so the request can be repeated; a failed read is
+  never answered as an empty list.
+
+**Example**:
+
+```bash
+curl "http://localhost:8000/symbols/affinity?node_id=user_alice"
+```
+
+---
+
+### Get Symbol Affinity
+
+Get the emotive affinity of one symbol.
+
+```http
+GET /symbols/{symbol}/affinity?node_id={node_id}
+```
+
+**Parameters**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `symbol` | string (path) | Yes | The symbol, URL-encoded (`VCTR\|abc` → `VCTR%7Cabc`) |
+| `node_id` | string (query) | No | Node identifier (see [Choosing the node](#choosing-the-node)) |
+
+**Response** (`200 OK`):
+
+```json
+{
+  "symbol": "world",
+  "affinity": {"joy": 1.6},
+  "node_id": "user_alice_kato"
+}
+```
+
+`affinity` is the symbol's entry from
+[Get All Symbol Affinities](#get-all-symbol-affinities). A symbol the node has
+never learned, or only learned without emotives, answers `200` with
+`"affinity": {}`.
+
+**Limitation**: a symbol that contains `/` cannot be read here. The request
+answers `404 Not Found`, even with the slash encoded as `%2F`. Read such a
+symbol from [Get All Symbol Affinities](#get-all-symbol-affinities).
+
+**Errors**:
+- `404 Not Found`: the symbol contains `/` (see above).
+- `503 Service Unavailable` (`STORAGE_ERROR`): Redis could not read the
+  affinity. Nothing was written, so the request can be repeated; a failed read is
+  never answered as an empty affinity.
+
+**Example**:
+
+```bash
+curl "http://localhost:8000/symbols/world/affinity?node_id=user_alice"
 ```
 
 ---

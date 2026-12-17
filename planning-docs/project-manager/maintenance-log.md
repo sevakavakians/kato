@@ -4244,3 +4244,27 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-077 heading -> COMPLETE, merged as 853ed77 on 2026-12-17 via PR #67; "Merged 2026-12-17" line added (CI lint and security 32 s, unit tests 5 min 41 s; cleanup done); header updated.
 - SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images wt/ref-83829db19f5f/ref-a5dac73fef11 removed, venv removed, deployment untouched, mutant commits 83829db and a5dac73 dangling); item 105 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102; open 61 (partly), 91, 97, 101, 103, 104, 108.
 **Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-17 - DECISION-078 added: item 108 symbol endpoints documentation planned
+
+**Trigger**: New Task / New Specification (owner: "Fix 108"); architectural decision (docs plus one test, no code change).
+**Files updated**:
+- DECISIONS.md: DECISION-078 added at the top (ACCEPTED, IN PROGRESS on docs/108-symbol-endpoints, docs plus one integration test, no KATO code change, no release); header updated.
+- SPRINT_BACKLOG.md: item 108 -> IN PROGRESS (DECISION-078, branch docs/108-symbol-endpoints); original text kept after "Was:"; header updated.
+- SESSION_STATE.md: new Current Task (item 108, phases 1-7, phase 1 DONE); item 105 closed state kept as Previous Task; header updated.
+**Human Alert**: No. Owner approves the merge of the PR. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+---
+
+## 2026-12-17 - Item 108 IMPLEMENTED AND VERIFIED, PR pending (DECISION-078); items 109 and 110 added
+
+**Trigger**: Task Completion (implementation and verification, PR pending); New Tasks (two defects found while documenting); Knowledge Refinement (live capture confirmed the facts read from code).
+**Files updated**:
+- DECISIONS.md: DECISION-078 status -> IMPLEMENTED AND VERIFIED, PR PENDING; Progress now records the implementation, live results (probe, new test 3/3 and red on mutant bcbdf2f, 9 live tests, 1687 passed non-live, ruff, links) and remaining steps.
+- SPRINT_BACKLOG.md: item 108 -> IMPLEMENTED AND VERIFIED, PR PENDING; items 109 (P3 bug, "/" in /symbols/{symbol}/affinity) and 110 (P3 docs accuracy, pre-existing API reference errors) added, both OPEN, awaiting the owner's go-ahead.
+- SESSION_STATE.md: Current Task phases 1-5 DONE, 6-7 NOT STARTED; next action commit, push, PR, CI, merge approval; open-items list gains 109 and 110; header updated.
+**Human Alert**: No new alert. Owner approves the merge of the PR; 109 and 110 need the owner's go-ahead. Owner decisions pending: 92, 93, 100, 102.

@@ -409,6 +409,31 @@ cannot be read (ClickHouse or Redis) is a `503 STORAGE_ERROR`, safe to repeat.
 }
 ```
 
+### Symbol Statistics and Affinity
+
+```http
+GET /symbols/stats?node_id={node_id}
+GET /symbols/affinity?node_id={node_id}
+GET /symbols/{symbol}/affinity?node_id={node_id}
+```
+
+Read what a node has learned about each symbol. Without `node_id`, the
+`X-Node-ID` header names the node, else `default_node`.
+
+- `/symbols/stats`: per symbol, `frequency` (its occurrences in every learn,
+  repeats of a pattern included) and `pattern_member_frequency` (how many
+  distinct patterns contain it).
+- `/symbols/affinity`: per symbol, the running sum of the averaged emotives it
+  was learned with, e.g. `{"world": {"joy": 1.6}}`. Symbols learned only without
+  emotives have no entry.
+- `/symbols/{symbol}/affinity`: one symbol's affinity; `{}` for a symbol with
+  none. A symbol containing `/` cannot be read this way (`404`); read it from
+  `/symbols/affinity`.
+
+Retire leaves these values unchanged, purge subtracts the pattern's share, and
+clear-all empties them. A store that cannot be read is a `503 STORAGE_ERROR`,
+safe to repeat. Details and examples: [Utility Operations API](../reference/api/utility.md#get-symbol-statistics).
+
 ### Update Session Config
 
 ```http

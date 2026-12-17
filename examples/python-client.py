@@ -147,7 +147,9 @@ class KATOClient:
     Resilience:
         The client is designed for long-running tasks and handles:
         - Session expiration: Auto-recreates the session and re-applies its
-          configuration, then retries the request
+          configuration, then retries the request. Only a 404 that says the
+          session is gone does this; a 404 for anything else (an unknown
+          pattern or metric) is raised and the session is kept
         - Network failures: Retries with exponential backoff
         - Transient errors: HTTP 502/503/504 automatic retry
 
@@ -235,7 +237,9 @@ class KATOClient:
             max_predictions: Max predictions to return (1-10000, default: 100)
             sort_symbols: Sort symbols alphabetically (default: True)
             process_predictions: Enable prediction processing (default: True)
-            auto_recreate_session: Auto-recreate session on 404 errors (default: True)
+            auto_recreate_session: Auto-recreate the session when KATO answers that
+                    it is not found or expired (default: True). Other 404s are
+                    raised without touching the session
             max_session_recreate_attempts: Max attempts to recreate session (default: 3)
 
         Raises:
@@ -335,8 +339,8 @@ class KATOClient:
         """
         Recreate the session with the stored configuration.
 
-        This is called automatically when a 404 error occurs, indicating
-        the session has expired or been lost. It also tries to copy the old
+        This is called automatically when KATO answers that the session is
+        not found (it expired or was deleted). It also tries to copy the old
         session's STM across, but the old session already answered 404, so
         in practice there is no STM to read and the new session starts empty.
         """
@@ -384,8 +388,8 @@ class KATOClient:
         """
         Internal method to make HTTP requests with automatic session recreation.
 
-        This method implements retry logic with session recreation on 404 errors.
-        If a session expires or is lost, it will:
+        This method implements retry logic with session recreation on a session
+        404 (see _is_session_not_found). If a session expires or is lost, it will:
         1. Recreate the session with the stored configuration
         2. Retry the original request against the new session
         The new session starts with an empty STM; see Resilience in the
@@ -424,9 +428,13 @@ class KATOClient:
                 return response.json()
 
             except requests.HTTPError as e:
-                # Check if this is a 404 error (session not found)
+                # Recover only when KATO says the session is gone. Any other
+                # 404 (a pattern or metric that does not exist, a path the
+                # server does not serve) is the answer to the request: raise
+                # it, and leave the session and its STM alone.
                 if (e.response.status_code == 404 and self.auto_recreate_session
-                        and not self._recovering):
+                        and not self._recovering
+                        and self._is_session_not_found(e.response, session_id_at_request)):
                     # Don't retry session lifecycle operations - recreating a
                     # session to retry its own creation or deletion is nonsense.
                     # Match only those two shapes: POST /sessions and
@@ -467,8 +475,47 @@ class KATOClient:
                     time.sleep(0.5 * (2 ** attempt))
                     continue  # Retry the request
                 else:
-                    # Not a 404 or auto-recreate disabled, re-raise
+                    # Not a session 404, or auto-recreate disabled: re-raise
                     raise
+
+    @staticmethod
+    def _is_session_not_found(response: requests.Response, session_id: str | None) -> bool:
+        """
+        Whether a 404 says the session itself is gone.
+
+        KATO reports a missing or expired session in three ways:
+        - {"error": {"code": "SESSION_NOT_FOUND", ...}} on /sessions/{id}/... paths
+          and DELETE /sessions/{id}
+        - {"detail": {"code": "SESSION_NOT_FOUND", ...}} when the session
+          expires while the request runs
+        - {"detail": "Session <id> not found..."} from GET /sessions/{id}
+
+        Every other 404 - an unknown pattern or metric, an unknown path, a
+        body that is not JSON - is not about the session.
+
+        Args:
+            response: The 404 response
+            session_id: The session id the request used
+
+        Returns:
+            True only for a session 404
+        """
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        if not isinstance(body, dict):
+            return False
+
+        error = body.get('error')
+        if isinstance(error, dict) and error.get('code') == 'SESSION_NOT_FOUND':
+            return True
+
+        detail = body.get('detail')
+        if isinstance(detail, dict):
+            return detail.get('code') == 'SESSION_NOT_FOUND'
+        return (isinstance(detail, str) and session_id is not None
+                and detail.startswith(f"Session {session_id} not found"))
 
     # ========================================================================
     # Root Endpoint

@@ -4,7 +4,7 @@
 
 ---
 
-## 2026-12-17 - DECISION-081: Examples Client Recreates the Session Only for a Session 404 (Item 113) [ACCEPTED, IN PROGRESS, NOT STARTED]
+## 2026-12-17 - DECISION-081: Examples Client Recreates the Session Only for a Session 404 (Item 113) [ACCEPTED, IMPLEMENTED AND VERIFIED 2026-12-17, PR to be opened; awaiting the owner's merge approval]
 **Owner instruction (2026-12-17)**: "Fix 113". Branch fix/113-client-session-404, one PR, the owner approves the merge. No release (lands in the deferred 9.0.0). A code fix to examples/python-client.py (the client, not the KATO server).
 
 **The bug (measured live during item 110)**: KATOClient._request treats every HTTP 404 as an expired session. It reads the old session's STM, creates a new session, replays the STM with observe(strings=event) only, backs off (0.5 s, then 1 s) and retries, up to max_session_recreate_attempts (3). A 404 unrelated to the session (get_pattern() for an unknown pattern ID, get_metric_history() for an unknown metric name) therefore swaps the session twice before the 404 is raised. Measured: 1.6 s, and the session id changed.
@@ -29,7 +29,15 @@
 
 **Confidence**: High (small, local change; three body shapes measured live; guard tests keep real recovery).
 
-**Phases**: 1 planning and documentation DONE 2026-12-17; 2 code NOT STARTED; 3 docs and CHANGELOG NOT STARTED; 4 live test NOT STARTED; 5 verification (red from main worktree, green from the branch, ruff, full and live suites) NOT STARTED; 6 delivery (push, PR, CI, owner merge approval) NOT STARTED; 7 cleanup NOT STARTED.
+**Phases**: 1 planning and documentation DONE 2026-12-17; 2 code DONE 2026-12-17 (dc0cb6e); 3 docs and CHANGELOG DONE 2026-12-17 (dc0cb6e); 4 live test DONE 2026-12-17 (13f9206, f81c930); 5 verification DONE 2026-12-17; 6 delivery (push, PR, CI, owner merge approval) NOT STARTED; 7 cleanup NOT STARTED.
+
+**Implemented and verified 2026-12-17** (all on the isolated kato-livetest stack, 127.0.0.1:18000; the deployment on :8000 was not touched)
+- Commits on fix/113-client-session-404: dc0cb6e (the fix: KATOClient._is_session_not_found, the _request change, docstrings, examples/README.md, CHANGELOG Fixed entry), 13f9206 (live test tests/tests/live/test_client_session_404_113.py), f81c930 (mid-request guard test).
+- The three session-404 bodies were each measured live: {"error": {"code": "SESSION_NOT_FOUND"}} from the middleware; {"detail": {"code": "SESSION_NOT_FOUND"}} when a session is deleted during a request (deleted during a 400-observation observe-sequence; recorded in each of three runs); {"detail": "Session <id> not found or expired"} from GET /sessions/{id}. _request recreates the session only for these; every other 404 is raised at once and the session and its STM are kept.
+- RED (clean git worktree of main with only the new test copied in, since red_green.sh swaps server images but the code under test is the client): 8 tests, 3 failed, 5 passed, 0 errors, 0 skips; all 3 failures carry [BUG-CLIENT-113]: a pattern 404 replaced the session (1.59 s), the learned pattern's emotives were [] instead of [{"joy": 0.5}], a metric 404 replaced the session (1.55 s).
+- GREEN (the branch): 8/8 passed. Guards pass on both: a session deleted on the server is recovered for observe, get_stm, get_session_info (detail-string body), with its configuration, and mid-request.
+- Full suite (-n 4, live excluded): 1687 passed, 2 skipped, 1 xfailed, same as main. Live suite: 208 passed (200 plus the 8 new). ruff (CI scope) passes.
+- Follow-up (noted on item 113, no new item): kato-lm's client, kato-notebooks/kato-lm/tools/kato_client.py:461, has the same every-404 recovery logic. Separate repository, not changed; awaits the owner's decision.
 
 ---
 

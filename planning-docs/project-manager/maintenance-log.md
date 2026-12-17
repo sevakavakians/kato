@@ -4316,3 +4316,14 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No. Owner decisions pending: 92, 93, 100, 102, 111.
 
 ---
+
+## 2026-12-17 - Plan recorded: items 104 and 110 (DECISION-080)
+
+**Trigger**: New Task / New Specification (planning stage).
+**Files updated**:
+- DECISIONS.md: DECISION-080 added (ACCEPTED, IN PROGRESS): plan for item 104 (branch docs/104-doc-drift) and item 110 (branch docs/110-api-docs-accuracy), two PRs, docs-only, no release, live-verified on kato-livetest, deployment untouched.
+- SPRINT_BACKLOG.md: items 104 and 110 marked IN PROGRESS.
+- SESSION_STATE.md: Current Task replaced with the 104/110 plan; item 109 closure kept as Previous Task.
+**Human Alert**: No. Each merge needs the owner's approval. Owner decisions pending: 92, 93, 100, 102, 111.
+
+---

@@ -4351,3 +4351,15 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114. Open: 61 (partly), 91, 97, 101, 103, 112, 113.
 
 ---
+
+## 2026-12-17 - DECISION-081 added: item 113 examples client session 404 fix planned
+
+**Trigger**: New Task / Architectural Decision (owner said "Fix 113").
+**Files updated**:
+- DECISIONS.md: DECISION-081 added (bug, fix, live red/green proof plan, alternatives, confidence, phases); header line updated.
+- SPRINT_BACKLOG.md: item 113 -> IN PROGRESS, pointing at DECISION-081 (branch fix/113-client-session-404); earlier text kept after "Was:".
+- SESSION_STATE.md: Current Task = item 113 (phases 1 DONE, 2-7 NOT STARTED); prior task kept as Previous Task.
+**Notes**: Code fix to examples/python-client.py only; one PR, owner approves the merge; no release (deferred 9.0.0). Red must run from a clean worktree of main because red_green.sh swaps only server images. Nothing committed.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114.
+
+---

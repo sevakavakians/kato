@@ -956,8 +956,9 @@ class KATOClient:
         Get cumulative emotive affinity for a single symbol.
 
         Args:
-            symbol: Symbol name. Safe to pass symbols containing '|'
-                (e.g. 'VCTR|abc123') - the value is URL-encoded for you.
+            symbol: Symbol name. Any symbol is safe, including ones
+                containing '|' or '/' (e.g. 'VCTR|abc123', 'a/b') - the
+                value is URL-encoded for you.
 
         Returns:
             Result with symbol, affinity and node_id

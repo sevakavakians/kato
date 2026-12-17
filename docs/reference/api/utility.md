@@ -238,7 +238,7 @@ GET /symbols/{symbol}/affinity?node_id={node_id}
 **Parameters**:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `symbol` | string (path) | Yes | The symbol, URL-encoded (`VCTR\|abc` → `VCTR%7Cabc`) |
+| `symbol` | string (path) | Yes | The symbol, URL-encoded (`VCTR\|abc` → `VCTR%7Cabc`). A `/` in it may be encoded (`%2F`) or not |
 | `node_id` | string (query) | No | Node identifier (see [Choosing the node](#choosing-the-node)) |
 
 **Response** (`200 OK`):
@@ -256,12 +256,12 @@ GET /symbols/{symbol}/affinity?node_id={node_id}
 never learned, or only learned without emotives, answers `200` with
 `"affinity": {}`.
 
-**Limitation**: a symbol that contains `/` cannot be read here. The request
-answers `404 Not Found`, even with the slash encoded as `%2F`. Read such a
-symbol from [Get All Symbol Affinities](#get-all-symbol-affinities).
+Every symbol can be read, including one that contains `/`: everything between
+`/symbols/` and the final `/affinity` is the symbol. `a/b` can be sent as
+`/symbols/a%2Fb/affinity` or `/symbols/a/b/affinity`, and
+`http://example.com/p` as `/symbols/http%3A%2F%2Fexample.com%2Fp/affinity`.
 
 **Errors**:
-- `404 Not Found`: the symbol contains `/` (see above).
 - `503 Service Unavailable` (`STORAGE_ERROR`): Redis could not read the
   affinity. Nothing was written, so the request can be repeated; a failed read is
   never answered as an empty affinity.

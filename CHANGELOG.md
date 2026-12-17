@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **`GET /symbols/{symbol}/affinity` reads any symbol, including one with a
+  `/`.** It answered `404 Not Found` for a symbol containing `/` (a URL, a file
+  path, a fraction), even with the slash encoded as `%2F`, and for the empty
+  symbol, which observe accepts. The symbol is now everything between
+  `/symbols/` and the final `/affinity`, so `a/b` can be sent as `a%2Fb` or
+  `a/b`.
 - **The pattern-count and symbol endpoints answer 503 when a store cannot be
   read.** `GET /patterns/count` answered `200` with `pattern_count: 0` when
   ClickHouse could not count, the same as a node with no patterns; `GET
@@ -405,9 +411,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Operations API reference: what `frequency`, `pattern_member_frequency` and
   affinity count, how learn, retire, purge and clear-all change them, and their
   `503 STORAGE_ERROR`. The page also says how the pattern and symbol endpoints
-  choose a node: `node_id`, else the `X-Node-ID` header, else `default_node`. A
-  symbol containing `/` cannot be read through `/symbols/{symbol}/affinity`
-  (`404`); `/symbols/affinity` lists it.
+  choose a node: `node_id`, else the `X-Node-ID` header, else `default_node`.
 
 ## [8.1.0] - 2026-12-07
 

@@ -92,13 +92,16 @@ Performance monitoring and operational metrics.
 - `GET /connection-pools` - Connection pool health
 
 ### Utility Operations
-Pattern retrieval and processor data access.
+Pattern retrieval, symbol statistics and processor data access.
 
 **See**: [utility.md](utility.md)
 
 **Endpoints**:
 - `GET /pattern/{pattern_id}` - Get specific pattern by ID
 - `GET /patterns/count` - Count patterns learned for a node
+- `GET /symbols/stats` - Learn frequency and pattern count of every symbol in a node
+- `GET /symbols/affinity` - Emotive affinity of every symbol in a node
+- `GET /symbols/{symbol}/affinity` - Emotive affinity of one symbol
 - `GET /sessions/{session_id}/percept-data` - Get session percept data
 - `GET /sessions/{session_id}/cognition-data` - Get session cognition data
 

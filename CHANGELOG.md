@@ -399,6 +399,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The worker-topology tests skip instead of cloning the deployment's KATO
   container unless `KATO_TOPOLOGY_ALLOW_DEPLOYMENT=1`.
 
+### Documentation
+- **The symbol endpoints are documented.** `GET /symbols/stats`,
+  `GET /symbols/affinity` and `GET /symbols/{symbol}/affinity` are in the Utility
+  Operations API reference: what `frequency`, `pattern_member_frequency` and
+  affinity count, how learn, retire, purge and clear-all change them, and their
+  `503 STORAGE_ERROR`. The page also says how the pattern and symbol endpoints
+  choose a node: `node_id`, else the `X-Node-ID` header, else `default_node`. A
+  symbol containing `/` cannot be read through `/symbols/{symbol}/affinity`
+  (`404`); `/symbols/affinity` lists it.
+
 ## [8.1.0] - 2026-12-07
 
 ### Added

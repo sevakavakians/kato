@@ -4268,3 +4268,14 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SPRINT_BACKLOG.md: item 108 -> IMPLEMENTED AND VERIFIED, PR PENDING; items 109 (P3 bug, "/" in /symbols/{symbol}/affinity) and 110 (P3 docs accuracy, pre-existing API reference errors) added, both OPEN, awaiting the owner's go-ahead.
 - SESSION_STATE.md: Current Task phases 1-5 DONE, 6-7 NOT STARTED; next action commit, push, PR, CI, merge approval; open-items list gains 109 and 110; header updated.
 **Human Alert**: No new alert. Owner approves the merge of the PR; 109 and 110 need the owner's go-ahead. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-17 - Item 108 CLOSED: PR #68 merged as 59a1b88 (DECISION-078 COMPLETE)
+
+**Trigger**: Task Completion / Milestone (merge, cleanup).
+**Files updated**:
+- SPRINT_BACKLOG.md: item 108 -> CLOSED (PR #68, merge 59a1b88, owner pre-approved the merge on CI, CI green on the first attempt, docs plus one test, no release); earlier text kept after "Was:".
+- DECISIONS.md: DECISION-078 heading -> COMPLETE, merged as 59a1b88 on 2026-12-17 via PR #68; "Merged 2026-12-17" line added (CI lint and security 32 s, unit tests 4 min 37 s; cleanup done).
+- SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images wt/ref-bcbdf2f855fe removed, venv removed, deployment untouched, mutant bcbdf2f dangling); item 108 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102; open 61 (partly), 91, 97, 101, 103, 104, 109, 110.
+**Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.

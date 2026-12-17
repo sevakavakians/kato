@@ -19,6 +19,7 @@ run is this file executed in a worktree of the unfixed commit (see the PR).
 """
 
 import importlib.util
+import threading
 import time
 from pathlib import Path
 
@@ -145,6 +146,47 @@ def test_a_deleted_session_is_recovered_for_session_info(client, live_stack):
 
     assert client._session_id != first
     assert info["session_id"] == client._session_id
+
+
+def _session_404_body(body) -> str | None:
+    """Which of KATO's session-404 bodies this is, or None."""
+    error, detail = body.get("error"), body.get("detail")
+    if isinstance(error, dict) and error.get("code") == "SESSION_NOT_FOUND":
+        return "error.code"
+    if isinstance(detail, dict) and detail.get("code") == "SESSION_NOT_FOUND":
+        return "detail.code"
+    return None
+
+
+def test_a_session_deleted_during_a_request_is_recovered(client, live_stack):
+    """A session deleted while its observe-sequence runs is a 404 whose body is
+    {"detail": {"code": "SESSION_NOT_FOUND", ...}} (the request already passed
+    the session check). The client recovers and replays the sequence."""
+    seen = []
+    send = client._http_session.request
+
+    def recording(method, url, **kwargs):
+        response = send(method, url, **kwargs)
+        if response.status_code == 404:
+            seen.append(response.json())
+        return response
+
+    client._http_session.request = recording
+    first = client._session_id
+    observations = [{"strings": [f"s{i}"]} for i in range(400)]
+    worker = threading.Thread(target=lambda: client.observe_sequence(observations))
+    worker.start()
+    time.sleep(0.3)
+    deleted = live_stack.http.delete(f"{live_stack.base_url}/sessions/{first}", timeout=30)
+    worker.join(timeout=240)
+
+    assert deleted.status_code == 200, deleted.text
+    assert not worker.is_alive()
+    assert seen, "the client never saw the session's 404"
+    assert all(_session_404_body(body) for body in seen), seen
+    print("404 bodies the client saw:", seen)
+    assert client._session_id != first
+    assert len(client.get_stm()["stm"]) == len(observations)
 
 
 def test_a_recovered_session_keeps_its_configuration(live_stack):

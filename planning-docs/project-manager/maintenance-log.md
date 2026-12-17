@@ -4351,3 +4351,27 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114. Open: 61 (partly), 91, 97, 101, 103, 112, 113.
 
 ---
+
+## 2026-12-17 - DECISION-081 added: item 113 examples client session 404 fix planned
+
+**Trigger**: New Task / Architectural Decision (owner said "Fix 113").
+**Files updated**:
+- DECISIONS.md: DECISION-081 added (bug, fix, live red/green proof plan, alternatives, confidence, phases); header line updated.
+- SPRINT_BACKLOG.md: item 113 -> IN PROGRESS, pointing at DECISION-081 (branch fix/113-client-session-404); earlier text kept after "Was:".
+- SESSION_STATE.md: Current Task = item 113 (phases 1 DONE, 2-7 NOT STARTED); prior task kept as Previous Task.
+**Notes**: Code fix to examples/python-client.py only; one PR, owner approves the merge; no release (deferred 9.0.0). Red must run from a clean worktree of main because red_green.sh swaps only server images. Nothing committed.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114.
+
+---
+
+## 2026-12-17 - DECISION-081 implemented and verified: item 113 examples client session 404
+
+**Trigger**: Task Completion (implementation and verification phases) / Knowledge Refinement (three session-404 body shapes measured live).
+**Files updated**:
+- DECISIONS.md: DECISION-081 marked IMPLEMENTED AND VERIFIED; phases 2-5 DONE, 6-7 NOT STARTED; commits, red/green numbers, suite counts and the kato-lm follow-up recorded.
+- SPRINT_BACKLOG.md: item 113 -> IMPLEMENTED AND VERIFIED, PR to be opened, awaiting the owner's merge approval; kato-lm follow-up added as a note on the item (not a new item); header updated.
+- SESSION_STATE.md: Current Task rewritten (next action: open PR, watch CI, cleanup, await merge approval); planning-only entry kept as Previous Task.
+**Notes**: Red from a clean worktree of main 3 of 8 failed, all [BUG-CLIENT-113]; green 8/8; full suite 1687 passed; live suite 208 passed; ruff clean. Commits dc0cb6e, 13f9206, f81c930. Deployment on :8000 untouched. Nothing committed by this agent. kato-lm client (kato-notebooks/kato-lm/tools/kato_client.py:461) has the same logic; separate repo, awaits owner decision.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the merge of item 113's PR and the kato-lm follow-up.
+
+---

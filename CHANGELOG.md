@@ -85,6 +85,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **The example Python client recreates its session only when KATO says the
+  session is gone.** `examples/python-client.py` treated every `404` as an
+  expired session, so `get_pattern()` for an unknown ID, or
+  `get_metric_history()` for an unknown metric, opened a new session twice,
+  backed off and only then raised the `404`. The client's session changed
+  under the caller, the STM it copied across lost its emotives (the next learn
+  stored a pattern without them), and the old sessions stayed on the server
+  until their TTL. Those `404`s are now raised at once and the session is
+  kept. A `404` whose body says the session is not found is recovered as
+  before.
 - **`GET /symbols/{symbol}/affinity` reads any symbol, including one with a
   `/`.** It answered `404 Not Found` for a symbol containing `/` (a URL, a file
   path, a fraction), even with the slash encoded as `%2F`, and for the empty

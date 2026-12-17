@@ -24,7 +24,9 @@ Verify services are available:
 - Transparent session management: one client == one session, created for you
 - Session recovery: if the session expires, auto-recreates it with the same
   configuration and retries the request. The STM is not recovered - the
-  server has already discarded it - so the new session starts empty
+  server has already discarded it - so the new session starts empty. Only a
+  404 that says the session is gone triggers this; any other 404 (an unknown
+  pattern or metric) is raised and the session is kept
 - Observation processing (text, vectors, emotives, metadata)
 - Pattern learning and prediction retrieval
 - Node-scoped pattern and symbol introspection

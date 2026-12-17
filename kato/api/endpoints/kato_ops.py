@@ -247,10 +247,16 @@ async def get_all_symbol_stats(
         raise HTTPException(status_code=500, detail=f"Symbol stats retrieval failed: {str(e)}")
 
 
-@router.get("/symbols/{symbol}/affinity", response_model=SymbolAffinityResponse)
+# {symbol:path}, not {symbol}: a symbol may contain "/" (a URL, a file path, a
+# fraction) or be empty, and Starlette decodes %2F into "/" before routing, so
+# a single-segment parameter answered 404 for such a symbol however it was
+# sent. The parameter takes everything between /symbols/ and the final
+# /affinity; /symbols/affinity and /symbols/stats have no such segment and
+# keep their own routes.
+@router.get("/symbols/{symbol:path}/affinity", response_model=SymbolAffinityResponse)
 async def get_symbol_affinity(
     request: Request,
-    symbol: str = Path(..., description="Symbol name"),
+    symbol: str = Path(..., description="Symbol name, URL-encoded; may contain '/'"),
     node_id: str | None = Query(None, description="Node identifier")
 ):
     """

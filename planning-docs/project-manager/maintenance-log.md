@@ -4213,3 +4213,23 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.
 
 ---
+
+## 2026-12-17 - DECISION-077 added: item 105 test_websocket_ping_pong fix planned
+
+**Trigger**: New Task / New Specification (owner: "Fix 105"); architectural decision (test-only approach).
+**Files updated**:
+- DECISIONS.md: DECISION-077 added at the top (ACCEPTED, IN PROGRESS on fix/105-websocket-ping-pong, test-only, no release); header updated.
+- SPRINT_BACKLOG.md: item 105 -> IN PROGRESS (DECISION-077, branch fix/105-websocket-ping-pong); original text kept after "Was:"; header updated.
+- SESSION_STATE.md: new Current Task (item 105, phases 1-8, phase 1 DONE); item 88 closed state kept as Previous Task; header updated.
+**Human Alert**: No. Owner approves the merge of the PR. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-17 - Item 105 IMPLEMENTED AND VERIFIED, PR pending (DECISION-077)
+
+**Trigger**: Task Completion (implementation and verification), Knowledge Refinement (cause confirmed: next message after ping was session.created 5/5).
+**Files updated**:
+- DECISIONS.md: DECISION-077 heading -> IMPLEMENTED AND VERIFIED, PR PENDING; progress line with commit e0087de, R1 5/5, G1 20/20 twice, R2 mutants 83829db and a5dac73 3/3 each, suite 1685 passed; header updated.
+- SPRINT_BACKLOG.md: item 105 -> IMPLEMENTED AND VERIFIED, PR PENDING (closes on merge, no release); header updated.
+- SESSION_STATE.md: phases 2-6 DONE; phases 7-8 NOT STARTED; next = open PR, await CI and the owner's merge approval, then cleanup; header updated. Open-items lists unchanged.
+**Human Alert**: No. Owner approves the merge of this PR. Owner decisions pending: 92, 93, 100, 102.

@@ -4303,3 +4303,16 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: Owner decision needed on item 111 (the empty symbol). Owner decisions pending: 92, 93, 100, 102, 111.
 
 ---
+
+---
+
+## 2026-12-17 - Item 109 CLOSED: PR #69 merged as 45f51bd (DECISION-079 COMPLETE)
+
+**Trigger**: Task Completion / Milestone (merge, cleanup).
+**Files updated**:
+- SPRINT_BACKLOG.md: item 109 -> CLOSED (PR #69, merge 45f51bd, owner pre-approved the merge on CI, CI green on the first attempt, code fix, no release); earlier text kept after "Was:".
+- DECISIONS.md: DECISION-079 heading -> COMPLETE, merged as 45f51bd on 2026-12-17 via PR #69; "Merged 2026-12-17" line added (CI lint and security 23 s, unit tests 4 min 23 s; cleanup done).
+- SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images wt/ref-49fc80f9d9f1/ref-b8d27ab5ac3c removed, venv removed, deployment untouched); item 109 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102, 111; open 61 (partly), 91, 97, 101, 103, 104, 110. Open items left unchanged.
+**Human Alert**: No. Owner decisions pending: 92, 93, 100, 102, 111.
+
+---

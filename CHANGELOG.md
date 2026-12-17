@@ -412,6 +412,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   affinity count, how learn, retire, purge and clear-all change them, and their
   `503 STORAGE_ERROR`. The page also says how the pattern and symbol endpoints
   choose a node: `node_id`, else the `X-Node-ID` header, else `default_node`.
+- **The first-session tutorial matches KATO.** Every step was run against a
+  live KATO. The health, session and observe responses it shows are KATO's,
+  step 7's averaged `energy` is 0.25 (it said 0.43), the predictions name the
+  pattern the tutorial learns, and the two "Common Patterns" examples run as
+  written. The developer docs show KATO's learning code (`data-flow.md`,
+  `code-organization.md`, and a `memory_profiler` example that runs) instead of
+  an invented `Pattern(..., emotive_profile=...)` signature.
 
 ## [8.1.0] - 2026-12-07
 

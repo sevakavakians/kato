@@ -228,24 +228,26 @@ representations/
 
 **Key Classes**:
 ```python
-# Pattern representation
+# Pattern representation (pattern.py): a pattern's events and identity
 class Pattern:
-    pattern_name: str
-    length: int
-    events: list[list[str]]
-    emotive_profile: dict
-    metadata: dict
+    def __init__(self, pattern_data):
+        self.pattern_data = list(pattern_data)                 # events, each a list of symbols
+        self.length = sum(len(x) for x in self.pattern_data)   # symbols, not events
+        self.name = sha1(f'{self.pattern_data}'.encode()).hexdigest()  # bare hash, no PTRN|
 
-# Prediction structure
-class Prediction:
-    past: list[list[str]]
-    present: list[list[str]]
-    future: list[list[str]]
-    missing: list[list[str]]
-    extras: list[list[str]]
-    similarity: float
-    metrics: dict
+# Prediction structure (prediction.py): one matched pattern, as a dict
+class Prediction(dict):
+    def __init__(self, _pattern, matching_intersection, past, present, missing, extras,
+                 similarity, number_of_blocks, fuzzy_matches=None, stm_events=None,
+                 weighted_similarity=None, alignment=None): ...
 ```
+
+A `Pattern` holds no frequency, emotives or metadata: those are stored beside
+it (Redis and ClickHouse's `patterns_metadata`) and read when a prediction is
+built. `repr()` shows the name as `PTRN|<hash>`; storage uses the bare hash. A
+`Prediction`'s keys (`past`, `present`, `future`, `missing`, `extras`,
+`similarity`, `potential` and the other metrics) are listed in the
+[Prediction Object Reference](../reference/prediction-object.md).
 
 ### kato/exceptions/ - Exception Hierarchy
 

@@ -406,6 +406,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container unless `KATO_TOPOLOGY_ALLOW_DEPLOYMENT=1`.
 
 ### Documentation
+- **`GET /pattern/{pattern_id}` and the error responses are documented as KATO
+  sends them.** The pattern is in `pattern.pattern`, beside a `status`; its
+  events are `pattern_data`, its emotives a list (one object per observation
+  that carried emotives, the newest `persistence` kept), and `node_id` is the
+  node's `kb_id`. The pages showed a flat object with `data`, emotives as
+  per-emotive arrays and `session_id` or `kb_id` fields. Errors are documented
+  as the five body shapes KATO uses: the KATO error envelope (`type`, `code`,
+  `message`, `recoverable`, `context`), the `SESSION_NOT_FOUND` body, FastAPI's
+  422 body, and the two `detail` forms. The pages claimed one shared format and
+  a 503 meaning "Processor not initialized". The purge page's "What purge cannot
+  recover" no longer refers to "this version".
 - **The symbol endpoints are documented.** `GET /symbols/stats`,
   `GET /symbols/affinity` and `GET /symbols/{symbol}/affinity` are in the Utility
   Operations API reference: what `frequency`, `pattern_member_frequency` and

@@ -22,35 +22,57 @@ GET /pattern/{pattern_id}?node_id={node_id}
 **Parameters**:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `pattern_id` | string (path) | Yes | Pattern ID (PTRN\|hash) |
-| `node_id` | string (query) | No | Node identifier |
+| `pattern_id` | string (path) | Yes | Pattern name: the bare hash, or `PTRN\|` and the hash (send the `\|` as `%7C`) |
+| `node_id` | string (query) | No | Node identifier (see [Choosing the node](#choosing-the-node)) |
 
-**Response** (`200 OK`):
+**Response** (`200 OK`): the pattern sits inside `pattern.pattern`, next to a
+`status`. A pattern learned three times, with emotives on its first event and
+`source` metadata:
 
 ```json
 {
   "pattern": {
-    "name": "PTRN|abc123def456...",
-    "data": [
-      ["login"],
-      ["view_dashboard"],
-      ["logout"]
-    ],
-    "frequency": 5,
-    "emotives": {
-      "confidence": [0.8, 0.9, 0.7, 0.85, 0.82]
-    },
-    "metadata": {
-      "source": ["web", "mobile"],
-      "version": ["1.0"]
+    "status": "okay",
+    "pattern": {
+      "name": "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557",
+      "pattern_data": [
+        ["login"],
+        ["view_dashboard"],
+        ["logout"]
+      ],
+      "length": 3,
+      "frequency": 3,
+      "emotives": [
+        {"confidence": 0.8},
+        {"confidence": 0.85},
+        {"confidence": 0.9}
+      ],
+      "metadata": {
+        "source": ["mobile", "web"]
+      },
+      "retired": false
     }
   },
-  "node_id": "user_alice"
+  "node_id": "user_alice_kato"
 }
 ```
 
+| Field | Description |
+|-------|-------------|
+| `pattern.status` | `"okay"` |
+| `pattern.pattern.name` | `PTRN\|` and the hash, in whichever form the pattern was asked for |
+| `pattern.pattern.pattern_data` | The events, oldest first, each a list of symbols |
+| `pattern.pattern.length` | The number of symbols (not events) |
+| `pattern.pattern.frequency` | How many times the pattern was learned |
+| `pattern.pattern.emotives` | The emotives window: one object per observation that carried emotives, oldest first, keeping the newest `persistence` entries. Predictions report its per-emotive average |
+| `pattern.pattern.metadata` | Each key's values: the set union of every learn, sorted |
+| `pattern.pattern.retired` | `true` for a retired pattern, which is still returned |
+| `node_id` | The node's `kb_id` (`{node_id}_kato`) |
+
 **Errors**:
-- `404 Not Found`: Pattern not found
+- `404 Not Found`: the node has no pattern of that name.
+  `{"detail": "Pattern afd6d60dae412df84351dde7ecfd8c223ddc3557 not found"}`
+  (the name as it was sent)
 - `503 Service Unavailable` (`STORAGE_ERROR`): ClickHouse or Redis could not
   read the pattern, its emotives and metadata, its frequency or its retirement
   state. Nothing was written, so the request can be repeated; a store that cannot
@@ -59,7 +81,7 @@ GET /pattern/{pattern_id}?node_id={node_id}
 **Example**:
 
 ```bash
-curl "http://localhost:8000/pattern/PTRN|abc123def456...?node_id=user_alice"
+curl "http://localhost:8000/pattern/afd6d60dae412df84351dde7ecfd8c223ddc3557?node_id=user_alice"
 ```
 
 ---
@@ -391,29 +413,35 @@ GET /sessions/{session_id}/cognition-data
 
 ### Pattern Object
 
+What `GET /pattern/{pattern_id}` returns in `pattern.pattern`:
+
 ```json
 {
   "name": "PTRN|<sha1_hash>",
-  "data": [
+  "pattern_data": [
     ["event1_symbol1", "event1_symbol2"],
     ["event2_symbol1"],
     ["event3_symbol1", "event3_symbol2", "event3_symbol3"]
   ],
+  "length": 6,
   "frequency": 5,
-  "emotives": {
-    "emotive_name": [value1, value2, ..., valueN]
-  },
+  "emotives": [
+    {"emotive_name": 0.8},
+    {"emotive_name": 0.9, "another_emotive": -0.3}
+  ],
   "metadata": {
     "key": ["unique", "values", "list"]
-  }
+  },
+  "retired": false
 }
 ```
 
 ### Pattern Name
 
-Format: `PTRN|<sha1_hash>`
+Format: `PTRN|<sha1_hash>`. The API reports names this way; the stores keep the
+bare hash, and `GET /pattern/{pattern_id}` takes either form.
 
-**Example**: `PTRN|a1b2c3d4e5f6...`
+**Example**: `PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557`
 
 **Hash Computation**:
 ```python
@@ -448,16 +476,16 @@ frequency=100 # Learned 100 times (very common)
 
 ### Pattern Emotives
 
-Rolling window of emotive values:
+A rolling window: one object per observation that carried emotives, oldest
+first. Each learn appends its observations' emotives, and the window keeps the
+newest `persistence` entries (default: 5). Learning the same two-event pattern
+four times, each event with one value of `e`:
 
 ```json
-{
-  "happiness": [0.8, 0.9, 0.7, 0.85, 0.82],
-  "urgency": [-0.3, -0.2, -0.4, -0.1, -0.25]
-}
+[{"e": 1.2}, {"e": 2.1}, {"e": 2.2}, {"e": 3.1}, {"e": 3.2}]
 ```
 
-Window size controlled by `persistence` parameter (default: 5).
+Predictions report the window's average per emotive.
 
 ### Pattern Metadata
 
@@ -483,15 +511,15 @@ import requests
 # Get all patterns for a node
 # (Requires iterating through known pattern IDs)
 
-pattern_id = "PTRN|abc123..."
+pattern_id = "afd6d60dae412df84351dde7ecfd8c223ddc3557"
 response = requests.get(
     f"http://localhost:8000/pattern/{pattern_id}",
     params={"node_id": "user_alice"}
 )
 
-pattern = response.json()["pattern"]
+pattern = response.json()["pattern"]["pattern"]
 print(f"Frequency: {pattern['frequency']}")
-print(f"Events: {len(pattern['data'])}")
+print(f"Events: {len(pattern['pattern_data'])}")
 ```
 
 ### 2. Debugging Observations
@@ -548,7 +576,7 @@ def get_pattern(pattern_id, node_id):
             f"http://localhost:8000/pattern/{pattern_id}",
             params={"node_id": node_id}
         )
-        pattern_cache[key] = response.json()["pattern"]
+        pattern_cache[key] = response.json()["pattern"]["pattern"]
     return pattern_cache[key]
 ```
 

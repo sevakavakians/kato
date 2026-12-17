@@ -391,23 +391,32 @@ Retrieves a specific pattern by ID. A retired pattern is returned too, with
 cannot be read (ClickHouse or Redis) is a `503 STORAGE_ERROR`, safe to repeat.
 
 **Parameters:**
-- `pattern_id`: Pattern identifier (with or without `PTRN|` prefix)
+- `pattern_id`: Pattern identifier (with or without `PTRN|` prefix; send the `|` as `%7C`)
+- `node_id` (query, optional): the node; else the `X-Node-ID` header, else the default node
 
-**Response Model: `PatternResponse`**
+**Response Model: `PatternResponse`**: the pattern is in `pattern.pattern`.
+`emotives` is the rolling window, one object per observation that carried
+emotives, and `metadata` holds each key's values as a sorted set union.
 ```json
 {
   "pattern": {
-    "name": "abc123def456789012345678901234567890abcd",
-    "pattern_data": [["a"], ["b", "c"]],
-    "frequency": 3,
-    "emotives": {"confidence": [0.8, 0.7, 0.9]},  // Rolling window arrays per emotive
-    "metadata": {"book": ["Alice", "Wonderland"], "chapter": ["1", "2"]},  // Unique string lists
-    "length": 3,
-    "retired": false
+    "status": "okay",
+    "pattern": {
+      "name": "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557",
+      "pattern_data": [["login"], ["view_dashboard"], ["logout"]],
+      "length": 3,
+      "frequency": 3,
+      "emotives": [{"confidence": 0.8}, {"confidence": 0.85}, {"confidence": 0.9}],
+      "metadata": {"source": ["mobile", "web"]},
+      "retired": false
+    }
   },
-  "session_id": "primary"
+  "node_id": "user_alice_kato"
 }
 ```
+
+The 404 body is `{"detail": "Pattern <pattern_id> not found"}`. Field by
+field: [Utility Operations API](../reference/api/utility.md#get-pattern-by-id).
 
 ### Symbol Statistics and Affinity
 
@@ -673,26 +682,45 @@ All WebSocket responses follow this format:
 
 ## Error Responses
 
-All errors follow a consistent format:
+Errors come in five body shapes. Tell them apart by the top-level key, `error`
+or `detail`, and for `detail` by its type:
 
-```json
-{
-  "error": {
-    "code": "ERROR_CODE",
-    "message": "Human-readable error message",
-    "details": {
-      // Additional error context
+- **KATO errors**: `{"error": {"type", "code", "message", "recoverable", "context", "timestamp"}}`,
+  sometimes with `recovery_suggestions`. For example `STORAGE_ERROR` (503) and
+  `RETIRED_PATTERN` (409):
+  ```json
+  {
+    "error": {
+      "type": "StorageError",
+      "code": "STORAGE_ERROR",
+      "message": "Could not read pattern afd6d60dae412df84351dde7ecfd8c223ddc3557 of user_alice_kato: ...",
+      "recoverable": true,
+      "context": {"storage_type": "clickhouse", "operation": "read patterns_data", "resource_id": "user_alice_kato"},
+      "timestamp": 1797538912.307153,
+      "recovery_suggestions": {"actions": ["Retry the same request; it is safe to repeat", "..."],
+                               "retry_recommended": true, "retry_delay_seconds": 1.0}
     }
-  },
-  "status": 400
-}
-```
+  }
+  ```
+- **Unknown or expired session** on a `/sessions/{session_id}/...` path (404):
+  `{"error": {"code": "SESSION_NOT_FOUND", "message": "Session ... not found or expired", "session_id": "..."}}`
+- **Request validation** (422), FastAPI's body, one entry per problem:
+  `{"detail": [{"type": "list_type", "loc": ["body", "strings"], "msg": "Input should be a valid list", "input": "hello"}]}`
+- **Structured 400**: `{"detail": {...}}`, for a vector dimension mismatch
+  (`"error": "VectorDimensionError"`) or an invalid configuration
+  (`"error": "Configuration validation failed"`, with `validation_errors` per setting)
+- **Message**: `{"detail": "<message>"}`, for example `"Cannot learn from empty STM"` (400)
+  or `"Pattern <pattern_id> not found"` (404)
 
 Common HTTP status codes:
-- `400`: Bad Request - Invalid input
-- `404`: Not Found - Resource not found
-- `500`: Internal Server Error
-- `503`: Service Unavailable - Processor not initialized
+- `400`: Bad Request - invalid configuration, vector dimension mismatch, empty STM
+- `404`: Not Found - session, pattern or path not found
+- `409`: Conflict - learning a retired pattern (`RETIRED_PATTERN`)
+- `422`: Unprocessable Entity - the request body fails validation
+- `500`: Internal Server Error - part of the request was applied (`DATA_CONSISTENCY_ERROR`), or an unexpected error
+- `503`: Service Unavailable - a store could not answer (`STORAGE_ERROR`); safe to repeat
+
+Every case, with examples: [Error Codes Reference](../reference/error-codes.md).
 
 ## Data Types
 

@@ -500,21 +500,28 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe-sequence \
 After learning, retrieve patterns via utility endpoints:
 
 ```bash
-# Get specific pattern
-curl http://localhost:8000/pattern/PTRN|abc123...
+# Get specific pattern (bare hash, or PTRN%7C and the hash)
+curl "http://localhost:8000/pattern/afd6d60dae412df84351dde7ecfd8c223ddc3557?node_id=user_alice"
 
-# Response
+# Response: the pattern is in pattern.pattern
 {
   "pattern": {
-    "name": "PTRN|abc123...",
-    "data": [["login"], ["dashboard"], ["logout"]],
-    "frequency": 5,
-    "emotives": {"confidence": [0.8, 0.9, 0.7, 0.85, 0.82]},
-    "metadata": {"source": ["web", "mobile"]}
+    "status": "okay",
+    "pattern": {
+      "name": "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557",
+      "pattern_data": [["login"], ["view_dashboard"], ["logout"]],
+      "length": 3,
+      "frequency": 3,
+      "emotives": [{"confidence": 0.8}, {"confidence": 0.85}, {"confidence": 0.9}],
+      "metadata": {"source": ["mobile", "web"]},
+      "retired": false
+    }
   },
-  "node_id": "user_alice"
+  "node_id": "user_alice_kato"
 }
 ```
+
+Every field: [Get Pattern by ID](utility.md#get-pattern-by-id).
 
 ---
 

@@ -853,14 +853,19 @@ class KATOClient:
         Get a specific pattern by ID from this client's node.
 
         Args:
-            pattern_id: Pattern identifier (e.g., "PTRN|a1b2c3...")
+            pattern_id: Pattern identifier, with or without the "PTRN|" prefix
+                (e.g., "PTRN|a1b2c3..." or "a1b2c3...")
 
         Returns:
-            Pattern data
+            {'pattern': {'status': 'okay', 'pattern': {...}}, 'node_id': kb_id}.
+            The inner pattern holds name, pattern_data, length, frequency,
+            emotives (a list, one dict per observation that carried emotives),
+            metadata and retired.
 
         Example:
             >>> result = client.get_pattern("PTRN|abc123...")
-            >>> print(result['pattern'])
+            >>> result['pattern']['pattern']['frequency']
+            1
         """
         params = {'node_id': self.node_id}
         return self._request('GET', f'/pattern/{pattern_id}', params=params)

@@ -217,15 +217,15 @@ a request path. Prefer one call with many IDs over many calls with one.
 
 ### What purge cannot recover
 
-If a pattern carried emotives and was learned before this version, its exact
-contribution to per-symbol affinity was not recorded at the time, and purge
-reverses a best estimate instead of an exact figure. Affinity accumulates
-*averaged* emotives, and the average shifts with the rolling persistence window on
-every learn, so the figure cannot be recomputed after the fact. For a pattern
-learned once whose emotives are still within the window the estimate is exact;
-beyond that it is approximate. Patterns learned by this version onward record the
-figure and are reversed exactly. The subtraction is clamped either way, so an
-over-estimate cannot drive a shared symbol's affinity negative.
+Each learn records exactly what it added to per-symbol affinity
+(`{kb_id}:pattern_affinity_ledger:{name}` in Redis), and purge subtracts that
+record. A pattern that carried emotives but has no record, such as one learned
+before KATO kept it, is reversed by a best estimate instead of an exact figure.
+Affinity accumulates *averaged* emotives, and the average shifts with the rolling
+persistence window on every learn, so the figure cannot be recomputed after the
+fact. For a pattern learned once whose emotives are still within the window the
+estimate is exact; beyond that it is approximate. The subtraction is clamped
+either way, so an over-estimate cannot drive a shared symbol's affinity negative.
 
 ## Related
 

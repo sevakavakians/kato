@@ -8,24 +8,28 @@ Patterns are learned sequences stored in ClickHouse as long-term memory (LTM). E
 
 ## Pattern Structure
 
+A pattern as `GET /pattern/{pattern_id}` returns it, in `pattern.pattern` (see
+[Retrieval](#3-retrieval)):
+
 ```json
 {
-  "name": "PTRN|abc123def456...",
-  "data": [
-    ["event1_symbol1", "event1_symbol2"],
-    ["event2_symbol1"],
-    ["event3_symbol1", "event3_symbol2"]
+  "name": "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557",
+  "pattern_data": [
+    ["login"],
+    ["view_dashboard"],
+    ["logout"]
   ],
-  "frequency": 5,
-  "emotives": {
-    "happiness": [0.8, 0.9, 0.7, 0.85, 0.82],
-    "urgency": [-0.3, -0.2, -0.4, -0.1, -0.25]
-  },
+  "length": 3,
+  "frequency": 3,
+  "emotives": [
+    {"confidence": 0.8},
+    {"confidence": 0.85},
+    {"confidence": 0.9}
+  ],
   "metadata": {
-    "source": ["web", "mobile", "api"],
-    "version": ["1.0", "1.1"],
-    "category": ["user_action"]
-  }
+    "source": ["mobile", "web"]
+  },
+  "retired": false
 }
 ```
 
@@ -35,9 +39,11 @@ Patterns are learned sequences stored in ClickHouse as long-term memory (LTM). E
 
 **Format**: `PTRN|<sha1_hash>`
 
-**Description**: Unique pattern identifier computed via SHA1 hash of pattern data.
+**Description**: Unique pattern identifier computed via SHA1 hash of pattern
+data. The API reports it with the `PTRN|` prefix; the stores keep the bare hash,
+and `GET /pattern/{pattern_id}` takes either form.
 
-**Example**: `PTRN|a1b2c3d4e5f6789012345678901234567890`
+**Example**: `PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557`
 
 **Hash Computation**:
 
@@ -49,7 +55,7 @@ hash_value = hashlib.sha1(pattern_string.encode()).hexdigest()
 pattern_name = f"PTRN|{hash_value}"
 ```
 
-### data (array[array[string]])
+### pattern_data (array[array[string]])
 
 **Description**: Sequence of events, where each event is a list of strings.
 
@@ -69,6 +75,11 @@ pattern_name = f"PTRN|{hash_value}"
 - Symbols may be sorted if `sort_symbols=true`
 - Minimum pattern length: 1 event with 2+ total symbols
 
+### length (integer)
+
+**Description**: The number of symbols in the pattern, across all its events
+(not the number of events).
+
 ### frequency (integer)
 
 **Description**: Number of times this pattern was learned.
@@ -78,7 +89,7 @@ pattern_name = f"PTRN|{hash_value}"
 **Behavior**:
 - Starts at 1 when first learned
 - Increments each time same pattern re-learned
-- Used in prediction weighting
+- Reported with each prediction of the pattern
 
 **Example**:
 
@@ -88,32 +99,32 @@ frequency=10  # Learned 10 times (common)
 frequency=100 # Learned 100 times (very common)
 ```
 
-### emotives (object)
+### emotives (array[object])
 
-**Description**: Rolling window arrays of emotive values.
+**Description**: The emotives window: one object per observation that carried
+emotives, oldest first.
 
 **Structure**:
 
 ```json
-{
-  "emotive_name": [value1, value2, ..., valueN],
-  "another_emotive": [value1, value2, ..., valueN]
-}
+[
+  {"emotive_name": 0.8},
+  {"emotive_name": 0.9, "another_emotive": -0.3}
+]
 ```
 
 **Rules**:
-- Window size controlled by `persistence` parameter (default: 5)
-- Values can be positive, negative, integer, or float
-- Arrays grow to `persistence` size, then oldest values removed
-- Retrieved as averages in predictions
+- Each learn appends the emotives of its observations; observations without
+  emotives add nothing
+- The window keeps the newest `persistence` entries (default: 5) and drops the
+  oldest
+- Predictions report the window's average per emotive
 
-**Example**:
+**Example**: the same two-event pattern learned four times, each event with one
+value of `e`, with `persistence` 5:
 
 ```json
-{
-  "confidence": [0.8, 0.9, 0.7, 0.85, 0.82],
-  "urgency": [-0.3, -0.2, -0.4, -0.1, -0.25]
-}
+[{"e": 1.2}, {"e": 2.1}, {"e": 2.2}, {"e": 3.1}, {"e": 3.2}]
 ```
 
 ### metadata (object)
@@ -130,7 +141,7 @@ frequency=100 # Learned 100 times (very common)
 ```
 
 **Rules**:
-- Values stored as arrays of unique strings
+- Values stored as sorted arrays of unique strings
 - Set-union accumulation on re-learning
 - No duplicates within each key
 
@@ -138,11 +149,17 @@ frequency=100 # Learned 100 times (very common)
 
 ```json
 {
-  "source": ["web", "mobile", "api"],
+  "source": ["api", "mobile", "web"],
   "version": ["1.0", "1.1", "2.0"],
   "category": ["user_action"]
 }
 ```
+
+### retired (boolean)
+
+**Description**: `true` when the pattern is retired on the node. A retired
+pattern is hidden from predictions but still returned by `GET /pattern`. See
+[Pattern retirement](../users/pattern-retirement.md).
 
 ## Pattern Lifecycle
 
@@ -150,11 +167,11 @@ frequency=100 # Learned 100 times (very common)
 
 ```python
 # STM state
-STM: [["login"], ["dashboard"], ["logout"]]
+STM: [["login"], ["view_dashboard"], ["logout"]]
 
 # Learn pattern
 pattern_name = learn()
-→ "PTRN|abc123..."
+→ "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557"
 → Pattern stored with frequency=1
 ```
 
@@ -162,11 +179,11 @@ pattern_name = learn()
 
 ```python
 # Same STM sequence observed again
-STM: [["login"], ["dashboard"], ["logout"]]
+STM: [["login"], ["view_dashboard"], ["logout"]]
 
 # Learn again
 pattern_name = learn()
-→ "PTRN|abc123..."  # Same hash
+→ "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557"  # Same hash
 → Pattern frequency incremented to 2
 → Emotives appended to rolling window
 → Metadata merged via set-union
@@ -175,49 +192,46 @@ pattern_name = learn()
 ### 3. Retrieval
 
 ```bash
-GET /pattern/PTRN|abc123...?node_id=user_alice
+GET /pattern/afd6d60dae412df84351dde7ecfd8c223ddc3557?node_id=user_alice
 ```
 
-**Response**:
+**Response**: the pattern is in `pattern.pattern`, and `node_id` is the node's
+`kb_id`:
 
 ```json
 {
   "pattern": {
-    "name": "PTRN|abc123...",
-    "data": [["login"], ["dashboard"], ["logout"]],
-    "frequency": 2,
-    "emotives": {...},
-    "metadata": {...}
+    "status": "okay",
+    "pattern": {
+      "name": "PTRN|afd6d60dae412df84351dde7ecfd8c223ddc3557",
+      "pattern_data": [["login"], ["view_dashboard"], ["logout"]],
+      "length": 3,
+      "frequency": 3,
+      "emotives": [{"confidence": 0.8}, {"confidence": 0.85}, {"confidence": 0.9}],
+      "metadata": {"source": ["mobile", "web"]},
+      "retired": false
+    }
   },
-  "kb_id": "user_alice"
+  "node_id": "user_alice_kato"
 }
 ```
 
+A name the node has no pattern for is a `404`:
+`{"detail": "Pattern <pattern_id> not found"}`.
+
 ## Storage
 
-### ClickHouse
+Each node's patterns are kept under its `kb_id` (`{node_id}_kato`), by bare hash:
 
-**Database**: Shared `kato` database
+- **ClickHouse `kato.patterns_data`**: one row per pattern, with `pattern_data`,
+  `length` and the precomputed filter columns (token set, MinHash and LSH
+  signatures)
+- **ClickHouse `kato.patterns_metadata`**: the emotives window and the metadata
+- **Redis `{kb_id}:frequency:{name}`**: the frequency, counted with atomic
+  increments
+- **Redis `{kb_id}:retired_patterns`**: the names of retired patterns
 
-**Table**: `patterns` (partitioned by `kb_id`)
-
-**Index**: Primary key on `(kb_id, name)` with Bloom filter
-
-**Row**:
-
-```sql
-SELECT * FROM patterns WHERE kb_id='user_alice' AND name='abc123...'
-
--- Returns:
--- name: "abc123..."
--- kb_id: "user_alice"
--- data: [["login"],["dashboard"],["logout"]]
--- frequency: 5
--- emotives: '{"confidence":[0.8,0.9,0.7]}'
--- metadata: '{"source":["web","mobile"]}'
--- created_at: "2025-11-13 12:00:00"
--- updated_at: "2025-11-13 14:30:00"
-```
+Field-level detail: [Database Schema Reference](database-schema.md).
 
 ### Qdrant (Vectors)
 

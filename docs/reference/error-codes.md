@@ -9,29 +9,41 @@ HTTP status codes and error responses in KATO API.
 | Code | Status | Usage |
 |------|--------|-------|
 | 200 | OK | Successful GET, POST, or operation |
-| 201 | Created | Resource created successfully |
 
 ### 4xx Client Errors
 
 | Code | Status | Common Causes |
 |------|--------|---------------|
-| 400 | Bad Request | Invalid request data, vector dimension mismatch, empty STM |
-| 404 | Not Found | Session expired/not found, pattern not found |
+| 400 | Bad Request | Invalid configuration value, vector dimension mismatch, learn with an empty STM |
+| 404 | Not Found | Session expired/not found, pattern not found, unknown path |
+| 409 | Conflict | Learning a pattern that is retired on the node (`RETIRED_PATTERN`) |
+| 422 | Unprocessable Entity | Request body fails validation: a wrong type, a malformed vector |
 
 ### 5xx Server Errors
 
 | Code | Status | Common Causes |
 |------|--------|---------------|
-| 500 | Internal Server Error | Unexpected server error, database connection issues |
-| 503 | Service Unavailable | Service temporarily unavailable, overload |
+| 500 | Internal Server Error | Part of the request was applied (`DATA_CONSISTENCY_ERROR`), or an unexpected server error (`INTERNAL_ERROR`) |
+| 503 | Service Unavailable | A store (Redis, ClickHouse, Qdrant) could not answer (`STORAGE_ERROR`); safe to repeat |
 
 ## Error Response Format
 
-### Standard Error
+Errors do not share one body. There are five shapes; a client tells them apart
+by the top-level key (`detail` or `error`) and, for `detail`, by its type.
+
+| Shape | Used for |
+|-------|----------|
+| `{"detail": "<message>"}` | Empty STM (400), pattern not found (404), `GET /sessions/{session_id}` for an unknown session (404), unknown path (404) |
+| `{"detail": {...}}` | Vector dimension mismatch (400), configuration validation (400) |
+| `{"detail": [...]}` | Request validation (422) |
+| `{"error": {"code": "SESSION_NOT_FOUND", ...}}` | Unknown or expired session on every other `/sessions/{session_id}` path (404) |
+| `{"error": {"type", "code", "message", "recoverable", "context", ...}}` | KATO errors: `RETIRED_PATTERN` (409), `STORAGE_ERROR` (503), `DATA_CONSISTENCY_ERROR` (500) and the others |
+
+### Message
 
 ```json
 {
-  "detail": "Error message describing what went wrong"
+  "detail": "Cannot learn from empty STM"
 }
 ```
 
@@ -53,7 +65,43 @@ HTTP status codes and error responses in KATO API.
 
 ```json
 {
-  "detail": "Session session-abc123... not found or expired"
+  "error": {
+    "code": "SESSION_NOT_FOUND",
+    "message": "Session session-abc123... not found or expired",
+    "session_id": "session-abc123..."
+  }
+}
+```
+
+### KATO Error
+
+`type` is the exception class and `code` its machine-readable code.
+`recoverable` says whether repeating the request can succeed, `context` names
+what failed, and `timestamp` is when, in Unix seconds. Some errors add
+`recovery_suggestions`.
+
+```json
+{
+  "error": {
+    "type": "StorageError",
+    "code": "STORAGE_ERROR",
+    "message": "Could not read pattern afd6d60dae412df84351dde7ecfd8c223ddc3557 of user_alice_kato: ...",
+    "recoverable": true,
+    "context": {
+      "storage_type": "clickhouse",
+      "operation": "read patterns_data",
+      "resource_id": "user_alice_kato"
+    },
+    "timestamp": 1797538912.307153,
+    "recovery_suggestions": {
+      "actions": [
+        "Retry the same request; it is safe to repeat",
+        "If it keeps failing, check the storage service named in context.storage_type"
+      ],
+      "retry_recommended": true,
+      "retry_delay_seconds": 1.0
+    }
+  }
 }
 ```
 
@@ -65,13 +113,21 @@ HTTP status codes and error responses in KATO API.
 
 **Cause**: Session TTL expired or manually deleted
 
-**Response**:
+**Response**: on every session path except `GET /sessions/{session_id}`:
 
 ```json
 {
-  "detail": "Session {session_id} not found or expired"
+  "error": {
+    "code": "SESSION_NOT_FOUND",
+    "message": "Session {session_id} not found or expired",
+    "session_id": "{session_id}"
+  }
 }
 ```
+
+`GET /sessions/{session_id}` answers `{"detail": "Session {session_id} not found or expired"}`.
+`GET /sessions/{session_id}/exists` is not an error: it answers `200` with
+`"exists": false`.
 
 **Solution**: Create a new session
 
@@ -145,13 +201,37 @@ In an observe-sequence, `loc` is `["body", "observations", i, "vectors", j]`.
 
 **Solution**: Send vectors of 1 to 65,536 numbers.
 
+### Request Validation
+
+**Code**: 422
+
+**Cause**: A field of the request body has the wrong type or is missing, for
+example `"strings": "hello"` instead of a list
+
+**Response** (one entry per problem; `loc` names the field):
+
+```json
+{
+  "detail": [
+    {
+      "type": "list_type",
+      "loc": ["body", "strings"],
+      "msg": "Input should be a valid list",
+      "input": "hello"
+    }
+  ]
+}
+```
+
+**Solution**: Send the body the endpoint documents
+
 ### Pattern Not Found
 
 **Code**: 404
 
-**Cause**: Pattern ID doesn't exist
+**Cause**: The node has no pattern of that name
 
-**Response**:
+**Response** (the name as it was sent):
 
 ```json
 {
@@ -159,23 +239,68 @@ In an observe-sequence, `loc` is `["body", "observations", i, "vectors", j]`.
 }
 ```
 
-**Solution**: Verify pattern ID
+**Solution**: Verify the pattern ID and the node
 
-### Configuration Validation Error
+### Retired Pattern
 
-**Code**: 400
+**Code**: 409
 
-**Cause**: Invalid configuration parameter
+**Cause**: Learning a pattern that is retired on the node
 
 **Response**:
 
 ```json
 {
-  "detail": "Invalid recall_threshold: 1.5 (must be >0.0-1.0)"
+  "error": {
+    "type": "RetiredPatternError",
+    "code": "RETIRED_PATTERN",
+    "message": "Pattern 0b546fe2eec70a7c81a07579fb158530cdcb848a is retired on this node and cannot be learned again. Un-retire it first if it should exist.",
+    "recoverable": true,
+    "context": {
+      "pattern_name": "0b546fe2eec70a7c81a07579fb158530cdcb848a",
+      "kb_id": "user_alice_kato"
+    },
+    "timestamp": 1797538991.5219467
+  }
+}
+```
+
+**Solution**: Un-retire the pattern if it should exist again
+(`POST /sessions/{session_id}/patterns/un-retire`)
+
+### Configuration Validation Error
+
+**Code**: 400
+
+**Cause**: Invalid configuration parameter, at session creation or in
+`POST /sessions/{session_id}/config`
+
+**Response** (one entry per invalid setting):
+
+```json
+{
+  "detail": {
+    "error": "Configuration validation failed",
+    "validation_errors": {
+      "recall_threshold": "Must be a number greater than 0.0 and at most 1.0. A threshold of 0 accepts every pattern regardless of similarity and is never a useful setting."
+    }
+  }
 }
 ```
 
 **Solution**: Use valid parameter values
+
+### Storage Unavailable
+
+**Code**: 503
+
+**Cause**: Redis, ClickHouse or Qdrant could not answer. Nothing durable
+happened, or the operation is safe to repeat.
+
+**Response**: a [KATO error](#kato-error) with `code` `STORAGE_ERROR`;
+`context.storage_type` names the store.
+
+**Solution**: Repeat the same request
 
 ## Error Handling Examples
 
@@ -184,34 +309,55 @@ In an observe-sequence, `loc` is `["body", "observations", i, "vectors", j]`.
 ```python
 import requests
 
-try:
+
+def kato_error(response):
+    """Return (code, message) for any of KATO's error bodies."""
+    body = response.json()
+    if "error" in body:                  # KATO error, or SESSION_NOT_FOUND
+        return body["error"].get("code"), body["error"].get("message")
+    detail = body.get("detail")
+    if isinstance(detail, list):         # 422 request validation
+        return "VALIDATION_ERROR", "; ".join(
+            f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in detail)
+    if isinstance(detail, dict):         # vector dimension, configuration
+        return detail.get("error"), detail.get("message") or detail.get("validation_errors")
+    return None, detail                  # a plain message
+
+
+response = requests.post(
+    f"http://localhost:8000/sessions/{session_id}/observe",
+    json={"strings": ["hello"]}
+)
+if response.ok:
+    data = response.json()
+elif response.status_code == 404:
+    # Session expired - create new one
+    session = create_session()
+elif response.status_code == 503:
+    # A store could not answer: safe to repeat
     response = requests.post(
         f"http://localhost:8000/sessions/{session_id}/observe",
         json={"strings": ["hello"]}
     )
-    response.raise_for_status()
-    data = response.json()
-except requests.HTTPError as e:
-    if e.response.status_code == 404:
-        # Session expired - create new one
-        session = create_session()
-    elif e.response.status_code == 400:
-        error = e.response.json()
-        if isinstance(error.get("detail"), dict):
-            # Structured error (e.g., VectorDimensionError)
-            print(f"Error: {error['detail']['error']}")
-            print(f"Message: {error['detail']['message']}")
-        else:
-            # Simple error
-            print(f"Bad request: {error['detail']}")
-    else:
-        # Other error
-        raise
+else:
+    code, message = kato_error(response)
+    raise RuntimeError(f"{response.status_code} {code}: {message}")
 ```
 
 ### JavaScript
 
 ```javascript
+function errorMessage(body) {
+  if (body.error) return body.error.message;          // KATO error, SESSION_NOT_FOUND
+  if (Array.isArray(body.detail)) {                   // 422 request validation
+    return body.detail.map(d => `${d.loc.join('.')}: ${d.msg}`).join('; ');
+  }
+  if (body.detail && typeof body.detail === 'object') {
+    return body.detail.message ?? JSON.stringify(body.detail.validation_errors);
+  }
+  return body.detail;                                 // a plain message
+}
+
 try {
   const response = await fetch(
     `http://localhost:8000/sessions/${sessionId}/observe`,
@@ -223,19 +369,14 @@ try {
   );
 
   if (!response.ok) {
-    const error = await response.json();
+    const body = await response.json();
 
     if (response.status === 404) {
       // Session expired
       const newSession = await createSession();
       return retryObserve(newSession.session_id);
-    } else if (response.status === 400) {
-      // Bad request
-      console.error('Bad request:', error.detail);
-    } else {
-      // Other error
-      throw new Error(error.detail);
     }
+    throw new Error(`${response.status}: ${errorMessage(body)}`);
   }
 
   return await response.json();

@@ -135,34 +135,24 @@ Content-Type: application/json
 
 ### Response Format
 
-Successful responses (2xx):
+Successful responses (2xx) are JSON whose fields depend on the endpoint; each
+endpoint's page shows its body. (`GET /metrics-prom` answers Prometheus text.)
 
-```json
-{
-  "status": "okay",
-  "data": {...},
-  "session_id": "session-abc123..."
-}
-```
-
-Error responses (4xx/5xx):
-
-```json
-{
-  "detail": "Error message describing what went wrong"
-}
-```
+Error responses (4xx/5xx) come in five shapes, told apart by the top-level key
+(`error` or `detail`) and, for `detail`, by its type: see
+[Error Response Format](../error-codes.md#error-response-format).
 
 ## Common HTTP Status Codes
 
 | Code | Meaning | Usage |
 |------|---------|-------|
-| 200 | OK | Successful GET request |
-| 201 | Created | Successful resource creation |
-| 400 | Bad Request | Invalid request data (e.g., vector dimension mismatch) |
-| 404 | Not Found | Session or resource not found |
-| 500 | Internal Server Error | Server-side error |
-| 503 | Service Unavailable | Service temporarily unavailable |
+| 200 | OK | Successful request |
+| 400 | Bad Request | Invalid request data (e.g., vector dimension mismatch, invalid configuration) |
+| 404 | Not Found | Session, pattern or path not found |
+| 409 | Conflict | Learning a pattern retired on the node (`RETIRED_PATTERN`) |
+| 422 | Unprocessable Entity | The request body fails validation |
+| 500 | Internal Server Error | Part of the request was applied (`DATA_CONSISTENCY_ERROR`), or an unexpected error |
+| 503 | Service Unavailable | A store could not answer (`STORAGE_ERROR`); safe to repeat |
 
 ## Session-Based API (Required)
 
@@ -249,12 +239,17 @@ See [../error-codes.md](../error-codes.md) for complete error reference.
 
 ### Common Errors
 
-**Session Not Found (404)**:
+**Session Not Found (404)**, on a `/sessions/{session_id}/...` path:
 ```json
 {
-  "detail": "Session {session_id} not found or expired"
+  "error": {
+    "code": "SESSION_NOT_FOUND",
+    "message": "Session {session_id} not found or expired",
+    "session_id": "{session_id}"
+  }
 }
 ```
+`GET /sessions/{session_id}` itself answers `{"detail": "Session {session_id} not found or expired"}`.
 
 **Vector Dimension Mismatch (400)**:
 ```json

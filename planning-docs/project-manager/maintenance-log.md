@@ -4279,3 +4279,27 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-078 heading -> COMPLETE, merged as 59a1b88 on 2026-12-17 via PR #68; "Merged 2026-12-17" line added (CI lint and security 32 s, unit tests 4 min 37 s; cleanup done).
 - SESSION_STATE.md: new Current Task (no active work, merge and cleanup recorded: stack down, kato-livetest images wt/ref-bcbdf2f855fe removed, venv removed, deployment untouched, mutant bcbdf2f dangling); item 108 task kept as Previous Task; next action = owner picks; outstanding 92, 93, 100, 102; open 61 (partly), 91, 97, 101, 103, 104, 109, 110.
 **Human Alert**: No. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-17 - DECISION-079 added: item 109 symbol path fix planned (IN PROGRESS)
+
+**Trigger**: New Task / Architectural Decision (owner said "Fix 109"; branch fix/109-symbol-path from main b8d27ab; code fix, no release).
+**Files updated**:
+- DECISIONS.md: DECISION-079 added at the top (ACCEPTED, IN PROGRESS): route /symbols/{symbol:path}/affinity, evergreen docs and CHANGELOG changes, live red->green test SYM-109, verification plan; header updated.
+- SPRINT_BACKLOG.md: item 109 -> IN PROGRESS (DECISION-079); original text kept after "Was:".
+- SESSION_STATE.md: Current Task is item 109 in progress (phases 1 DONE, 2-7 NOT STARTED); item 108 closed state kept as Previous Task; header updated.
+**Human Alert**: No. Owner approves the merge of the PR. Owner decisions pending: 92, 93, 100, 102.
+
+---
+
+## 2026-12-17 - Item 109 IMPLEMENTED AND VERIFIED, PR pending (DECISION-079); item 111 added
+
+**Trigger**: Task Completion (implementation and verification, PR pending); New Task (owner-decision item found while fixing 109); Knowledge Refinement (live measurement on main: observe accepts "" as a symbol).
+**Files updated**:
+- DECISIONS.md: DECISION-079 status -> IMPLEMENTED AND VERIFIED, PR PENDING; empty-symbol decision recorded (readable in this fix, same defect; acceptance of "" is item 111); Progress records commits ddd98e8 and 49fc80f, the 23-test live test, red_green (16 of 23 red on main, 23 green), equivalence (348 steps, 0 diffs), non-live 1687 passed, live 200 passed, ruff clean, deployment untouched, and remaining steps.
+- SPRINT_BACKLOG.md: item 109 -> IMPLEMENTED AND VERIFIED, PR PENDING; item 111 added (P3, owner decision: keep "" / 422 / drop silently; nothing changes until decided).
+- SESSION_STATE.md: Current Task phases 1-5 DONE, 6-7 NOT STARTED; next action push, PR, merge on green CI (pre-approved), cleanup; outstanding decisions list gains 111; header updated.
+**Human Alert**: Owner decision needed on item 111 (the empty symbol). Owner decisions pending: 92, 93, 100, 102, 111.
+
+---

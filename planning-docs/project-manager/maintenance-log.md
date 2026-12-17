@@ -4339,3 +4339,15 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: Yes, item 114 (owner decision on error body uniformity). Owner decisions pending: 92, 93, 100, 102, 111, 114.
 
 ---
+
+## 2026-12-17 - Items 104 and 110 closed (DECISION-080 complete)
+
+**Trigger**: Task Completion / Milestone (merges, cleanup).
+**Files updated**:
+- SPRINT_BACKLOG.md: item 104 -> CLOSED (PR #71, merge e6b1771, CI lint 25 s, unit tests 4 min 27 s); item 110 -> CLOSED (PR #70, merge 0002e69, CI lint 33 s, unit tests 7 min 38 s); earlier text kept after "Was:".
+- DECISIONS.md: DECISION-080 heading -> COMPLETE; "Merged 2026-12-17" line added; Progress line updated (was "PRs to be opened").
+- SESSION_STATE.md: Current Task = no task in progress; 104/110 task kept as Previous Task; next action = wait for the owner's next request.
+**Notes**: Owner approved both merges. Cleanup done (stack down and volumes removed, kato-livetest:wt image removed, venv removed, deployment snapshot assertion passed). No release (deferred 9.0.0). Branches docs/104-doc-drift and docs/110-api-docs-accuracy remain locally and on GitHub; deletion awaits the owner's approval.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114. Open: 61 (partly), 91, 97, 101, 103, 112, 113.
+
+---

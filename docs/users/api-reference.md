@@ -427,8 +427,7 @@ Read what a node has learned about each symbol. Without `node_id`, the
   was learned with, e.g. `{"world": {"joy": 1.6}}`. Symbols learned only without
   emotives have no entry.
 - `/symbols/{symbol}/affinity`: one symbol's affinity; `{}` for a symbol with
-  none. A symbol containing `/` cannot be read this way (`404`); read it from
-  `/symbols/affinity`.
+  none. URL-encode the symbol; a `/` in it may be encoded (`%2F`) or not.
 
 Retire leaves these values unchanged, purge subtracts the pattern's share, and
 clear-all empties them. A store that cannot be read is a `503 STORAGE_ERROR`,

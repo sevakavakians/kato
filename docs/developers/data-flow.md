@@ -218,84 +218,89 @@ def add_to_stm(self, event: list[str]) -> None:
 ### Learning Trigger
 
 **Manual Learning**:
-```python
+```http
 POST /sessions/{session_id}/learn
 ```
 
-**Auto-Learning** (if `max_pattern_length > 0`):
+**Auto-Learning** (when the session's `max_pattern_length > 0`):
+
+**Location**: `workers/observation_processor.py::check_auto_learning()`, run on
+every observation. It is stateless: it gets the session's STM and returns the
+STM to keep.
+
 ```python
-if len(self.stm) >= self.max_pattern_length:
-    pattern = self.learn()
-    if self.stm_mode == "CLEAR":
-        self.memory_manager.clear_stm()
+stm_length = len(stm)
+if stm_length < max_pattern_length:
+    return None, stm, False, None
+
+pattern_name = self.pattern_operations.learn_pattern_from(
+    stm, emotives, metadata, persistence=persistence) or None
+
+if stm_mode == 'ROLLING' and stm_length > 1:
+    # ROLLING: keep the last N-1 events, so the window slides on
+    window_size = max_pattern_length - 1
+    new_stm = stm[-window_size:] if len(stm) > window_size else stm[1:]
+    return pattern_name, list(new_stm), True, refused_pattern
+
+return pattern_name, [], True, refused_pattern   # CLEAR (the default)
 ```
+
+A pattern retired on the node is not learned again (`refused_pattern` names
+it), and the STM still moves on as its mode says.
 
 ### Learning Process
 
 **Location**: `workers/pattern_processor.py::learn_from()` (called through `PatternOperations.learn_pattern_from()`)
 
 ```python
-def learn_pattern(self, stm: list[list[str]], emotives: dict) -> Pattern:
-    """Learn pattern from STM contents."""
+def learn_from(self, stm, emotives, metadata, persistence=None) -> str | None:
+    pattern = Pattern(list(stm))      # name: SHA1 of the events, a bare hash
+    if len(pattern) <= 1:             # Pattern.__len__ counts symbols, not events
+        return None                   # fewer than two symbols: nothing is learned
 
-    # Step 1: Validate minimum length
-    if len(stm) < 2:
-        raise ValueError("STM must contain at least 2 events")
-
-    # Step 2: Generate pattern hash
-    pattern_hash = self._hash_pattern(stm)
-    pattern_name = f"PTRN|{pattern_hash}"
-
-    # Step 3: Create Pattern object
-    pattern = Pattern(
-        pattern_name=pattern_name,
-        length=len(stm),
-        events=stm,
-        emotive_profile=emotives,
-        metadata={},
-        created_at=datetime.now(timezone.utc),
-        observation_count=1
+    x = self.superkb.learnPattern(    # KnowledgeBase: ClickHouse + Redis
+        pattern,
+        emotives=list(emotives),      # one entry per observation, never averaged
+        metadata=accumulate_metadata(metadata) if metadata else {},
+        persistence=persistence,      # how many emotive entries the pattern keeps
     )
-
-    # Step 4: Store in ClickHouse (primary storage)
-    self.clickhouse_client.store_pattern(pattern)
-
-    # Step 5: Update Redis metadata
-    self.redis_writer.update_pattern_metadata(pattern)
-
-    # Step 6: Update indices
-    self._update_indices(pattern)
-
-    logger.info(f"Pattern learned: {pattern_name}, length: {len(stm)}")
-    return pattern
+    if x:                             # a new pattern: make it searchable
+        self.patterns_searcher.assignNewlyLearnedToWorkers(
+            0, pattern.name, pattern.flat_data
+        )
+    self.query_manager.invalidate_caches()   # symbol statistics changed
+    return pattern.name
 ```
+
+The threshold is on symbols, not events: `[["hello", "world"]]` is learned, and
+is a different pattern from `[["hello"], ["world"]]`. The learn endpoint reports
+the name as `PTRN|<hash>`; storage uses the bare hash.
 
 ### Pattern Storage Flow
 
+**Location**: `informatics/knowledge_base.py::learnPattern()`
+
 ```
-Pattern Object
+Pattern (name, pattern_data, length)
       ↓
-ClickHouse (primary pattern storage)
-      └─> patterns table (columnar storage for fast queries)
-          {
-            name: "abc123",  # Stored WITHOUT 'PTRN|' prefix
-            kb_id: "my_app",
-            length: 3,
-            event_0_string_0: "hello",
-            event_1_string_0: "world",
-            event_2_string_0: "!",
-            created_at: DateTime(...),
-            observation_count: 1
-          }
-      ↓
-Redis (pattern metadata & caching)
-      └─> pattern:{kb_id}:{pattern_name} (hash)
-          {
-            frequency: 1,
-            last_observed: timestamp,
-            emotives: JSON
-          }
+Retired on this node? ──yes──> RetiredPatternError (409); nothing is written
+      ↓ no
+Redis SETNX {kb_id}:frequency:{name} = 1   (one worker wins a new pattern)
+      ├─ new pattern
+      │     ClickHouse kato.patterns_data: one row (name without 'PTRN|',
+      │       pattern_data, length, token_set, MinHash/LSH signatures)
+      │     ClickHouse kato.patterns_metadata: emotives window and metadata
+      │     Redis symbol statistics: symbols:freq, symbols:pmf (+1 pattern)
+      │     Redis affinity: averaged emotives, per symbol
+      └─ re-learn
+            Redis INCR {kb_id}:frequency:{name}
+            ClickHouse kato.patterns_metadata: emotives appended (the newest
+              `persistence` entries kept), metadata merged by set union
+            Redis symbol statistics: symbols:freq
+            Redis affinity: averaged emotives, per symbol
 ```
+
+Every key and column: [Database Schema Reference](../reference/database-schema.md).
 
 ## Stage 4: Pattern Matching
 

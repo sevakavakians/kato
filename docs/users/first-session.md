@@ -23,11 +23,26 @@ In this tutorial, you'll:
 
 ```bash
 # Check KATO health
-curl http://localhost:8000/health
-
-# Expected response:
-# {"status": "healthy", "message": "KATO API is running"}
+curl http://localhost:8000/health | jq .
 ```
+
+**Response** (the numbers vary):
+```json
+{
+  "status": "healthy",
+  "processor_status": "healthy",
+  "service_name": "kato",
+  "uptime_seconds": 9.8,
+  "issues": [],
+  "metrics_collected": 37,
+  "last_collection": 1797538871.35,
+  "active_sessions": 0,
+  "timestamp": "2026-12-17T20:21:16.139050+00:00",
+  "worker_pid": 10
+}
+```
+
+`"status": "healthy"` is the answer to look for.
 
 If this fails, ensure services are running:
 ```bash
@@ -54,25 +69,32 @@ curl -X POST http://localhost:8000/sessions \
   }' | jq .
 ```
 
-**Response**:
+**Response** (`session_config` lists every setting of the session; some are left out here):
 ```json
 {
-  "session_id": "session-abc123def456",
+  "session_id": "session-f96f87107159477491358f1d20330653-1797538876143",
   "node_id": "tutorial_morning_routine",
-  "created_at": "2025-11-13T10:00:00Z",
-  "ttl": 3600,
-  "config": {
+  "created_at": "2026-12-17T20:21:16.143662Z",
+  "expires_at": "2026-12-17T21:21:16.143662Z",
+  "ttl_seconds": 3600,
+  "metadata": {},
+  "session_config": {
+    "max_pattern_length": 0,
+    "persistence": 5,
     "recall_threshold": 0.1,
     "max_predictions": 50,
     "sort_symbols": true,
-    "use_token_matching": true
-  }
+    "use_token_matching": true,
+    "stm_mode": "CLEAR",
+    "rank_sort_algo": "potential"
+  },
+  "ignored_config_keys": []
 }
 ```
 
 **Save the session_id**:
 ```bash
-export SESSION_ID="session-abc123def456"  # Use your actual session_id
+export SESSION_ID="session-f96f87107159477491358f1d20330653-1797538876143"  # Use your actual session_id
 ```
 
 **Key Concepts**:
@@ -99,14 +121,24 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
 **Response**:
 ```json
 {
-  "strings": ["alarm", "wake_up"],
-  "emotives": {"energy": -0.3},
-  "sorted": ["alarm", "wake_up"],
-  "stm_length": 1
+  "status": "okay",
+  "session_id": "session-f96f87107159477491358f1d20330653-1797538876143",
+  "processor_id": "tutorial_morning_routine",
+  "stm_length": 1,
+  "time": 1,
+  "unique_id": "obs-7eb84811d93d404aaa8165c6ad765289",
+  "auto_learned_pattern": null,
+  "auto_learn_refused_pattern": null,
+  "vector_search": null
 }
 ```
 
-**Note**: Strings are automatically sorted alphabetically within each event.
+`stm_length` is the number of events now in short-term memory. `unique_id`
+names this observation.
+
+**Note**: Strings are sorted alphabetically within each event (the session's
+`sort_symbols`, on by default). Step 4 shows it: `["shower", "get_dressed"]` is
+stored as `["get_dressed", "shower"]`.
 
 ### Observation 2: Shower
 
@@ -159,7 +191,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/stm | jq .
     ["breakfast", "coffee"],
     ["drive_to_work", "leave_home"]
   ],
-  "session_id": "session-abc123def456",
+  "session_id": "session-f96f87107159477491358f1d20330653-1797538876143",
   "length": 4
 }
 ```
@@ -255,7 +287,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/predictions | jq .
       ],
       "missing": [[]],
       "extras": [[]],
-      "name": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+      "name": "a9f415d561e16b34a33ad4b1bb5ab55d1a96aa3d",
       "type": "prototypical",
       "similarity": 0.4,
       "potential": 16.646,
@@ -265,7 +297,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/predictions | jq .
       "confidence": 1.0,
       "snr": 1.0,
       "emotives": {
-        "energy": 0.43,
+        "energy": 0.25,
         "joy": 0.8
       }
     }
@@ -294,7 +326,7 @@ Only some of the prediction's fields are shown. The full list is in the [Predict
 - **future_potentials**: the next event, with its probability
 - **ends_here**: 0.0 = the probability that nothing follows. The pattern goes on, so an event does
 - **chance_posterior**: 0.017 = the probability that nothing learned explains this observation
-- **emotives**: Averaged emotional values from learned pattern
+- **emotives**: the pattern's emotives, averaged per emotive: `energy` 0.25 is the mean of the four learned values (-0.3, 0.2, 0.5, 0.6), and `joy` 0.8 its one value
 
 ## Step 8: Test Partial Recall
 
@@ -332,7 +364,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/predictions | jq .
       "future": [["drive_to_work", "leave_home"]],
       "missing": [[]],
       "extras": [[]],
-      "name": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+      "name": "a9f415d561e16b34a33ad4b1bb5ab55d1a96aa3d",
       "type": "prototypical",
       "similarity": 0.4,
       "potential": 15.176,
@@ -390,7 +422,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/predictions | jq .
       "future": [["drive_to_work", "leave_home"]],
       "missing": [["breakfast"]],
       "extras": [[]],
-      "name": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
+      "name": "a9f415d561e16b34a33ad4b1bb5ab55d1a96aa3d",
       "type": "prototypical",
       "similarity": 0.2222,
       "potential": 10.555,
@@ -499,35 +531,48 @@ Observations → STM → Learn → LTM Pattern
 
 ### User Preferences
 ```bash
-# Learn user preferences (non-temporal)
-# Event 1: User profile
+# Learn user preferences (non-temporal): one event holding the profile
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-stm
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
-  -d '{"strings": ["user:alice", "theme:dark", "lang:python"], ...}'
-
-# Learn preferences
+  -H "Content-Type: application/json" \
+  -d '{"strings": ["user:alice", "theme:dark", "lang:python"]}'
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/learn
 
-# Later: Query by user
+# Later: observe the user alone
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
-  -d '{"strings": ["user:alice"], ...}'
-
-# Returns: theme:dark, lang:python (associated preferences)
+  -H "Content-Type: application/json" \
+  -d '{"strings": ["user:alice"]}'
+curl http://localhost:8000/sessions/$SESSION_ID/predictions | jq -c '.predictions[0].missing'
+# [["lang:python","theme:dark"]]
 ```
+
+The pattern is a single event, so the preferences that go with `user:alice`
+come back in `missing`, the symbols of the matched event that were not observed,
+rather than in `future`.
 
 ### Error Patterns
 ```bash
 # Learn error → solution patterns
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-stm
+
 # Event 1: Error context
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
-  -d '{"strings": ["error:timeout", "service:api", "region:us-east"], ...}'
+  -H "Content-Type: application/json" \
+  -d '{"strings": ["error:timeout", "service:api", "region:us-east"]}'
 
 # Event 2: Solution
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
-  -d '{"strings": ["action:retry", "backoff:exponential"], ...}'
+  -H "Content-Type: application/json" \
+  -d '{"strings": ["action:retry", "backoff:exponential"]}'
 
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/learn
 
-# Later: See error context → predict solution
+# Later: the error context alone predicts the solution
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
+  -H "Content-Type: application/json" \
+  -d '{"strings": ["error:timeout", "service:api", "region:us-east"]}'
+curl http://localhost:8000/sessions/$SESSION_ID/predictions | jq -c '.predictions[0].future'
+# [["action:retry","backoff:exponential"]]
 ```
 
 ## Next Steps

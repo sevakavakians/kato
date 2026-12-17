@@ -2,8 +2,6 @@
 
 Complete field-level reference for all data stored across KATO's three databases. For architectural context, see [Hybrid Architecture](../developers/hybrid-architecture.md).
 
-**Version**: KATO 3.8.0+
-
 ---
 
 ## ClickHouse

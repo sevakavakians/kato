@@ -123,36 +123,50 @@ Line #      Hits         Time  Per Hit   % Time  Line Contents
 pip install memory_profiler
 ```
 
-**Usage**:
+**Usage**: wrap the method to measure and drive it in-process, as the
+benchmarks drive `PatternProcessor`. No source file changes. Run it from the
+test venv with the live-test stack's addresses loaded
+(`eval "$(tests/livestack/stack.sh env)"`):
 ```python
+# memprof_learn.py, run from the repository root
 from memory_profiler import profile
 
-@profile
-def learn_pattern(self, stm, emotives):
-    """Learn pattern with memory tracking."""
-    pattern_hash = self._hash_pattern(stm)  # Memory allocation
-    pattern = Pattern(
-        pattern_name=f"PTRN|{pattern_hash}",
-        events=stm,
-        emotive_profile=emotives
-    )
-    self.storage.store_pattern(pattern)
-    return pattern
+from kato.config.settings import get_settings
+from kato.workers.pattern_processor import PatternProcessor
 
-# Run
-python -m memory_profiler kato/workers/pattern_processor.py
+PatternProcessor.learn_from = profile(PatternProcessor.learn_from)
+
+pp = PatternProcessor(settings=get_settings(), name="test_memprof", kb_id="test_memprof_kato",
+                      max_pattern_length=0, persistence=5, max_predictions=100,
+                      recall_threshold=0.1, use_token_matching=True)
+pp.learn_from([["login"], ["view_dashboard"], ["logout"]], [{"confidence": 0.8}], [{"source": "web"}])
 ```
 
-**Output**:
+Clear the node afterwards (`POST /sessions/{session_id}/clear-all` on a session
+for node `test_memprof`).
+
+**Output** (one run; the docstring's lines are left out):
 ```
 Line #    Mem usage    Increment  Occurrences   Line Contents
 =============================================================
-    45    125.5 MiB    125.5 MiB           1   @profile
-    46                                         def learn_pattern(self, stm, emotives):
-    47    125.8 MiB      0.3 MiB           1       pattern_hash = self._hash_pattern(stm)
-    48    128.2 MiB      2.4 MiB           1       pattern = Pattern(...)
-    49    130.5 MiB      2.3 MiB           1       self.storage.store_pattern(pattern)
-    50    130.5 MiB      0.0 MiB           1       return pattern
+   313    116.1 MiB    116.1 MiB           1       def learn_from(
+   ...
+   344    116.1 MiB      0.0 MiB           1           pattern = Pattern(list(stm))
+   345    116.1 MiB      0.0 MiB           1           if len(pattern) <= 1:  # Pattern.__len__ counts symbols, not events
+   346                                                     return None
+   347
+   348    116.5 MiB      0.4 MiB           2           x = self.superkb.learnPattern(
+   349    116.1 MiB      0.0 MiB           1               pattern,
+   350    116.1 MiB      0.0 MiB           1               emotives=list(emotives),
+   351    116.1 MiB      0.0 MiB           1               metadata=accumulate_metadata(metadata) if metadata else {},
+   352    116.1 MiB      0.0 MiB           1               persistence=persistence,
+   353                                                 )
+   354    116.5 MiB      0.0 MiB           1           if x:
+   ...
+   357    116.5 MiB      0.0 MiB           2               self.patterns_searcher.assignNewlyLearnedToWorkers(
+   ...
+   363    116.5 MiB      0.0 MiB           1           self.query_manager.invalidate_caches()
+   364    116.5 MiB      0.0 MiB           1           return pattern.name
 ```
 
 ### 4. py-spy (Sampling Profiler)

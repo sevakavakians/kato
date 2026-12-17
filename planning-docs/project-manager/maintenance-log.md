@@ -4316,3 +4316,26 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No. Owner decisions pending: 92, 93, 100, 102, 111.
 
 ---
+
+## 2026-12-17 - Plan recorded: items 104 and 110 (DECISION-080)
+
+**Trigger**: New Task / New Specification (planning stage).
+**Files updated**:
+- DECISIONS.md: DECISION-080 added (ACCEPTED, IN PROGRESS): plan for item 104 (branch docs/104-doc-drift) and item 110 (branch docs/110-api-docs-accuracy), two PRs, docs-only, no release, live-verified on kato-livetest, deployment untouched.
+- SPRINT_BACKLOG.md: items 104 and 110 marked IN PROGRESS.
+- SESSION_STATE.md: Current Task replaced with the 104/110 plan; item 109 closure kept as Previous Task.
+**Human Alert**: No. Each merge needs the owner's approval. Owner decisions pending: 92, 93, 100, 102, 111.
+
+---
+
+## 2026-12-17 - Items 104 and 110 implemented and verified (DECISION-080)
+
+**Trigger**: Task Completion (implementation and verification phase) plus New Tasks.
+**Files updated**:
+- DECISIONS.md: DECISION-080 marked implemented and verified (PRs not yet opened), progress recorded for both items, item 110 scope extension noted.
+- SPRINT_BACKLOG.md: items 104 and 110 marked IMPLEMENTED AND VERIFIED 2026-12-17, PRs to be opened, awaiting the owner's merge approval; new items 112, 113, 114 added after 111.
+- SESSION_STATE.md: Current Task replaced; next action is open the two PRs, watch CI, cleanup, owner's merge approval.
+**Evidence**: 104 on docs/104-doc-drift (dcd9d8e, 607ed77), first-session check 26/26; 110 on docs/110-api-docs-accuracy (a544b98), live check 42/42; links and ruff clean; deployment untouched.
+**Human Alert**: Yes, item 114 (owner decision on error body uniformity). Owner decisions pending: 92, 93, 100, 102, 111, 114.
+
+---

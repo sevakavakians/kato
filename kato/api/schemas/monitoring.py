@@ -7,8 +7,12 @@ from pydantic import BaseModel
 
 class ConcurrencyResponse(BaseModel):
     status: str
+    scope: str  # "cluster" (every worker, through Redis) or "worker" (this one)
+    live_workers: int
+    flush_interval_seconds: float
     current: Dict[str, Any]
     peak: Dict[str, Any]
+    workers: Dict[str, Dict[str, Any]]
     limits: Dict[str, Any]
     configuration: Dict[str, Any]
     recommendations: List[Dict[str, str]]

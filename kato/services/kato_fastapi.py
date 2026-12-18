@@ -345,6 +345,9 @@ def _start_monitor() -> None:
     monitor.register_gauges('processors', lambda: processor_gauges(app_state.processor_manager))
     monitor.register_gauges('cache_entries', lambda: cache_entry_gauges(app_state.processor_manager))
     monitor.register_gauges('pool', lambda: pool_gauges(app_state.session_manager))
+    # Read at every flush, so /concurrency can sum the workers' requests in flight.
+    monitor.register_gauges('concurrency', lambda: {('current',): _concurrent_count,
+                                                    ('peak',): _max_concurrent_seen})
     monitor.on_cache_generation(lambda generation: drop_caches(app_state.processor_manager))
 
 

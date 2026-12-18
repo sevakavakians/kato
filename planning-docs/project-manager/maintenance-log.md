@@ -4411,3 +4411,12 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up. Owner merge approval needed for item 103 PR.
 
 ---
+
+## 2026-12-18 - Item 103 closed (PR #73 merged as fc5d94c)
+**Trigger**: Task completion / milestone (merge to main, owner approved, CI green).
+**Actions**:
+- SPRINT_BACKLOG.md: item 103 marked CLOSED, original text kept; header updated.
+- DECISIONS.md: DECISION-082 status COMPLETE; Last Updated entry prepended.
+- SESSION_STATE.md: no active work; item 103 recorded as previous task.
+**Notes**: No release (deferred 9.0.0). Branch fix/103-pattern-frequency awaits owner approval to delete. Nothing committed by this agent.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up.

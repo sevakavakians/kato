@@ -95,11 +95,15 @@ Its `emotives` holds one entry per observation, as sent:
 
 Enable automatic learning when STM reaches threshold.
 
-**Configuration** (.env):
+**Configuration** (`.env` next to the compose file, then restart KATO; see
+[which `.env` settings reach KATO](../operations/docker-deployment.md#which-env-settings-reach-kato)):
 ```bash
 MAX_PATTERN_LENGTH=10  # Auto-learn at 10 events
 STM_MODE=CLEAR         # Clear STM after learning
 ```
+
+Or for one session: `POST /sessions/{session_id}/config` with
+`{"config": {"max_pattern_length": 10, "stm_mode": "CLEAR"}}`.
 
 **Behavior**:
 1. STM grows: 1 → 2 → ... → 9 events

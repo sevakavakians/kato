@@ -180,30 +180,38 @@ CMD ["sh", "-c", "exec uvicorn kato.services.kato_fastapi:app \
 
 ## Environment Configuration
 
+### Which `.env` settings reach KATO
+
+`docker compose` reads `.env` next to the compose file (`deployment/.env` for
+`deployment/docker-compose.yml`, the repository root `.env` for
+`docker-compose.yml`). Both compose files pass these settings into the kato
+container, so setting one in `.env` and restarting KATO applies it:
+
+| Settings | When not set in `.env` |
+|----------|------------------------|
+| `LOG_LEVEL`, `SESSION_TTL`, `SESSION_AUTO_EXTEND`, `REQUEST_TIMEOUT`, `KATO_WORKERS`, `KATO_LIMIT_CONCURRENCY`, `KATO_RECALL_BOUND_ENABLED`, `KATO_RECALL_BOUND_AUDIT` | The compose file's value: `INFO`, `3600`, `true`, `120.0`, `4`, `100`, `true`, `false` |
+| `LOG_FORMAT`, `LOG_OUTPUT`, `ENVIRONMENT`, `CONNECTION_POOL_SIZE`, `KATO_USE_FAST_MATCHING`, `MAX_PATTERN_LENGTH`, `STM_MODE`, `PERSISTENCE`, `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `SORT_SYMBOLS`, `PROCESS_PREDICTIONS`, `INDEXER_TYPE` | Not passed, so KATO uses its own default ([Configuration Variables](../reference/configuration-vars.md)) |
+| `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_SECURE`, `REDIS_PASSWORD`, `REDIS_TLS`, `QDRANT_API_KEY`, `QDRANT_HTTPS` | No authentication, no TLS |
+
+The compose files fix the rest: `SERVICE_NAME` is `kato` (it is the base of
+every node's storage id, so changing it would make existing patterns
+unreachable), and the store addresses point at the containers the compose file
+starts. To set any other variable, add it to the kato service's `environment`
+in the compose file. The settings a session can change are also set per session
+with `POST /sessions/{session_id}/config`, which overrides `.env`.
+
 ### Production .env
 
 ```bash
-# Service Configuration
-SERVICE_NAME=kato
-ENVIRONMENT=production
-
 # Logging
 LOG_LEVEL=INFO
 LOG_FORMAT=json
-LOG_OUTPUT=stdout
+ENVIRONMENT=production
 
 # Workers and concurrency (expanded by the uvicorn CMD; host and port are
 # command-line arguments, not environment variables)
 KATO_WORKERS=4
 KATO_LIMIT_CONCURRENCY=100
-
-# Database Configuration
-CLICKHOUSE_HOST=kato-clickhouse
-CLICKHOUSE_PORT=8123
-CLICKHOUSE_DB=kato
-QDRANT_HOST=qdrant-kb
-QDRANT_PORT=6333
-REDIS_URL=redis://redis-kb:6379/0
 
 # Learning Configuration
 MAX_PATTERN_LENGTH=0

@@ -6,7 +6,8 @@ User guide for configuring KATO behavior and performance.
 
 KATO supports configuration at three levels:
 
-1. **Global (Environment Variables)**: Affects all sessions
+1. **Global (Environment Variables)**: Affects all sessions. With docker compose,
+   set them in `.env`; see [which `.env` settings reach KATO](../operations/docker-deployment.md#which-env-settings-reach-kato)
 2. **Session (Per-Session Config)**: Overrides global for specific session
 3. **Runtime (API Parameters)**: Overrides session for specific operations
 

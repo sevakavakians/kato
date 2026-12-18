@@ -92,6 +92,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now reports `1` and logs `Pattern <name> of <kb_id> has no frequency in Redis
   -- possible Redis data loss`. Patterns whose counter is present report it
   unchanged.
+- **Settings set in `.env` reach KATO through both compose files.**
+  `docker-compose.yml` and `deployment/docker-compose.yml` passed none of
+  `MAX_PATTERN_LENGTH`, `STM_MODE`, `PERSISTENCE`, `RECALL_THRESHOLD`,
+  `MAX_PREDICTIONS`, `SORT_SYMBOLS`, `PROCESS_PREDICTIONS`, `INDEXER_TYPE`,
+  `CONNECTION_POOL_SIZE`, `KATO_USE_FAST_MATCHING`, `LOG_FORMAT`, `LOG_OUTPUT`
+  and `ENVIRONMENT`, and hard-coded `LOG_LEVEL`, `SESSION_TTL`,
+  `SESSION_AUTO_EXTEND` and `REQUEST_TIMEOUT`, so setting any of them in `.env`
+  did nothing. Both files now pass them. One not set in `.env` stays as before:
+  the compose file's value, or KATO's own default. `SERVICE_NAME` and the store
+  addresses stay fixed in the compose files. `deployment/.env.example` now
+  names `SORT_SYMBOLS` (the server's setting; it ignores `SORT`), drops
+  `KATO_BATCH_SIZE` (nothing reads it), and no longer lists the store
+  addresses as settings.
 - **The example Python client recreates its session only when KATO says the
   session is gone.** `examples/python-client.py` treated every `404` as an
   expired session, so `get_pattern()` for an unknown ID, or

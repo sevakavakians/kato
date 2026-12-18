@@ -117,15 +117,32 @@ services:
       - CLICKHOUSE_USER=${CLICKHOUSE_USER:-default}
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
       - CLICKHOUSE_SECURE=${CLICKHOUSE_SECURE:-false}
-      - LOG_LEVEL=INFO
-      - SESSION_TTL=3600
-      - SESSION_AUTO_EXTEND=true
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # A bare name passes the variable from .env or the shell when it is set;
+      # unset, KATO uses its own default.
+      - LOG_FORMAT
+      - LOG_OUTPUT
+      - ENVIRONMENT
+      - SESSION_TTL=${SESSION_TTL:-3600}
+      - SESSION_AUTO_EXTEND=${SESSION_AUTO_EXTEND:-true}
       # Multi-worker uvicorn (set via kato-manager.sh --workers N, .env, or shell env).
       - KATO_WORKERS=${KATO_WORKERS:-4}
       - KATO_LIMIT_CONCURRENCY=${KATO_LIMIT_CONCURRENCY:-100}
-      # ClickHouse send/receive timeout. Now actually applied (previously the
-      # setting existed but nothing read it; the client hardcoded 30s).
-      - REQUEST_TIMEOUT=120.0
+      # ClickHouse send/receive timeout, in seconds.
+      - REQUEST_TIMEOUT=${REQUEST_TIMEOUT:-120.0}
+      - CONNECTION_POOL_SIZE
+      - KATO_USE_FAST_MATCHING
+      # Server-wide defaults, from .env or the shell. Unset, KATO uses its own
+      # defaults (docs/reference/configuration-vars.md); a session can override
+      # them through POST /sessions/{session_id}/config.
+      - MAX_PATTERN_LENGTH
+      - STM_MODE
+      - PERSISTENCE
+      - RECALL_THRESHOLD
+      - MAX_PREDICTIONS
+      - SORT_SYMBOLS
+      - PROCESS_PREDICTIONS
+      - INDEXER_TYPE
       # Recall-safe candidate bound: pushes a provable upper bound on the
       # similarity score into ClickHouse so patterns that cannot reach
       # recall_threshold are never loaded. Lossless -- set ENABLED=false to

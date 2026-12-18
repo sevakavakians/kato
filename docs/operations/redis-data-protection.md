@@ -110,20 +110,29 @@ raise the limit before it is reached.
 
 ### Automated Daily Backups
 
-**Script**: `/scripts/backup_redis.sh`
+**Script**: `scripts/backup_redis.sh`
 
 **Usage**:
 ```bash
 # Manual backup
 ./scripts/backup_redis.sh
 
+# Redis with a password (set by ./kato-manager.sh setup-auth in deployment/.env)
+REDIS_PASSWORD=... ./scripts/backup_redis.sh
+
 # Automated via cron (daily at 2 AM)
 0 2 * * * cd /path/to/kato && ./scripts/backup_redis.sh >> /var/log/kato_backup.log 2>&1
 ```
 
+The password goes to `redis-cli` through `REDISCLI_AUTH`, so it is on no
+command line. A missing or wrong password stops the backup at once with the
+error Redis gave. The backup waits up to `BGSAVE_TIMEOUT_SECONDS` (default 600)
+for the snapshot.
+
 **What Gets Backed Up**:
-- RDB snapshot (dump.rdb or kato_patterns.rdb)
-- AOF files (appendonlydir or appendonly.aof)
+- The RDB snapshot, under the name the running Redis uses (`kato_patterns.rdb`
+  with persistence on, `dump.rdb` without)
+- The AOF directory (`appendonlydir`), when the AOF is on
 - Redis INFO (metadata)
 - DBSIZE (key count)
 - Manifest file
@@ -154,7 +163,15 @@ raise the limit before it is reached.
    frequencies, retirement and affinity:
    ```bash
    ./scripts/restore_redis.sh 20260115_120000
+   # with a password: REDIS_PASSWORD=... ./scripts/restore_redis.sh 20260115_120000
    ```
+   It stops the Redis container, empties its data directory, copies the backup
+   in under the names this Redis loads, starts it and compares the key count
+   with the backup's. Keys with a TTL that ran out since the backup (sessions)
+   are dropped on load, so the count can be lower; that is reported, not an
+   error. A backup taken with the AOF off restores into a Redis with the AOF
+   on: the script loads the snapshot in a throwaway Redis of the same image
+   and lets it write the AOF before the real one starts.
 
 2. **Verify restoration**:
    ```bash
@@ -170,7 +187,13 @@ raise the limit before it is reached.
    ```
    Pass `--clickhouse-host/--clickhouse-port/--clickhouse-user/--clickhouse-password`
    and `--redis-url` for your deployment. It sets every frequency to 1 and
-   rebuilds the symbol statistics and global counters.
+   rebuilds the symbol statistics (frequency, pattern-member frequency, the
+   symbol-to-pattern index) and the global counters. A pattern stored twice in
+   ClickHouse (learned again after the loss, before the rehydrate) counts once.
+   It then moves the node's stats version, so every running worker reloads its
+   symbol table: KATO can keep running meanwhile. It writes nothing else;
+   emotives, metadata and the precomputed metrics are in ClickHouse and need
+   no rebuilding.
 
 **Data Loss without a backup**:
 - ✅ Patterns, emotives, metadata: never lost (ClickHouse)

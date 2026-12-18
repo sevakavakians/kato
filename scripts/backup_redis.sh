@@ -2,15 +2,22 @@
 #
 # KATO Redis Backup Script
 #
-# Backs up Redis data (RDB + AOF) to prevent data loss of emotives/metadata.
-# Emotives and metadata are ONLY stored in Redis and cannot be recovered from ClickHouse.
+# Backs up Redis: an RDB snapshot, and the AOF directory when the AOF is on.
+# Redis holds what KATO keeps nowhere else: pattern frequencies, symbol
+# statistics and global counters, retirement records, symbol affinity and
+# sessions. Patterns, their emotives, metadata and precomputed metrics are in
+# ClickHouse. scripts/rehydrate_redis.py rebuilds the statistics from ClickHouse
+# with every frequency set to 1; only a backup keeps the real counts, retirement
+# and affinity.
 #
 # Usage:
 #   ./scripts/backup_redis.sh [backup_directory]
 #
 # Environment:
 #   REDIS_CONTAINER: Redis container name (default: kato-redis)
+#   REDIS_PASSWORD: Redis password, when Redis requires one (as set in deployment/.env)
 #   BACKUP_RETENTION_DAYS: How many days to keep backups (default: 30)
+#   BGSAVE_TIMEOUT_SECONDS: How long to wait for the snapshot (default: 600)
 #
 
 set -euo pipefail
@@ -18,6 +25,7 @@ set -euo pipefail
 # Configuration
 REDIS_CONTAINER="${REDIS_CONTAINER:-kato-redis}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
+BGSAVE_TIMEOUT_SECONDS="${BGSAVE_TIMEOUT_SECONDS:-600}"
 BACKUP_DIR="${1:-./backups/redis}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_PATH="${BACKUP_DIR}/${TIMESTAMP}"
@@ -40,9 +48,35 @@ log_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
+# redis-cli in the container. The password travels in REDISCLI_AUTH, which
+# `docker exec -e REDISCLI_AUTH` takes from this script's environment, so it is
+# on no command line.
+rcli() {
+    if [ -n "${REDIS_PASSWORD:-}" ]; then
+        REDISCLI_AUTH="${REDIS_PASSWORD}" docker exec -e REDISCLI_AUTH "${REDIS_CONTAINER}" \
+            redis-cli --no-auth-warning "$@"
+    else
+        docker exec "${REDIS_CONTAINER}" redis-cli "$@"
+    fi
+}
+
+# One value of CONFIG GET (its reply is the name, then the value).
+config_get() {
+    rcli CONFIG GET "$1" | tail -n 1
+}
+
 # Check if Redis container is running
 if ! docker ps --format '{{.Names}}' | grep -q "^${REDIS_CONTAINER}$"; then
     log_error "Redis container '${REDIS_CONTAINER}' is not running"
+    exit 1
+fi
+
+# Check that Redis answers first, so a missing or wrong password stops the
+# backup here instead of leaving it waiting for a snapshot that never starts.
+PING_REPLY=$(rcli PING 2>&1 || true)
+if [ "${PING_REPLY}" != "PONG" ]; then
+    log_error "Redis in '${REDIS_CONTAINER}' did not answer PING: ${PING_REPLY}"
+    log_error "If Redis requires a password, set REDIS_PASSWORD."
     exit 1
 fi
 
@@ -52,40 +86,52 @@ log_info "Starting Redis backup for container: ${REDIS_CONTAINER}"
 mkdir -p "${BACKUP_PATH}"
 log_info "Backup directory: ${BACKUP_PATH}"
 
-# Trigger Redis to save RDB snapshot
-log_info "Triggering Redis BGSAVE..."
-docker exec "${REDIS_CONTAINER}" redis-cli BGSAVE
-sleep 2  # Give Redis time to start the background save
+# Where this Redis keeps its files
+DATA_DIR=$(config_get dir)
+RDB_FILE=$(config_get dbfilename)
+AOF_ON=$(config_get appendonly)
+AOF_DIR=$(config_get appenddirname)
 
-# Wait for BGSAVE to complete
+# Take an RDB snapshot and wait until it is written
+log_info "Triggering Redis BGSAVE..."
+BEFORE=$(rcli LASTSAVE)
+sleep 1  # LASTSAVE counts seconds: make sure the new snapshot's time differs
+BGSAVE_REPLY=$(rcli BGSAVE SCHEDULE 2>&1 || true)
+case "${BGSAVE_REPLY}" in
+    *"saving started"*|*"scheduled"*) ;;
+    *) log_error "BGSAVE refused: ${BGSAVE_REPLY}"; exit 1 ;;
+esac
+
 log_info "Waiting for BGSAVE to complete..."
-while true; do
-    STATUS=$(docker exec "${REDIS_CONTAINER}" redis-cli LASTSAVE)
-    docker exec "${REDIS_CONTAINER}" redis-cli INFO persistence | grep -q "rdb_bgsave_in_progress:0" && break
+WAITED=0
+while [ "$(rcli LASTSAVE)" = "${BEFORE}" ]; do
+    if [ "${WAITED}" -ge "${BGSAVE_TIMEOUT_SECONDS}" ]; then
+        log_error "BGSAVE did not complete within ${BGSAVE_TIMEOUT_SECONDS} s"
+        exit 1
+    fi
     sleep 1
+    WAITED=$((WAITED + 1))
 done
+if ! rcli INFO persistence | grep -q "rdb_last_bgsave_status:ok"; then
+    log_error "BGSAVE failed; see INFO persistence in ${REDIS_CONTAINER}"
+    exit 1
+fi
 log_info "BGSAVE completed"
 
-# Copy RDB file
-log_info "Copying RDB snapshot..."
-docker cp "${REDIS_CONTAINER}:/data/dump.rdb" "${BACKUP_PATH}/dump.rdb" 2>/dev/null || \
-docker cp "${REDIS_CONTAINER}:/data/kato_patterns.rdb" "${BACKUP_PATH}/kato_patterns.rdb" || \
-log_warn "No RDB file found"
+# Copy the RDB snapshot
+log_info "Copying RDB snapshot (${DATA_DIR}/${RDB_FILE})..."
+docker cp "${REDIS_CONTAINER}:${DATA_DIR}/${RDB_FILE}" "${BACKUP_PATH}/${RDB_FILE}"
 
-# Copy AOF directory (Redis 7.0+ uses appendonlydir)
-log_info "Copying AOF files..."
-if docker exec "${REDIS_CONTAINER}" test -d /data/appendonlydir; then
-    docker cp "${REDIS_CONTAINER}:/data/appendonlydir" "${BACKUP_PATH}/" || log_warn "Could not copy appendonlydir"
+# Copy the AOF directory when the AOF is on (Redis 7 keeps it in appenddirname)
+if [ "${AOF_ON}" = "yes" ]; then
+    log_info "Copying AOF directory (${DATA_DIR}/${AOF_DIR})..."
+    docker cp "${REDIS_CONTAINER}:${DATA_DIR}/${AOF_DIR}" "${BACKUP_PATH}/" \
+        || log_warn "Could not copy ${AOF_DIR}; the RDB snapshot alone restores the data"
 fi
 
-# Copy standalone AOF file (older Redis versions or custom config)
-docker cp "${REDIS_CONTAINER}:/data/appendonly.aof" "${BACKUP_PATH}/appendonly.aof" 2>/dev/null || \
-docker cp "${REDIS_CONTAINER}:/data/kato_patterns.aof" "${BACKUP_PATH}/kato_patterns.aof" 2>/dev/null || \
-log_warn "No AOF file found (this may be normal if using appendonlydir)"
-
 # Get Redis info for backup metadata
-docker exec "${REDIS_CONTAINER}" redis-cli INFO > "${BACKUP_PATH}/redis_info.txt"
-docker exec "${REDIS_CONTAINER}" redis-cli DBSIZE > "${BACKUP_PATH}/dbsize.txt"
+rcli INFO > "${BACKUP_PATH}/redis_info.txt"
+rcli DBSIZE > "${BACKUP_PATH}/dbsize.txt"
 
 # Create manifest
 cat > "${BACKUP_PATH}/manifest.txt" <<EOF
@@ -98,19 +144,21 @@ Redis Keys: $(cat "${BACKUP_PATH}/dbsize.txt" || echo "unknown")
 Files included:
 $(ls -lh "${BACKUP_PATH}" | tail -n +2)
 
-CRITICAL: This backup contains emotives and metadata that cannot be recovered from ClickHouse!
+This backup holds what KATO keeps only in Redis: pattern frequencies, symbol
+statistics and global counters, retirement records, symbol affinity and
+sessions. Patterns, emotives and metadata are in ClickHouse, not here.
 EOF
 
 # Calculate backup size
 BACKUP_SIZE=$(du -sh "${BACKUP_PATH}" | cut -f1)
 log_info "Backup completed: ${BACKUP_SIZE}"
 
-# Clean up old backups
+# Clean up old backups (never BACKUP_DIR itself)
 if [ -d "${BACKUP_DIR}" ]; then
     log_info "Cleaning up backups older than ${BACKUP_RETENTION_DAYS} days..."
-    find "${BACKUP_DIR}" -maxdepth 1 -type d -mtime +${BACKUP_RETENTION_DAYS} -exec rm -rf {} \; 2>/dev/null || true
-    REMAINING=$(find "${BACKUP_DIR}" -maxdepth 1 -type d | wc -l)
-    log_info "Remaining backups: $((REMAINING - 1))"  # Subtract 1 for the backup_dir itself
+    find "${BACKUP_DIR}" -mindepth 1 -maxdepth 1 -type d -mtime +${BACKUP_RETENTION_DAYS} -exec rm -rf {} \; 2>/dev/null || true
+    REMAINING=$(find "${BACKUP_DIR}" -mindepth 1 -maxdepth 1 -type d | wc -l)
+    log_info "Remaining backups: $((REMAINING))"
 fi
 
 log_info "========================================="
@@ -125,12 +173,8 @@ log_info "✅ Backup completed successfully"
 cat <<EOF
 
 To restore this backup:
-  1. Stop Redis: docker stop ${REDIS_CONTAINER}
-  2. Clear data: docker exec ${REDIS_CONTAINER} rm -rf /data/*
-  3. Copy backup: docker cp ${BACKUP_PATH}/. ${REDIS_CONTAINER}:/data/
-  4. Start Redis: docker start ${REDIS_CONTAINER}
-
-Or use: ./scripts/restore_redis.sh ${TIMESTAMP}
+  ./scripts/restore_redis.sh ${TIMESTAMP} ${BACKUP_DIR}
+(set REDIS_PASSWORD too, if Redis requires one)
 EOF
 
 exit 0

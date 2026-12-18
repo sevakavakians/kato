@@ -4447,3 +4447,21 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SESSION_STATE.md: no active work; previous task items 61 and 97; remaining owner decisions and open items listed.
 **Notes**: No release (deferred 9.0.0). Branches fix/61-cluster-concurrency-status and fix/97-compose-env await the owner's approval to delete. Nothing committed by this agent.
 **Human Alert**: Owner approval needed to delete the two merged branches.
+
+## 2026-12-18 - New Task + Architectural Decision: Item 101 planned (DECISION-085)
+**Trigger**: New task (owner: "Fix 101"), planning stage.
+**Actions**:
+- SPRINT_BACKLOG.md: item 101 prefixed IN PROGRESS with DECISION-085, original text kept, findings and plan added; header updated.
+- DECISIONS.md: DECISION-085 added (PLANNED), Last Updated entry prepended.
+- SESSION_STATE.md: current task is item 101; prior current task demoted.
+**Notes**: Branch fix/101-redis-scripts, one PR, owner approves the merge, no release. Implementation NOT STARTED. Nothing committed by this agent.
+**Human Alert**: None.
+
+## 2026-12-18 - Task Completion: Item 101 implemented and verified (DECISION-085)
+**Trigger**: Task completion (red->green proven; full and live suites running).
+**Actions**:
+- DECISIONS.md: DECISION-085 set to IMPLEMENTED AND VERIFIED with commits, measured findings, red/green.
+- SPRINT_BACKLOG.md: item 101 status and results; new open item 115 (P3, GET /patterns/count counts a re-learned pattern twice); header updated.
+- SESSION_STATE.md: current task status and next action (open PR, owner merge approval).
+**Notes**: No release. Nothing committed by this agent. Finding (a) corrected the plan: stale statistics need a learn between the loss and the rehydrate.
+**Human Alert**: None.

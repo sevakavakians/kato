@@ -85,6 +85,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **`GET /pattern` reports the frequency predictions use when a pattern's
+  frequency counter is missing.** After a Redis loss, a stored pattern has no
+  counter in Redis. Predictions count such a pattern as learned once and log a
+  warning; `GET /pattern` reported `frequency: 0` for it and logged nothing. It
+  now reports `1` and logs `Pattern <name> of <kb_id> has no frequency in Redis
+  -- possible Redis data loss`. Patterns whose counter is present report it
+  unchanged.
 - **The example Python client recreates its session only when KATO says the
   session is gone.** `examples/python-client.py` treated every `404` as an
   expired session, so `get_pattern()` for an unknown ID, or

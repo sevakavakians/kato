@@ -4438,3 +4438,12 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SPRINT_BACKLOG.md: items 61 and 97 marked IMPLEMENTED AND VERIFIED; item 112 gained the docs/users/api-reference.md GET /health drift note.
 **Notes**: No release (deferred 9.0.0). Item 97 full and live suite results still pending. Planning record goes on the item 61 branch only. Nothing committed by this agent.
 **Human Alert**: Owner merge approval needed for both PRs.
+
+## 2026-12-18 - Items 61 and 97 closed (DECISION-083, DECISION-084)
+**Trigger**: Task completion (PR merges, owner approved).
+**Actions**:
+- SPRINT_BACKLOG.md: items 61 and 97 marked CLOSED (PR #74 as fc6a6fd, PR #75 as 885e4de); header updated.
+- DECISIONS.md: DECISION-083 and DECISION-084 COMPLETE with merge commits; DECISION-084 records the finished suites (full 1687 passed, 2 skipped, 1 xfailed; live 222 passed); Last Updated entry prepended.
+- SESSION_STATE.md: no active work; previous task items 61 and 97; remaining owner decisions and open items listed.
+**Notes**: No release (deferred 9.0.0). Branches fix/61-cluster-concurrency-status and fix/97-compose-env await the owner's approval to delete. Nothing committed by this agent.
+**Human Alert**: Owner approval needed to delete the two merged branches.

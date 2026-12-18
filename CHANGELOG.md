@@ -85,6 +85,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **`GET /concurrency` and `GET /status` report every worker, not the one that
+  answers.** With several uvicorn workers, each answered with its own numbers.
+  - `/concurrency` now sums the requests in flight on every live worker and
+    reports each worker, as of its last monitor flush. Its status follows the
+    busiest worker, because uvicorn enforces the limit per worker. Its peak is
+    the highest any live worker reached.
+  - `/status` counted only the sessions the answering worker had touched. It
+    now counts the sessions held in Redis, as `/health` and `/metrics` do, and
+    adds the sessions every worker created and deleted. Its processor counts
+    are summed over the workers and also given per worker.
+  - Both responses keep every key they had, and gain a `scope` field
+    (`cluster`, or `worker` without Redis). `/status` still lists the answering
+    worker's processors (each worker keeps its own processor cache) and its
+    `uptime_seconds`; `processors_worker` names that worker.
 - **`GET /pattern` reports the frequency predictions use when a pattern's
   frequency counter is missing.** After a Redis loss, a stored pattern has no
   counter in Redis. Predictions count such a pattern as learned once and log a

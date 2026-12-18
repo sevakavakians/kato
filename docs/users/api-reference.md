@@ -48,19 +48,11 @@ Returns service health status.
 GET /status
 ```
 
-Returns detailed processor status.
-
-**Response Model: `ProcessorStatus`**
-```json
-{
-  "status": "okay",
-  "session_id": "default",
-  "processor_name": "PrimaryProcessor",
-  "uptime": 123.45,
-  "stm_length": 3,
-  "time": 42
-}
-```
+Returns the sessions held in Redis (the same count `/health` reports), the
+sessions every worker created and deleted, and the processor counts summed over
+every worker, with each worker's own counts. The processor list and
+`uptime_seconds` are the answering worker's. Full response:
+[Health API](../reference/api/health.md#system-status).
 
 ### Session Management
 

@@ -262,7 +262,8 @@ any session.
 
 Within one deployment, `KATO_WORKERS` (default 4) sets the uvicorn worker count,
 and `KATO_LIMIT_CONCURRENCY` (default 100) the per-worker connection limit.
-`GET /concurrency` reports both along with current and peak usage. See
+`GET /concurrency` reports both, with the requests in flight and their peak,
+summed over every worker and per worker. See
 [docker-deployment.md](docker-deployment.md).
 
 ## Troubleshooting

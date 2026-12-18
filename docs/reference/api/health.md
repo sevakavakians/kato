@@ -60,36 +60,71 @@ Detailed system status with session and processor statistics.
 GET /status
 ```
 
-**Response** (`200 OK`):
+**Response** (`200 OK`), measured on 4 workers (the answering worker, `:7:`, holds
+none of the 13 processors):
 
 ```json
 {
   "status": "healthy",
-  "base_processor_id": "kato_primary",
-  "uptime_seconds": 3600.5,
+  "base_processor_id": "kato",
+  "uptime_seconds": 177.44228649139404,
   "sessions": {
-    "active": 42,
-    "total_created": 1234,
-    "total_deleted": 1192
+    "total_sessions": 36,
+    "active_sessions": 36,
+    "expired_sessions": 0,
+    "total_created": 26.0,
+    "total_deleted": 26.0,
+    "counters_since": 1797616321.370064,
+    "scope": "cluster",
+    "backend": "redis",
+    "redis_url": "redis://kato_app:***@redis:6379/0"
   },
   "processors": {
-    "total_processors": 3,
-    "max_processors": 100,
+    "total_processors": 13,
+    "max_processors": 400,
     "eviction_ttl_seconds": 3600,
-    "processors": [
-      {
-        "processor_id": "kato_primary",
-        "node_id": "user_alice",
-        "created_at": "2025-11-01T12:00:00+00:00",
-        "last_accessed": "2025-11-01T12:30:00+00:00",
-        "access_count": 42,
-        "idle_seconds": 12.5
+    "processors": [],
+    "scope": "cluster",
+    "live_workers": 4,
+    "workers": {
+      "70739210d8dc:10:ebaa5d50": {
+        "total_processors": 0,
+        "max_processors": 100
+      },
+      "70739210d8dc:8:217ed795": {
+        "total_processors": 0,
+        "max_processors": 100
+      },
+      "70739210d8dc:7:2665ed90": {
+        "total_processors": 0,
+        "max_processors": 100
+      },
+      "70739210d8dc:9:0de0b155": {
+        "total_processors": 13,
+        "max_processors": 100
       }
-    ]
+    },
+    "processors_worker": "70739210d8dc:7:2665ed90"
   },
-  "version": "1.0.0"
+  "version": "<the running KATO version>"
 }
 ```
+
+- **`sessions`** counts the sessions held in Redis, which every worker shares: the
+  same number `/health` and `/metrics` report. `total_sessions` and
+  `active_sessions` are that count. `expired_sessions` is `0`, because Redis
+  drops a session when its TTL runs out. `total_created` and `total_deleted`
+  count what every worker created and deleted since `counters_since`, so
+  sessions created before then are held but not counted as created.
+- **`processors`** sums `total_processors` and `max_processors` over the live
+  workers (each worker keeps its own processor cache, up to `max_processors`
+  of its own), and gives each worker's counts in `workers`. The `processors`
+  list is the answering worker's, named by `processors_worker`.
+- **`uptime_seconds`** is the answering worker's process uptime.
+- **`version`** is the running KATO's version string.
+- **`scope`** is `"cluster"`, or `"worker"` without Redis: then every number
+  is the answering worker's own, and `sessions` counts the sessions in its
+  memory (`backend` `"memory"`).
 
 **Example**:
 

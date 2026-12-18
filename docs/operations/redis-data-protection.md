@@ -13,7 +13,7 @@ vector and session rows follow from where KATO stores them:
 | Pattern events | ClickHouse `patterns_data` | ✅ Kept | (not needed) |
 | Emotives, metadata, pre-computed metrics | ClickHouse `patterns_metadata` | ✅ Kept | (not needed) |
 | Vectors of learned patterns | Qdrant | ✅ Kept | (not needed) |
-| **Pattern frequency** | Redis `{kb_id}:frequency:{name}` | ❌ Lost: `GET /pattern` shows 0, predictions use 1 | ⚠️ Every pattern set to 1; real counts lost |
+| **Pattern frequency** | Redis `{kb_id}:frequency:{name}` | ❌ Lost: `GET /pattern` and predictions count each pattern as learned once (1), and KATO logs a warning | ⚠️ Every pattern set to 1; real counts lost |
 | Symbol statistics, global counters | Redis `{kb_id}:symbols:*`, `{kb_id}:global:*` | ❌ Lost | ✅ Rebuilt from ClickHouse (totals count each pattern once) |
 | **Retired patterns** (tombstones, including a purge in progress) | Redis `{kb_id}:retired_patterns` | ❌ Lost: retired patterns return to predictions | ❌ Not restored: retire them again |
 | Symbol affinity and its purge ledger | Redis `{kb_id}:affinity:*` | ❌ Lost | ❌ Not restored |
@@ -140,7 +140,11 @@ raise the limit before it is reached.
 
 **Symptoms**:
 - `redis-cli DBSIZE` is near 0
-- `GET /pattern/{name}` reports `frequency: 0` for learned patterns
+- `GET /pattern/{name}` reports `frequency: 1` for patterns learned many times
+- KATO logs `no frequency in Redis -- possible Redis data loss` warnings:
+  `Pattern <name> of <kb_id> has no frequency in Redis ...` for
+  `GET /pattern/{name}`, and `<n> of <m> candidate patterns of <kb_id> have no
+  frequency in Redis ...` for predictions
 - Retired patterns appear in predictions again
 - Emotives and metadata are still there (they are in ClickHouse)
 

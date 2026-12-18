@@ -90,6 +90,9 @@ pattern_name = f"PTRN|{hash_value}"
 - Starts at 1 when first learned
 - Increments each time same pattern re-learned
 - Reported with each prediction of the pattern
+- Kept in Redis. If a stored pattern's counter is missing there (after a Redis
+  loss), `GET /pattern` and predictions both count it as learned once and KATO
+  logs a warning. See [Redis Data Protection](../operations/redis-data-protection.md)
 
 **Example**:
 

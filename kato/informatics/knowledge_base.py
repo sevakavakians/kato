@@ -6,6 +6,7 @@ from kato import resolve_log_level
 from kato.config.settings import get_settings
 from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
+from kato.storage.redis_writer import counted_frequency
 
 logger = logging.getLogger('kato.informatics.knowledge-base')
 # Configure logging lazily
@@ -380,12 +381,21 @@ class SuperKnowledgeBase:
             # a failed read is a 503, not a pattern without them.
             pattern_metadata = self.metadata_router.get_metadata(pattern, strict=True)
 
+            # A missing counter reads 0 from Redis. The pattern is in ClickHouse,
+            # so it was learned at least once: count it as predictions do.
+            recorded = int(pattern_metadata.get('frequency') or 0)
+            if recorded < 1:
+                logger.warning(
+                    "Pattern %s of %s has no frequency in Redis -- possible Redis "
+                    "data loss. Counting it as learned once.", pattern, self.id,
+                )
+
             # Combine ClickHouse and Redis data
             result = {
                 'name': pattern,
                 'pattern_data': pattern_data['pattern_data'],
                 'length': pattern_data['length'],
-                'frequency': pattern_metadata.get('frequency', 1)
+                'frequency': counted_frequency(recorded)
             }
 
             # Add emotives and metadata if present

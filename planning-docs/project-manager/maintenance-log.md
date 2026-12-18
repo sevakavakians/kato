@@ -4387,3 +4387,27 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up (kato-notebooks/kato-lm/tools/kato_client.py:461) and branch deletion.
 
 ---
+
+## 2026-12-18 - Item 103 PLANNED (DECISION-082)
+
+**Trigger**: New Task / Architectural Decision (owner said "Fix 103").
+**Files updated**:
+- DECISIONS.md: DECISION-082 added (PLANNED): GET /pattern counts a missing frequency as 1 via a shared counted_frequency(); 4-phase plan; known limit on update_pattern(frequency=0).
+- SPRINT_BACKLOG.md: item 103 marked IN PROGRESS, original text kept; header updated.
+- SESSION_STATE.md: Current Task set to item 103 (planned, not started); item 113 entry demoted to Previous Task.
+**Notes**: Branch fix/103-pattern-frequency, one PR, no release (deferred 9.0.0). Nothing committed by this agent.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up.
+
+---
+
+## 2026-12-18 - Item 103 IMPLEMENTED AND VERIFIED (DECISION-082)
+
+**Trigger**: Task Completion (phases 1-3 implemented, verified).
+**Files updated**:
+- SPRINT_BACKLOG.md: item 103 status prefix set to IMPLEMENTED AND VERIFIED (PR pending owner merge approval), original text kept; header updated.
+- DECISIONS.md: DECISION-082 status IMPLEMENTED AND VERIFIED; Results added (commits 1015685, 22b6d93, d0813c7; red->green FREQ-103 RED 3 failures on main, GREEN 5/5; full suite 1687 passed, 2 skipped, 1 xfailed; live suite 213 passed; ruff clean).
+- SESSION_STATE.md: Current Task set to item 103 awaiting PR and merge approval.
+**Notes**: Next: push branch, open PR, CI, owner approves merge, cleanup. No release (deferred 9.0.0). Nothing committed by this agent.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up. Owner merge approval needed for item 103 PR.
+
+---

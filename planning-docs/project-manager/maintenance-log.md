@@ -4420,3 +4420,21 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SESSION_STATE.md: no active work; item 103 recorded as previous task.
 **Notes**: No release (deferred 9.0.0). Branch fix/103-pattern-frequency awaits owner approval to delete. Nothing committed by this agent.
 **Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up.
+
+## 2026-12-18 - Items 61 and 97 planned (DECISION-083, DECISION-084)
+**Trigger**: New specification / planning stage (owner said "Work on 61 and 97").
+**Actions**:
+- SPRINT_BACKLOG.md: items 61 and 97 prefixed IN PROGRESS with the DECISION number, original text kept.
+- DECISIONS.md: DECISION-083 (item 61, cluster /concurrency and /status) and DECISION-084 (item 97, compose .env pass-through) added, PLANNED; Last Updated entry prepended.
+- SESSION_STATE.md: current task set to items 61 and 97 (two branches, two PRs); item 103 moved to previous task.
+**Notes**: No release (deferred 9.0.0). Each PR needs the owner's merge approval. Implementation not started. Nothing committed by this agent.
+**Human Alert**: None new.
+
+## 2026-12-18 - Items 61 and 97 implemented and verified (DECISION-083, DECISION-084)
+**Trigger**: Task completion.
+**Actions**:
+- DECISIONS.md: both decisions marked IMPLEMENTED AND VERIFIED with commits, red/green and suite results.
+- SESSION_STATE.md: current task and next action updated (open PRs, owner merge approval).
+- SPRINT_BACKLOG.md: items 61 and 97 marked IMPLEMENTED AND VERIFIED; item 112 gained the docs/users/api-reference.md GET /health drift note.
+**Notes**: No release (deferred 9.0.0). Item 97 full and live suite results still pending. Planning record goes on the item 61 branch only. Nothing committed by this agent.
+**Human Alert**: Owner merge approval needed for both PRs.

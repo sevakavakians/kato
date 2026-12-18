@@ -448,6 +448,94 @@ def pools_report(view: dict) -> dict[str, Any]:
     }
 
 
+def _percent(part: float, whole: float) -> int:
+    return int(part / whole * 100) if whole > 0 else 0
+
+
+def concurrency_report(view: dict, limit: int, warning: int, critical: int,
+                       interval: float) -> dict[str, Any]:
+    """/concurrency: requests in flight and peaks, summed and per worker.
+
+    Each worker reports its numbers at every flush, so they are at most one
+    flush interval old. uvicorn enforces the concurrency limit per worker, so
+    the status follows the busiest worker, and the peak is the highest any live
+    worker reached since it started.
+    """
+    workers: dict[str, dict[str, int]] = {}
+    for worker, gauges in _worker_gauges(view).items():
+        current = gauges.get(('concurrency', ('current',)))
+        peak = gauges.get(('concurrency', ('peak',)))
+        if current is None and peak is None:
+            continue
+        workers[worker] = {
+            'concurrent_requests': int(current or 0),
+            'peak_concurrent_requests': int(peak or 0),
+            'utilization_percent': _percent(current or 0, limit),
+        }
+    total = sum(w['concurrent_requests'] for w in workers.values())
+    busiest = max((w['concurrent_requests'] for w in workers.values()), default=0)
+    peak = max((w['peak_concurrent_requests'] for w in workers.values()), default=0)
+
+    status = 'healthy'
+    if busiest >= critical:
+        status = 'critical'
+    elif busiest >= warning:
+        status = 'warning'
+    return {
+        'status': status,
+        'scope': view['scope'],
+        'live_workers': len(workers),
+        'flush_interval_seconds': interval,
+        'current': {
+            'concurrent_requests': total,
+            'utilization_percent': _percent(total, limit * len(workers)),
+            'busiest_worker': {'concurrent_requests': busiest,
+                               'utilization_percent': _percent(busiest, limit)},
+        },
+        'peak': {'concurrent_requests': peak, 'utilization_percent': _percent(peak, limit)},
+        'workers': workers,
+    }
+
+
+def processors_report(view: dict, local_stats: dict[str, Any], worker: str) -> dict[str, Any]:
+    """/status processors: counts summed over the live workers, and this
+    worker's own processor list (each worker keeps its own processor cache)."""
+    per_worker = _worker_gauges(view)
+    workers = {
+        w: {'total_processors': int(g.get(('processors', ('count',)), 0)),
+            'max_processors': int(g.get(('processors', ('max',)), 0))}
+        for w, g in per_worker.items()
+        if ('processors', ('count',)) in g
+    }
+    report = dict(local_stats or {})
+    if workers:
+        report['total_processors'] = sum(w['total_processors'] for w in workers.values())
+        report['max_processors'] = sum(w['max_processors'] for w in workers.values())
+    report['scope'] = view['scope']
+    report['live_workers'] = len(workers)
+    report['workers'] = workers
+    report['processors_worker'] = worker
+    return report
+
+
+def sessions_report(view: dict, active_sessions: int, backend: str, redis_url: str) -> dict[str, Any]:
+    """/status sessions: the sessions held in Redis, and sessions created and
+    deleted by every worker since counters_since."""
+    counters = parse(view['totals'])['counters']
+    return {
+        'total_sessions': active_sessions,
+        'active_sessions': active_sessions,
+        # Redis drops a session when its TTL runs out, so none is held expired.
+        'expired_sessions': 0,
+        'total_created': counters.get(('sessions', ('created',)), 0.0),
+        'total_deleted': counters.get(('sessions', ('deleted',)), 0.0),
+        'counters_since': view.get('since'),
+        'scope': view['scope'],
+        'backend': backend,
+        'redis_url': redis_url,
+    }
+
+
 def _plain(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: _plain(v) for k, v in value.items()}

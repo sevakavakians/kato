@@ -30,6 +30,7 @@ from kato.monitoring.reports import (
     ERROR_RATE_WINDOW,
     SERIES,
     cache_stats_report,
+    concurrency_report,
     health_from,
     metrics_report,
     pools_report,
@@ -53,40 +54,27 @@ def _now_iso() -> str:
 @router.get("/concurrency", response_model=ConcurrencyResponse)
 async def get_concurrency_metrics():
     """
-    Get real-time concurrency metrics.
+    Requests in flight and their peak, summed over every worker and per worker.
 
-    Returns current concurrent requests and capacity information.
-    Useful for monitoring server load and diagnosing 404 errors under heavy load.
+    Each worker reports its numbers at every monitor flush, so they are at most
+    one flush interval old. uvicorn enforces the concurrency limit per worker,
+    so the status follows the busiest worker. Without Redis the numbers are
+    this worker's own (scope "worker").
     """
     from kato.services.kato_fastapi import (
         CONCURRENCY_CRITICAL_THRESHOLD,
         CONCURRENCY_LIMIT,
         CONCURRENCY_WARNING_THRESHOLD,
         WORKER_COUNT,
-        _concurrent_count,
-        _max_concurrent_seen,
     )
 
+    monitor = get_monitor()
+    report = concurrency_report(await monitor.view(), CONCURRENCY_LIMIT,
+                                CONCURRENCY_WARNING_THRESHOLD, CONCURRENCY_CRITICAL_THRESHOLD,
+                                monitor.interval)
     workers = WORKER_COUNT
-    current_utilization = int(_concurrent_count / CONCURRENCY_LIMIT * 100) if CONCURRENCY_LIMIT > 0 else 0
-    max_utilization = int(_max_concurrent_seen / CONCURRENCY_LIMIT * 100) if CONCURRENCY_LIMIT > 0 else 0
-
-    status = "healthy"
-    if _concurrent_count >= CONCURRENCY_CRITICAL_THRESHOLD:
-        status = "critical"
-    elif _concurrent_count >= CONCURRENCY_WARNING_THRESHOLD:
-        status = "warning"
-
     return {
-        "status": status,
-        "current": {
-            "concurrent_requests": _concurrent_count,
-            "utilization_percent": current_utilization,
-        },
-        "peak": {
-            "concurrent_requests": _max_concurrent_seen,
-            "utilization_percent": max_utilization,
-        },
+        **report,
         "limits": {
             "per_worker": CONCURRENCY_LIMIT,
             "warning_threshold": CONCURRENCY_WARNING_THRESHOLD,
@@ -99,8 +87,8 @@ async def get_concurrency_metrics():
             "max_requests": os.getenv('UVICORN_LIMIT_MAX_REQUESTS', 'unlimited'),
         },
         "recommendations": _get_concurrency_recommendations(
-            _concurrent_count,
-            _max_concurrent_seen,
+            report["current"]["busiest_worker"]["concurrent_requests"],
+            report["peak"]["concurrent_requests"],
             CONCURRENCY_LIMIT,
             workers
         ),
@@ -109,33 +97,38 @@ async def get_concurrency_metrics():
 
 
 def _get_concurrency_recommendations(current: int, peak: int, limit: int, workers: int) -> list:
-    """Generate recommendations based on concurrency metrics"""
+    """Recommendations from the busiest worker's requests in flight and the
+    highest peak any worker reached, each against the per-worker limit."""
     recommendations = []
+
+    def percent(n: int) -> int:
+        return int(n / limit * 100) if limit > 0 else 0
 
     if peak >= limit * 0.95:
         recommendations.append({
             "level": "critical",
-            "message": f"Peak concurrent requests ({peak}) exceeded 95% of per-worker limit ({limit}). "
-                      f"Increase --workers (currently {workers}) or --limit-concurrency (currently {limit})."
+            "message": f"Peak concurrent requests on one worker ({peak}) exceeded 95% of the per-worker "
+                      f"limit ({limit}). Increase --workers (currently {workers}) or --limit-concurrency "
+                      f"(currently {limit})."
         })
     elif peak >= limit * 0.80:
         recommendations.append({
             "level": "warning",
-            "message": f"Peak concurrent requests ({peak}) exceeded 80% of per-worker limit ({limit}). "
-                      f"Consider increasing --workers or --limit-concurrency for headroom."
+            "message": f"Peak concurrent requests on one worker ({peak}) exceeded 80% of the per-worker "
+                      f"limit ({limit}). Consider increasing --workers or --limit-concurrency for headroom."
         })
 
     if current >= limit * 0.90:
         recommendations.append({
             "level": "urgent",
-            "message": f"Currently at {current} concurrent requests ({int(current/limit*100)}% of limit). "
-                      f"System is under heavy load. New requests may be dropped or timeout."
+            "message": f"The busiest worker is at {current} concurrent requests ({percent(current)}% of its "
+                      f"limit). It is under heavy load; new requests to it may be dropped or time out."
         })
 
     if not recommendations:
         recommendations.append({
             "level": "info",
-            "message": f"Concurrency is healthy. Peak {peak}/{limit} ({int(peak/limit*100) if limit > 0 else 0}%)."
+            "message": f"Concurrency is healthy. Peak {peak}/{limit} per worker ({percent(peak)}%)."
         })
 
     return recommendations

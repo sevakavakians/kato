@@ -30,30 +30,45 @@ memory use and the failure modes.
 
 ### Concurrency Metrics
 
-Real-time concurrency metrics for load monitoring.
+Requests in flight and their peak, summed over every worker and given per
+worker.
 
 ```http
 GET /concurrency
 ```
 
-**Response** (`200 OK`):
+**Response** (`200 OK`), measured on 4 workers with `KATO_LIMIT_CONCURRENCY=10` and
+`KATO_MONITOR_FLUSH_SECONDS=1`, while one worker held 8 requests and another 2:
 
 ```json
 {
-  "status": "healthy",
+  "status": "warning",
+  "scope": "cluster",
+  "live_workers": 4,
+  "flush_interval_seconds": 1.0,
   "current": {
-    "concurrent_requests": 45,
-    "utilization_percent": 4
+    "concurrent_requests": 10,
+    "utilization_percent": 25,
+    "busiest_worker": {
+      "concurrent_requests": 8,
+      "utilization_percent": 80
+    }
   },
   "peak": {
-    "concurrent_requests": 250,
-    "utilization_percent": 25
+    "concurrent_requests": 8,
+    "utilization_percent": 80
+  },
+  "workers": {
+    "5104b25d2468:7:c9580b20": {"concurrent_requests": 8, "peak_concurrent_requests": 8, "utilization_percent": 80},
+    "5104b25d2468:8:b1417c72": {"concurrent_requests": 2, "peak_concurrent_requests": 3, "utilization_percent": 20},
+    "5104b25d2468:9:cc5abad3": {"concurrent_requests": 0, "peak_concurrent_requests": 1, "utilization_percent": 0},
+    "5104b25d2468:10:63543ace": {"concurrent_requests": 0, "peak_concurrent_requests": 1, "utilization_percent": 0}
   },
   "limits": {
-    "per_worker": 1000,
-    "warning_threshold": 800,
-    "critical_threshold": 950,
-    "total_capacity": 4000
+    "per_worker": 10,
+    "warning_threshold": 8,
+    "critical_threshold": 9,
+    "total_capacity": 40
   },
   "configuration": {
     "workers": 4,
@@ -62,18 +77,33 @@ GET /concurrency
   },
   "recommendations": [
     {
-      "level": "info",
-      "message": "Concurrency is healthy. Peak 250/1000 (25%)."
+      "level": "warning",
+      "message": "Peak concurrent requests on one worker (8) exceeded 80% of the per-worker limit (10). Consider increasing --workers or --limit-concurrency for headroom."
     }
   ],
-  "timestamp": "2025-11-13T12:00:00Z"
+  "timestamp": "2026-12-18T18:00:07.081220+00:00"
 }
 ```
 
-**Status Levels**:
-- `healthy`: < 80% capacity
-- `warning`: 80-95% capacity
-- `critical`: > 95% capacity
+| Field | Meaning |
+|-------|---------|
+| `current.concurrent_requests` | Requests in flight on every live worker |
+| `current.utilization_percent` | That total against the live workers' capacity (`per_worker × live_workers`) |
+| `current.busiest_worker` | The worker with the most requests in flight, against its own limit |
+| `peak` | The highest number any live worker had in flight since it started |
+| `workers` | Each live worker's requests in flight, its peak, and its utilization, by worker id (`<hostname>:<pid>:<random>`) |
+| `limits.total_capacity` | `KATO_LIMIT_CONCURRENCY × KATO_WORKERS` |
+
+Each worker reports its numbers at every monitor flush
+(`KATO_MONITOR_FLUSH_SECONDS`), so they are at most one flush interval old. A
+worker that stops reporting leaves `workers` after three flush intervals.
+
+**Status levels** follow the busiest worker, because uvicorn applies
+`--limit-concurrency` to each worker on its own: a worker at its limit answers
+`503` while the others still have room.
+- `healthy`: the busiest worker is below `warning_threshold` (80% of its limit)
+- `warning`: it is at `warning_threshold` or above
+- `critical`: it is at `critical_threshold` (95% of its limit) or above
 
 ---
 

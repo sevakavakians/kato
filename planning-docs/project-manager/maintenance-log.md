@@ -4375,3 +4375,15 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the merge of item 113's PR and the kato-lm follow-up.
 
 ---
+
+## 2026-12-17 - Item 113 CLOSED: PR #72 merged as 3a16c36 (DECISION-081 COMPLETE)
+
+**Trigger**: Task Completion (milestone: delivery and cleanup phases).
+**Files updated**:
+- DECISIONS.md: DECISION-081 marked COMPLETE; phases 6-7 DONE; PR #72, CI numbers, merge commit 3a16c36 and cleanup recorded; header updated.
+- SPRINT_BACKLOG.md: item 113 marked CLOSED (fixed by PR #72, merge commit 3a16c36); kato-lm follow-up note kept; header updated.
+- SESSION_STATE.md: no task in progress; item 113 recorded as the previous task, merged; next action is to wait for the owner's next request; the implemented-and-verified entry kept as a Previous Task.
+**Notes**: Owner approved the merge. CI green: lint 31 s, unit tests 5 min 20 s. Cleanup complete: live-test stack down and volumes removed, kato-livetest:wt image removed, scratch worktree removed, venv removed, deployment snapshot assertion passed. No release; lands in the deferred 9.0.0. Branch fix/113-client-session-404 still exists locally and on GitHub; deletion awaits the owner. Nothing committed by this agent.
+**Human Alert**: No new alert. Owner decisions pending: 92, 93, 100, 102, 111, 114, plus the kato-lm client follow-up (kato-notebooks/kato-lm/tools/kato_client.py:461) and branch deletion.
+
+---

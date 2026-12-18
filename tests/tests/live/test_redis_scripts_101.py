@@ -112,7 +112,8 @@ def scratch_redis(tmp_path):
 
     yield start
     for name in started:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+        # -v: each container has its own anonymous /data volume; take it too.
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
 
 
 def _run(script: str, *args: str, env: dict[str, str], timeout: float, stdin: str | None = None):

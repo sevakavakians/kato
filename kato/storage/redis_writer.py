@@ -316,6 +316,18 @@ def drop_retired_predictions(predictions: list[dict[str, Any]], redis_writer) ->
     ]
 
 
+def counted_frequency(recorded: int) -> int:
+    """The frequency KATO counts for a stored pattern: its recorded count, at least 1.
+
+    Only for a pattern found in ClickHouse, which was learned at least once. A
+    missing or zero counter in Redis means the counter was lost (a Redis loss,
+    or a frequency set to 0, which deletes the key), not that the pattern was
+    never learned. Predictions and GET /pattern both count such a pattern as
+    learned once, so they report the same frequency for it.
+    """
+    return recorded if recorded >= 1 else 1
+
+
 class RedisWriter:
     """Writes pattern metadata to Redis."""
 

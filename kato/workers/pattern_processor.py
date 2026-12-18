@@ -41,7 +41,7 @@ from kato.storage.identifiers import (
     validate_kb_id,
     validate_pattern_name,
 )
-from kato.storage.redis_writer import drop_retired_predictions
+from kato.storage.redis_writer import counted_frequency, drop_retired_predictions
 
 # Standard logger configuration
 logger = logging.getLogger('kato.pattern_processor')
@@ -1198,10 +1198,10 @@ class PatternProcessor:
         Frequency lives in Redis, one key per pattern, so this is an MGET per
         FREQUENCY_BATCH_SIZE names and no ClickHouse query.
 
-        A pattern with no frequency recorded keeps 1: it was found in
-        ClickHouse, so it was learned at least once, and a missing or zero
-        counter means the Redis record was lost, not that the pattern was
-        unlearned.
+        A pattern with no frequency recorded keeps 1 (counted_frequency): it
+        was found in ClickHouse, so it was learned at least once, and a missing
+        or zero counter means the Redis record was lost, not that the pattern
+        was unlearned. GET /pattern counts it the same way.
         """
         names = [prediction['name'] for prediction in predictions]
         frequencies: dict[str, int] = {}
@@ -1214,11 +1214,10 @@ class PatternProcessor:
 
         unrecorded = 0
         for prediction in predictions:
-            frequency = frequencies.get(prediction['name'], 0)
-            if frequency < 1:
+            recorded = frequencies.get(prediction['name'], 0)
+            if recorded < 1:
                 unrecorded += 1
-                frequency = 1
-            prediction['frequency'] = frequency
+            prediction['frequency'] = counted_frequency(recorded)
         if unrecorded:
             logger.warning(
                 "%d of %d candidate patterns of %s have no frequency in Redis "

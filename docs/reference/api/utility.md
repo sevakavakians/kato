@@ -319,6 +319,10 @@ GET /sessions/{session_id}/percept-data
 }
 ```
 
+Every field describes the session's most recent observation as it was sent.
+`emotives` is that observation's own emotives (`{}` when it carried none), not an
+average over the STM; `strings` are sorted when the session sorts symbols.
+
 **Use Cases**:
 - Debugging observations
 - Verifying input processing

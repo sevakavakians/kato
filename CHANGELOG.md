@@ -85,6 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the upgrade do not continue.
 
 ### Fixed
+- **`GET /sessions/{id}/percept-data` reports the last observation's own
+  emotives.** Its `strings`, `vectors` and `metadata` were the last
+  observation's, but `emotives` was the average of every emotive the session
+  had observed since its last learn, so an observation without emotives still
+  showed values. `emotives` is now the observation's own (`{}` when it had
+  none). Stored patterns and prediction emotives are unchanged.
 - **`GET /concurrency` and `GET /status` report every worker, not the one that
   answers.** With several uvicorn workers, each answered with its own numbers.
   - `/concurrency` now sums the requests in flight on every live worker and

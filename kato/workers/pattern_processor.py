@@ -83,6 +83,10 @@ class PredictionSettings(NamedTuple):
     max_predictions: int
     rank_sort_algo: str
     use_token_matching: bool
+    # How many of a pattern's newest stored emotive entries the predictions
+    # average: the session's `persistence`, capped at the node's maximum.
+    # None means the node's maximum.
+    persistence: int | None = None
 
 
 class PredictionResult(NamedTuple):
@@ -331,8 +335,8 @@ class PatternProcessor:
                 a list - never averaged before storage).
             metadata: Metadata dicts accumulated for the pattern.
             persistence: How many emotive entries the pattern's window keeps
-                after this learn (the learning session's setting); None means
-                the server's PERSISTENCE.
+                after this learn. None, as every learn from a session passes,
+                means the node's maximum (SuperKnowledgeBase.node_max_persistence).
 
         Returns:
             Pattern name (bare hash) if learned, None for patterns holding
@@ -568,21 +572,23 @@ class PatternProcessor:
                 'stored_emotives': stored_emotives}
 
     def _emotives_window(self, emotives) -> list[dict[str, float]] | None:
-        """An emotives argument in the stored shape (list of dicts), validated."""
+        """An emotives argument in the stored shape (list of dicts), validated
+        against the node's maximum window (node_max_persistence)."""
         if emotives is None:
             return None
+        node_max = self.superkb.node_max_persistence()
         if isinstance(emotives, dict):
             for emotive, values_list in emotives.items():
-                if len(values_list) > self.persistence:
-                    raise Exception(f'{emotive} array length ({len(values_list)}) exceeds system persistence ({self.persistence})')
+                if len(values_list) > node_max:
+                    raise Exception(f'{emotive} array length ({len(values_list)}) exceeds the node\'s max persistence ({node_max})')
             longest = max((len(v) for v in emotives.values()), default=0)
             return [
                 {emotive: values[i] for emotive, values in emotives.items() if i < len(values)}
                 for i in range(longest)
             ]
         window = list(emotives)
-        if len(window) > self.persistence:
-            raise Exception(f'emotives window length ({len(window)}) exceeds system persistence ({self.persistence})')
+        if len(window) > node_max:
+            raise Exception(f'emotives window length ({len(window)}) exceeds the node\'s max persistence ({node_max})')
         return window
 
     async def predict_from(
@@ -1049,7 +1055,7 @@ class PatternProcessor:
 
         averaged = average_emotives(emotives)
         frequency = redis_writer.get_frequency(name, strict=True)
-        exact = frequency == 1 and len(emotives) <= self.superkb.persistence
+        exact = frequency == 1 and len(emotives) <= self.superkb.node_max_persistence()
 
         if exact:
             estimate = averaged
@@ -1663,6 +1669,12 @@ class PatternProcessor:
             # Emotives, and the precomputed entropy/tf metrics from the same
             # patterns_metadata rows.
             precomputed_metrics = searcher.attach_pattern_metadata(causal_patterns)
+
+            # The emotives each prediction averages: the newest entries of the
+            # pattern's stored window, as many as the session's `persistence`
+            # allows and never more than the node's maximum.
+            node_max = self.superkb.node_max_persistence()
+            read_window = node_max if settings.persistence is None else min(settings.persistence, node_max)
             precomputed_hit = len(precomputed_metrics)
             if precomputed_hit > 0:
                 logger.debug(f"Pre-computed metrics: {precomputed_hit} hits, {len(causal_patterns) - precomputed_hit} misses")
@@ -1675,10 +1687,12 @@ class PatternProcessor:
                 pattern_symbols = [s for event in pattern_events for s in event]
                 pattern_length = len(pattern_symbols)
 
-                # Average emotives (convert from list of dicts to single dict)
+                # Average emotives (convert from list of dicts to single dict):
+                # the newest `read_window` entries of the stored window.
                 try:
                     if isinstance(prediction['emotives'], list):
-                        prediction['emotives'] = average_emotives(prediction['emotives'])
+                        prediction['emotives'] = average_emotives(
+                            prediction['emotives'][-read_window:])
                 except ZeroDivisionError as e:
                     logger.error(f"ZeroDivisionError in average_emotives: emotives={prediction['emotives']}, error={e}")
                     raise
@@ -1814,10 +1828,12 @@ class PatternProcessor:
         max_predictions = pick('max_predictions', self.max_predictions)
         use_token_matching = pick('use_token_matching', self.use_token_matching)
         rank_sort_algo = pick('rank_sort_algo', self.rank_sort_algo)
+        persistence = getattr(config, 'persistence', None) if config is not None else None
 
         if config is None:
             return PredictionSettings(
-                self.patterns_searcher, max_predictions, rank_sort_algo, use_token_matching)
+                self.patterns_searcher, max_predictions, rank_sort_algo, use_token_matching,
+                persistence)
 
         session_id = getattr(config, 'session_id', '') or ''
         fingerprint = repr(sorted(config.get_config_only().items()))
@@ -1843,5 +1859,6 @@ class PatternProcessor:
                 while len(self._session_searchers) > SESSION_SEARCHER_CACHE_SIZE:
                     self._session_searchers.popitem(last=False)
                     recorder.inc('cache', ('session_searcher', 'evict'))
-        return PredictionSettings(searcher, max_predictions, rank_sort_algo, use_token_matching)
+        return PredictionSettings(searcher, max_predictions, rank_sort_algo, use_token_matching,
+                                  persistence)
 

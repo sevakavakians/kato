@@ -188,9 +188,10 @@ class KatoProcessor:
 
         Args:
             session_state: Current session state with STM to learn
-            config: The session's configuration. Its `persistence`, when set,
-                is how many emotive entries the pattern's window keeps after
-                this learn; unset means the server's PERSISTENCE.
+            config: The session's configuration. Its `persistence` does not
+                affect what is stored: the pattern keeps the node's maximum
+                number of emotive entries. A session's `persistence` only
+                limits how many of them its predictions average.
 
         Returns:
             Name of the learned pattern, or an empty string if the STM held
@@ -201,7 +202,6 @@ class KatoProcessor:
             stm,
             session_state.emotives_accumulator,
             session_state.metadata_accumulator,
-            persistence=config.persistence if config is not None else None,
         )
 
     async def finalize_training(self) -> dict:

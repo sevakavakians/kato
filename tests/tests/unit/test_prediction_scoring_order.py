@@ -109,6 +109,7 @@ class Node:
                 get_retired_pattern_ids=lambda names: set(),
                 get_frequency_batch=self.get_frequency_batch,
             ),
+            node_max_persistence=lambda: 5,
         )
         processor.query_manager = SimpleNamespace(
             get_all_symbols_optimized=lambda stats_version=None: self.symbol_table)

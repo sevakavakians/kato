@@ -137,15 +137,16 @@ request; database isolation follows from that, not from configuration.
 - **Type**: Integer
 - **Default**: `5`
 - **Range**: `1` to `100`
-- **Description**: Rolling window size for emotive value history per pattern, for sessions that do not set `persistence`
+- **Description**: Default node maximum: rolling window size for emotive value history per pattern, for nodes that do not set their own `max_persistence`
 - **Example**: `5`, `10`, `20`
 - **Notes**: Controls adaptive learning and memory for emotional/utility values
 
 **How PERSISTENCE Works:**
 - Each pattern keeps a window of emotive entries, one per observation that carried emotives
-- Each learn trims the window to the learning session's `persistence`, or to PERSISTENCE when the session does not set it
+- Each learn trims the window to the node maximum: the node's own `max_persistence` (`POST /sessions/{session_id}/node-config`, 1-100), or PERSISTENCE when the node has none. The learning session's `persistence` does not change what is stored
 - When a pattern is re-learned with new emotive values, oldest values drop off
-- The window is stored with the pattern, so every session that reads the pattern sees it as the last learn left it
+- A session's `persistence` limits how many of the newest stored entries its predictions average: min(session `persistence`, node maximum)
+- The node maximum can be raised or lowered without clearing the node; reads follow it at once, each later learn trims to it, and stored windows are not rewritten. `clear-all` removes the node's own value
 
 **Configuration Impact:**
 - **Low values (1-5)**: Fast adaptation, quick forgetting of old emotives
@@ -503,7 +504,7 @@ Configuration can be updated at runtime using session-based endpoints:
 ### Updatable Parameters
 - `recall_threshold` - Pattern matching sensitivity
 - `max_predictions` - Maximum number of predictions returned
-- `persistence` - Emotive value rolling window size
+- `persistence` - How many of each pattern's newest emotive entries the session's predictions average (capped at the node maximum, set per node with `POST /sessions/{session_id}/node-config`)
 - `stm_mode` - Short-term memory mode (CLEAR/ROLLING)
 - `process_predictions` - Enable/disable prediction processing
 - `rank_sort_algo` - Prediction ranking metric

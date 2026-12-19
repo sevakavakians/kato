@@ -60,8 +60,8 @@ class PatternOperations:
         """
         Learn a pattern from the given STM (per-request state; no processor STM involved).
 
-        `persistence` is the learning session's emotive window size, passed per
-        call (None means the server's PERSISTENCE).
+        `persistence` overrides the emotive window the pattern keeps; None, as
+        every learn from a session passes, means the node's maximum.
 
         Returns:
             Pattern name in format "PTRN|<hash>" if a pattern was created, "" if

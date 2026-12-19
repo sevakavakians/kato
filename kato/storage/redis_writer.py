@@ -415,6 +415,56 @@ class RedisWriter:
         absent = [name for name, removed in zip(normalized, results, strict=False) if not bool(removed)]
         return {'un_retired': un_retired, 'not_retired': absent}
 
+    @property
+    def node_max_persistence_key(self) -> str:
+        """The node's own maximum emotives window, when it has set one.
+
+        Under the kb_id prefix like everything else of the node, so clear-all
+        removes it and the node returns to the server's PERSISTENCE.
+        """
+        return f"{self.kb_id}:node_config:max_persistence"
+
+    def get_node_max_persistence(self) -> int | None:
+        """The node's own maximum emotives window, or None when it has none.
+
+        Raises:
+            StorageError: Redis could not answer. Never read as "not set": a
+                learn would trim stored windows to the server's value instead.
+        """
+        try:
+            raw = self.client.get(self.node_max_persistence_key)
+        except Exception as e:
+            from kato.exceptions import StorageError
+
+            logger.error(f"Failed to read the max persistence of {self.kb_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="read node max persistence",
+                resource_id=self.kb_id,
+                message=f"Could not read the max persistence of {self.kb_id}: {e}",
+            ) from e
+        if raw is None:
+            return None
+        if isinstance(raw, bytes):
+            raw = raw.decode()
+        return int(raw)
+
+    def set_node_max_persistence(self, value: int | None) -> None:
+        """Set the node's maximum emotives window, or remove it with None."""
+        try:
+            if value is None:
+                self.client.delete(self.node_max_persistence_key)
+            else:
+                self.client.set(self.node_max_persistence_key, int(value))
+        except Exception as e:
+            from kato.exceptions import StorageError
+
+            logger.error(f"Failed to write the max persistence of {self.kb_id}: {e}")
+            raise StorageError(
+                storage_type="redis", operation="write node max persistence",
+                resource_id=self.kb_id,
+                message=f"Could not write the max persistence of {self.kb_id}: {e}",
+            ) from e
+
     def _retirement_unreadable(self, error: Exception):
         from kato.exceptions import StorageError
 

@@ -20,7 +20,7 @@ Emotives in KATO are **emotional or utility values** that provide contextual met
 - **Format**: Dictionary mapping string keys to float values
 - **Purpose**: Capture contextual state during observations
 - **Association**: Stored with learned patterns, one entry per observation that carried emotives
-- **Temporal**: Each pattern keeps a rolling window of its latest entries, limited by PERSISTENCE
+- **Temporal**: Each pattern keeps a rolling window of its latest entries, limited by the node's maximum persistence (the server's PERSISTENCE unless the node sets its own)
 - **Averaging**: Values are averaged rather than summed, when predictions are read; storage keeps the entries unaveraged
 
 ### Design Philosophy
@@ -58,7 +58,8 @@ The emotives processing system flows through multiple components:
 ┌─────────────────▼───────────────────────────┐
 │      SuperKnowledgeBase.learnPattern        │
 │   • Appends the entries to the pattern's    │
-│     window; keeps the last PERSISTENCE      │
+│     window; keeps the node maximum's        │
+│     number of entries                       │
 │   • Stores values as sent, zeros included   │
 └─────────────────┬───────────────────────────┘
                   │
@@ -66,13 +67,14 @@ The emotives processing system flows through multiple components:
 │        Persistent Storage                   │
 │   • ClickHouse patterns_metadata.emotives   │
 │   • Array of dicts, oldest first            │
-│   • Limited by PERSISTENCE parameter        │
+│   • Limited by the node maximum             │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
 │         Prediction Output                   │
 │   • Emotives from learned patterns          │
-│   • Averaged across rolling window          │
+│   • Averaged across the newest entries:     │
+│     min(session persistence, node maximum)  │
 └─────────────────────────────────────────────┘
 ```
 
@@ -119,8 +121,10 @@ pattern.emotives = [
     {'happiness': 0.7, 'arousal': 0.3},
     {'confidence': 0.9}
 ]
-# A learn of a new pattern keeps its last PERSISTENCE entries. A re-learn
-# appends its entries to the stored window, then keeps the last PERSISTENCE.
+# A learn of a new pattern keeps its last entries, up to the node maximum.
+# A re-learn appends its entries to the stored window, then keeps the
+# node maximum's number of entries, whatever the learning session's
+# `persistence`.
 ```
 
 ### 4. Pattern Storage Evolution
@@ -134,7 +138,7 @@ pattern.emotives = []
 # After first learning
 pattern.emotives = [{'happiness': 0.8}]
 
-# After multiple learnings (PERSISTENCE=5)
+# After multiple learnings (node maximum 5)
 pattern.emotives = [
     {'happiness': 0.8},
     {'happiness': 0.7, 'calm': 0.5},
@@ -157,8 +161,11 @@ pattern.emotives = [
 
 When patterns are recalled for predictions, emotives are:
 1. Retrieved from the pattern's rolling window
-2. Averaged per key, over the entries that carry that key
-3. Included in the prediction output
+2. Cut to the newest min(session `persistence`, node maximum) entries (all of
+   the window's entries, up to the node maximum, when the session sets no
+   `persistence`)
+3. Averaged per key, over the entries that carry that key
+4. Included in the prediction output
 
 ```python
 # Prediction includes averaged emotives from pattern
@@ -186,14 +193,14 @@ prediction = {
     {"confidence": 0.9, "arousal": 0.3}
 ]
 # One entry per observation that carried emotives, oldest first,
-# at most PERSISTENCE entries
+# at most the node maximum's number of entries
 ```
 
 ### Update Operation
 
 On every learn, `SuperKnowledgeBase.learnPattern` reads the pattern's stored
-row, appends the learn's entries to its `emotives` window, keeps the last
-PERSISTENCE entries, and writes the row back through
+row, appends the learn's entries to its `emotives` window, keeps the newest
+entries up to the node maximum, and writes the row back through
 `MetadataRouter.upsert_pattern_metadata`.
 
 ### Zero Values Are Kept
@@ -265,31 +272,53 @@ result = {
 
 ## PERSISTENCE Parameter
 
-The PERSISTENCE parameter controls the rolling window size for emotive storage.
+Persistence has two levels: the node's maximum, which sets how many emotive
+entries each pattern stores, and a session's `persistence`, which sets how many
+of them that session's predictions average.
 
 ### Configuration
 
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
-| `PERSISTENCE` (server) | `5` | 1-100 | Number of emotive entries a learn keeps per pattern, for sessions that do not set their own |
-| `persistence` (session config) | the server's `PERSISTENCE` | 1-100 | Number of emotive entries a learn from this session keeps |
+| `PERSISTENCE` (server) | `5` | 1-100 | Node maximum for nodes that do not set their own |
+| `max_persistence` (node config) | the server's `PERSISTENCE` | 1-100 | The node maximum: number of emotive entries each pattern of the node keeps |
+| `persistence` (session config) | the node maximum | 1-100 | Number of the newest stored entries this session's predictions average, capped at the node maximum |
 
-Each learn trims the pattern's window to the learning session's value. The
-window is stored with the pattern, so every session that later reads the
-pattern (its predictions average the window) sees it as the last learn left it.
-A session keeping 2 entries that re-learns a pattern holding 5 cuts it to 2; a
-later learn from a session keeping 8 lets it grow back to 8.
+**Storage follows the node maximum.** Every learn (learn endpoint, auto-learn,
+observe-sequence) appends its entries to the pattern's window and trims it to
+the node maximum, whatever the learning session's `persistence`.
+
+**Reads follow the session.** A session's predictions average the newest
+min(session `persistence`, node maximum) entries of each pattern's window. With
+a node maximum of 5, a session with `persistence: 3` averages the newest 3; a
+session with `persistence: 5`, `8` or unset averages the newest 5. A session's
+`persistence` never changes what is stored, so sessions with different values
+read the same pattern differently.
+
+**The node maximum is node-scoped.** It applies to every session of the
+node_id and outlives the session that set it. `clear-all` removes it, and the
+node goes back to the server's `PERSISTENCE`.
+
+**It can be raised or lowered at any time, without clearing the node.**
+- Reads follow it at once.
+- Each later learn of a pattern trims that pattern's window to it.
+- Stored windows are not rewritten when it changes. After a lower and then a
+  raise, a pattern not learned in between still holds entries beyond the
+  lowered value, and its averages can use them again; a pattern learned while
+  the maximum was lower lost those entries.
 
 ### Effects of Different Values
 
+These apply to the read window: min(session `persistence`, node maximum).
+
 #### PERSISTENCE = 1
-- **Behavior**: Only keeps latest emotive values
+- **Behavior**: Only uses the latest emotive values
 - **Adaptation**: Instant - patterns immediately reflect new emotives
 - **Memory**: No historical context
 - **Use Case**: Rapidly changing environments
 
 #### PERSISTENCE = 5 (Default)
-- **Behavior**: Keeps the last 5 emotive entries
+- **Behavior**: Uses the last 5 emotive entries
 - **Adaptation**: Balanced - smooths over recent history
 - **Memory**: Recent context maintained
 - **Use Case**: Most applications
@@ -302,7 +331,25 @@ later learn from a session keeping 8 lets it grow back to 8.
 
 ### Setting PERSISTENCE
 
-Per session, at creation or later:
+The node maximum, through any session of the node:
+
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"max_persistence": 10}'
+# {"status": "okay", "session_id": "...", "node_id": "...",
+#  "max_persistence": 10, "source": "node"}
+
+# Read it; source is "server" when the node uses PERSISTENCE
+curl http://localhost:8000/sessions/$SESSION_ID/node-config
+
+# Remove the node's own value (back to the server's PERSISTENCE)
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"max_persistence": null}'
+```
+
+A session's read window, at creation or later:
 
 ```bash
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
@@ -310,7 +357,7 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
   -d '{"config": {"persistence": 2}}'
 ```
 
-The server default, in the KATO service's environment:
+The server default node maximum, in the KATO service's environment:
 
 ```yaml
 # docker-compose.yml, under the kato service
@@ -324,7 +371,7 @@ environment:
 
 | Variable | Default | Description | Impact |
 |----------|---------|-------------|--------|
-| `PERSISTENCE` | `5` | Rolling window size for sessions that do not set `persistence` | Controls emotive memory depth |
+| `PERSISTENCE` | `5` | Node maximum (stored window size) for nodes that do not set `max_persistence` | Controls emotive memory depth |
 
 ### Emotive Dimensions
 
@@ -396,7 +443,7 @@ observations = [
 ### Example 3: Rolling Window Evolution
 
 ```python
-# PERSISTENCE = 3; each learn had one observation with emotives
+# Node maximum 3; each learn had one observation with emotives
 
 # Initial learning
 pattern.emotives = [{'joy': 0.8}]
@@ -455,7 +502,7 @@ The `observe_sequence` endpoint supports emotives on individual observations wit
 
 ### Placement Independence
 
-Whether emotives are provided in the first observation, last observation, or distributed across multiple observations, the averaged emotives in predictions will be identical, as long as no more observations carry emotives than PERSISTENCE (the window keeps only the last PERSISTENCE entries):
+Whether emotives are provided in the first observation, last observation, or distributed across multiple observations, the averaged emotives in predictions will be identical, as long as no more observations carry emotives than the read window, min(session `persistence`, node maximum) (the stored window keeps only the node maximum's number of entries, and predictions average only the newest read-window entries):
 
 ```python
 # Example 1: All emotives in first observation
@@ -483,8 +530,8 @@ observations_distributed = [
 ### Accumulation Process
 
 1. **During Sequence Processing**: Each observation's emotives are added to the accumulator
-2. **When Learning**: The entries are appended to the pattern's window, unaveraged; the window keeps the last PERSISTENCE
-3. **When Predicting**: `average_emotives()` averages the window, per key
+2. **When Learning**: The entries are appended to the pattern's window, unaveraged; the window keeps the node maximum's number of entries
+3. **When Predicting**: `average_emotives()` averages the newest min(session `persistence`, node maximum) entries of the window, per key
 
 ### Use Cases
 
@@ -576,7 +623,9 @@ Keep values in consistent ranges for easier interpretation:
 
 ### 3. Set Appropriate PERSISTENCE
 
-Match PERSISTENCE to your use case:
+Match the read window (the session's `persistence`, capped at the node
+maximum) to your use case, and set the node maximum to the largest window any
+session of the node needs:
 - **Real-time systems**: PERSISTENCE=1-3 for quick adaptation
 - **Stable patterns**: PERSISTENCE=5-10 for smoothing
 - **Long-term learning**: PERSISTENCE=10+ for historical context
@@ -631,12 +680,14 @@ Emotives provide context but don't directly control behavior:
    learn()        # Both entries stored; predictions average the window
    ```
 
-2. Verify the window size of the sessions that learn the pattern:
+2. Verify the node maximum and the reading session's window:
    ```bash
+   curl http://localhost:8000/sessions/$SESSION_ID/node-config | jq .max_persistence
    curl http://localhost:8000/sessions/$SESSION_ID/config | jq .config.persistence
    docker exec kato printenv PERSISTENCE  # The server default; empty means 5
    ```
-   The last learn trims the window to its own session's value.
+   Each learn trims the stored window to the node maximum; predictions average
+   the newest min(session `persistence`, node maximum) entries.
 
 3. Inspect stored pattern:
    ```python
@@ -652,7 +703,8 @@ Emotives provide context but don't directly control behavior:
 
 **Symptom**: Memory usage increasing due to emotives
 
-**Solution**: Check PERSISTENCE configuration
+**Solution**: Check the node maximum (`GET /sessions/{session_id}/node-config`)
+and the server default
 ```bash
 # Ensure PERSISTENCE is set (not unlimited)
 export PERSISTENCE=5  # Reasonable limit
@@ -662,7 +714,8 @@ export PERSISTENCE=5  # Reasonable limit
 
 **Symptom**: Patterns seem "stuck" on old emotive values
 
-**Solution**: Reduce PERSISTENCE for faster adaptation
+**Solution**: Reduce the session's `persistence` (or the node maximum) for
+faster adaptation
 ```bash
 export PERSISTENCE=1  # Immediate adaptation
 # or
@@ -673,7 +726,8 @@ export PERSISTENCE=2  # Very responsive
 
 **Symptom**: Predictions show rapidly fluctuating emotives
 
-**Solution**: Increase PERSISTENCE for smoothing
+**Solution**: Increase the session's `persistence`, raising the node maximum
+if it caps it, for smoothing
 ```bash
 export PERSISTENCE=10  # More stable averaging
 ```
@@ -686,8 +740,8 @@ export PERSISTENCE=10  # More stable averaging
 2. **Validation**: `ObservationProcessor.validate_observation()`
 3. **Accumulation**: `MemoryManager.process_emotives()` appends to the session's accumulator
 4. **Learning**: `PatternProcessor.learn_from()` passes the accumulator on, unaveraged
-5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to the learning session's `persistence` (the server's PERSISTENCE when unset)
-6. **Averaging**: `average_emotives()` from `metrics.py`, when predictions are built
+5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to the node maximum (`node_max_persistence()`: the node's own value, or the server's PERSISTENCE), whatever the learning session's `persistence`
+6. **Averaging**: `average_emotives()` from `metrics.py`, when predictions are built, over the newest min(session `persistence`, node maximum) entries
 7. **Retrieval**: Included in `Prediction` objects
 
 ### Key Files

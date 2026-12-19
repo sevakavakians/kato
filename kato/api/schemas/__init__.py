@@ -14,6 +14,8 @@ from .observation import (
 from .prediction import FinalizeTrainingResult, LearnResult, PredictionsResponse
 from .session import (
     CreateSessionRequest,
+    NodeConfigRequest,
+    NodeConfigResponse,
     PatternBatchRequest,
     PurgePatternsRequest,
     PurgePatternsResponse,
@@ -24,6 +26,8 @@ from .session import (
 
 __all__ = [
     'CreateSessionRequest',
+    'NodeConfigRequest',
+    'NodeConfigResponse',
     'SessionResponse',
     'PatternBatchRequest',
     'PurgePatternsRequest',

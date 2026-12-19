@@ -196,13 +196,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dimension Qdrant cannot hold, so the node refused every later vector. The
   observe request now refuses it with a 422 naming the vector, like any other
   malformed vector; an observe-sequence holding one is refused whole.
-- **A session's `persistence` sets its emotive window.** The session setting
-  was accepted, validated and echoed by `GET /sessions/{id}/config`, but every
-  learn trimmed the pattern's emotives window to the server's `PERSISTENCE`.
-  A learn now keeps the learning session's number of entries, on the learn
-  endpoint, auto-learn and observe-sequence. The window is stored with the
-  pattern, so sessions that read the pattern later see it as the last learn
-  left it. Sessions that do not set `persistence` are unchanged.
+- **A node sets its own emotives maximum, and a session's `persistence`
+  takes effect as a read window.** The session setting was accepted,
+  validated and echoed by `GET /sessions/{id}/config`, but had no effect:
+  every learn trimmed the pattern's emotives window to the server's
+  `PERSISTENCE`.
+  - The node maximum is how many emotive entries each pattern of a node keeps.
+    Every learn (learn endpoint, auto-learn, observe-sequence) trims the
+    stored window to it, whatever the learning session's `persistence`. It is
+    the server's `PERSISTENCE` unless the node sets its own with the new
+    `POST /sessions/{id}/node-config` `{"max_persistence": N}` (1-100; `null`
+    removes it); `GET /sessions/{id}/node-config` reports it and its `source`
+    (`"node"` or `"server"`). It applies to every session of the node_id,
+    outlives sessions, and clear-all removes it.
+  - A session's `persistence` does not change what is stored: its
+    predictions average the newest min(session `persistence`, node maximum)
+    entries. Unset means the node maximum.
+  - The maximum can be raised or lowered without clearing the node. Reads
+    follow it at once and each later learn of a pattern trims to it; stored
+    windows are not rewritten, so a pattern not learned while the maximum was
+    lower keeps its older entries.
+  - Nodes and sessions that set neither are unchanged.
 - **An unsupported `INDEXER_TYPE` stops KATO at startup** with an error naming
   the setting. Any value but `VI` (a typo like `vi` included) was accepted
   and switched vector handling off: vectors were no longer indexed, clear-all

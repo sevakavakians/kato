@@ -63,6 +63,7 @@ def _processor(ledger=None, frequency=1, persistence=5):
     processor.superkb.metadata_router = metadata_router
     processor.superkb.clickhouse_writer = shared_writer
     processor.superkb.persistence = persistence
+    processor.superkb.node_max_persistence.return_value = persistence
     return processor, redis_writer, router_touched + writer_touched
 
 

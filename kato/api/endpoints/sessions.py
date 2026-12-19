@@ -18,6 +18,8 @@ from kato.api.schemas import (
     CreateSessionRequest,
     FinalizeTrainingResult,
     LearnResult,
+    NodeConfigRequest,
+    NodeConfigResponse,
     ObservationData,
     ObservationResult,
     ObservationSequenceRequest,
@@ -740,6 +742,62 @@ async def retire_session_patterns(session_id: str, data: PatternBatchRequest):
         requested=len(data.pattern_ids),
         **result,
     )
+
+
+async def _node_config_response(session_id: str, session, processor) -> NodeConfigResponse:
+    superkb = processor.pattern_processor.superkb
+    own = await asyncio.to_thread(superkb.redis_writer.get_node_max_persistence)
+    return NodeConfigResponse(
+        status="okay",
+        session_id=session_id,
+        node_id=session.node_id,
+        max_persistence=superkb.persistence if own is None else own,
+        source="server" if own is None else "node",
+    )
+
+
+@router.get("/{session_id}/node-config", response_model=NodeConfigResponse)
+async def get_node_config(session_id: str):
+    """The maximum emotives window of this session's node.
+
+    `source` is "node" when the node set its own maximum and "server" when it
+    uses the server's PERSISTENCE.
+    """
+    from kato.services.kato_fastapi import app_state
+
+    session = await app_state.session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+    processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+    return await _node_config_response(session_id, session, processor)
+
+
+@router.post("/{session_id}/node-config", response_model=NodeConfigResponse)
+async def set_node_config(session_id: str, data: NodeConfigRequest):
+    """Set the maximum emotives window of this session's node.
+
+    Node-scoped, like retirement: it applies to every session sharing the
+    node_id, and it outlives the session that set it. It can be raised or
+    lowered at any time, with no need to clear the node:
+
+    - reads follow it at once: predictions average the newest
+      min(session persistence, node maximum) entries;
+    - each later learn of a pattern trims that pattern's stored window to it;
+    - stored windows are not rewritten when it changes, so after a lower and a
+      raise, a pattern not learned in between still holds its older entries.
+
+    `max_persistence: null` removes the node's own value (back to the server's
+    PERSISTENCE). clear-all removes it too.
+    """
+    from kato.services.kato_fastapi import app_state
+
+    session = await app_state.session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+    processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+    redis_writer = processor.pattern_processor.superkb.redis_writer
+    await asyncio.to_thread(redis_writer.set_node_max_persistence, data.max_persistence)
+    return await _node_config_response(session_id, session, processor)
 
 
 @router.post(

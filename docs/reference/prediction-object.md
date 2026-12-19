@@ -251,6 +251,12 @@ The weights are constants, held in `kato/informatics/prediction_metrics.py` to f
 **Purpose**: Allows patterns to carry emotional salience or utility information for decision-making.  
 **Example**: `{"utility": 50.0, "danger": -10.0}`
 
+### 26a. **metadata** (map<string, array[string]>)
+**Description**: The metadata accumulated on this pattern by every learn, the same value `GET /pattern/{pattern_id}` returns.  
+**Structure**: Dictionary mapping each metadata key to a sorted list of unique string values. `{}` when the pattern was learned without metadata.  
+**Purpose**: Carries context such as source, device or tags with the prediction, so a client does not have to look the pattern up by name.  
+**Example**: `{"device": ["desktop", "mobile"], "source": ["web"]}`
+
 ### 27. **anomalies** (array of strings)
 **Description**: Flat list of every symbol that deviates from the pattern in this prediction.  
 **Structure**: Missing symbols (expected in `present` but not observed) in pattern order, followed by extras (observed but not expected) in STM order, followed by the `observed` token of each entry in `fuzzy_matches`.  
@@ -761,7 +767,7 @@ The categories above group metrics by meaning. This table groups them by what th
 Notes:
 
 - `frequency` is the pattern's own stored count. It is read for every candidate before anything is scored.
-- `emotives` are the pattern's own stored values. They are read for the predictions that are returned.
+- `emotives` and `metadata` are the pattern's own stored values. They are read for the predictions that are returned.
 - A value in the third column is computed over every candidate above the recall threshold, not over the returned predictions, so it does not change with `max_predictions`.
 - The node's counts move with every learn. A value in the second or third column describes the node as it was when the request was served.
 

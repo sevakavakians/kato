@@ -44,21 +44,22 @@ The metadata processing system flows through multiple components:
                   │
 ┌─────────────────▼───────────────────────────┐
 │          MemoryManager                      │
-│   • Adds to metadata accumulator list       │
+│   • Appends to the session's                │
+│     metadata_accumulator list               │
+│   • The learn resets the accumulator        │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
-│        PatternProcessor                     │
-│   • Accumulates in self.metadata list       │
-│   • Merges when learning pattern            │
-│   • Clears after learning                   │
+│        PatternProcessor.learn_from          │
+│   • accumulate_metadata(): values to        │
+│     strings, unique sorted list per key     │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
 │      SuperKnowledgeBase                     │
-│   • Converts values to strings              │
-│   • Uses set-union storage operation        │
-│   • Ensures unique values per key           │
+│   • _merge_learned_metadata(): sorted       │
+│     set union with the stored metadata      │
+│   • Writes via upsert_pattern_metadata      │
 └─────────────────┬───────────────────────────┘
                   │
 ┌─────────────────▼───────────────────────────┐
@@ -100,8 +101,9 @@ observation = {
 ### 2. Accumulation During Observation
 
 ```python
-# Each observation's metadata is accumulated
-# PatternProcessor.metadata list grows:
+# Each observation's metadata is appended to the session's metadata_accumulator
+# (MemoryManager.process_metadata, called from KatoProcessor.observe).
+# Nothing is kept on the processor. The list grows:
 [
     {'book': 'Alice', 'chapter': '1'},          # From observation 1
     {'book': 'Alice', 'chapter': '2'},          # From observation 2
@@ -112,8 +114,9 @@ observation = {
 ### 3. Merging When Learning
 
 ```python
-# When pattern is learned, metadata is merged using accumulate_metadata():
-merged = accumulate_metadata(self.metadata)
+# PatternProcessor.learn_from() merges the session's accumulated metadata
+# with accumulate_metadata(), which converts every value to a string:
+metadata=accumulate_metadata(metadata) if metadata else {}
 # Result:
 {
     'book': ['Alice'],           # Unique values
@@ -125,15 +128,19 @@ merged = accumulate_metadata(self.metadata)
 ### 4. Storage with Set-Union
 
 ```python
-# Database update with set-union semantics
-# Ensures unique values per metadata key
-storage.update_pattern_metadata(
-    pattern_name="PTRN|abc",
-    metadata={
-        "book": ["Alice"],
-        "chapter": ["1", "2"],
-        "author": ["Lewis Carroll"]
-    }
+# SuperKnowledgeBase._merge_learned_metadata(): sorted set union, per key,
+# of the stored metadata and this learn's
+for key in all_keys:
+    existing_values = set(updated_metadata.get(key, []))
+    new_values = set(metadata.get(key, []))
+    merged_metadata[key] = sorted(list(existing_values | new_values))
+
+# Then the row is written back (bare hash, emotives and metadata together)
+self.metadata_router.upsert_pattern_metadata(
+    pattern_name=pattern_object.name,
+    emotives=updated_emotives,
+    metadata=updated_metadata,
+    prev=existing_meta,
 )
 ```
 
@@ -218,24 +225,26 @@ pattern = {
 
 ### Update Operation
 
+Learning a pattern that already exists (`SuperKnowledgeBase.learnPattern`)
+touches the two stores separately:
+
 ```python
-# Pattern update with upsert semantics
-storage.upsert_pattern(
-    name=pattern.name,
-    pattern_data=pattern.pattern_data,
-    frequency_increment=1,
-    metadata_updates={
-        # Add each metadata key's values uniquely (set-union)
-        "book": ["Alice", "Through the Looking Glass"],
-        "chapter": ["1", "2"],
-        "author": ["Lewis Carroll"]
-    }
-)
+# Frequency: an atomic counter in Redis
+self.redis_writer.increment_frequency(pattern_object.name)
+
+# Emotives and metadata: merged with the stored row, then written to
+# ClickHouse patterns_metadata. Frequency is never written here.
+if emotives or metadata:
+    updated_emotives, updated_metadata = self._merge_learned_metadata(
+        existing_meta, emotives, metadata, persistence)
+    self.metadata_router.upsert_pattern_metadata(...)
 ```
+
+The `patterns_data` row (the events) is written once, when the pattern is new.
 
 ### Type Conversion
 
-All values are converted to strings before storage:
+All values are converted to strings before storage, by `accumulate_metadata()` at learn (`str(value)`):
 
 ```python
 # Input
@@ -750,16 +759,18 @@ flag = pattern['metadata']['flag'][0] == 'True'
 1. **Input**: `Dict[str, Any]` with observation
 2. **Validation**: `ObservationProcessor.validate_observation()`
 3. **Processing**: `MemoryManager.process_metadata()`
-4. **Accumulation**: `PatternProcessor.metadata.append()`
-5. **Merging**: `accumulate_metadata()` from `metrics.py`
-6. **Storage**: `SuperKnowledgeBase.learnPattern()`
+4. **Accumulation**: appended to the session's `metadata_accumulator`
+5. **Merging**: `accumulate_metadata()` from `metrics.py`, called in `PatternProcessor.learn_from()` (values become strings)
+6. **Storage**: `SuperKnowledgeBase.learnPattern()`, which unions with the stored metadata (`_merge_learned_metadata()`) and writes through `MetadataRouter.upsert_pattern_metadata()`
 7. **Retrieval**: Included in pattern documents
 
 ### Key Files
 
 - `kato/workers/observation_processor.py`: Validation
 - `kato/workers/memory_manager.py`: Processing
-- `kato/workers/pattern_processor.py`: Accumulation
+- `kato/workers/kato_processor.py`: Session accumulator handling
+- `kato/workers/pattern_processor.py`: Merging at learn (`learn_from`)
+- `kato/informatics/knowledge_base.py`: Set union with stored metadata
 - `kato/informatics/metrics.py`: Merging function
 - `kato/storage/clickhouse_writer.py`: ClickHouse pattern_data storage
 - `kato/storage/metadata_router.py`: ClickHouse `patterns_metadata` reads and writes

@@ -65,27 +65,32 @@ credentials.json
 
 ### Input Validation
 
+Observations are validated by their Pydantic schema
+(`kato/api/schemas/observation.py`), and again by
+`ObservationProcessor.validate_observation()`:
+
 ```python
-from pydantic import BaseModel, validator, Field
+Vector = Annotated[list[float], Field(min_length=1, max_length=MAX_VECTOR_DIMENSION)]
 
-class ObservationRequest(BaseModel):
-    strings: list[str] = Field(..., max_items=1000)
-    vectors: list[list[float]] = Field(default_factory=list)
-    emotives: dict[str, float] = Field(default_factory=dict)
-
-    @validator("strings")
-    def validate_strings(cls, v):
-        if any(len(s) > 10000 for s in v):
-            raise ValueError("String too long (max 10000 chars)")
-        return v
-
-    @validator("emotives")
-    def validate_emotives(cls, v):
-        for value in v.values():
-            if not -1.0 <= value <= 1.0:
-                raise ValueError("Emotive values must be in [-1, 1]")
-        return v
+class ObservationData(BaseModel):
+    strings: list[str] = Field(default_factory=list, description="String symbols to observe")
+    vectors: list[Vector] = Field(default_factory=list, ...)
+    emotives: dict[str, float] = Field(default_factory=dict, description="Emotional values")
+    metadata: dict[str, Any] = Field(default_factory=dict, ...)
 ```
+
+What is checked:
+- **Types**: strings are strings, vectors lists of numbers, emotive values
+  numbers, emotive and metadata keys strings. A wrong type is refused with 422.
+- **Vectors**: 1 to `MAX_VECTOR_DIMENSION` (65,536) numbers each; a vector of
+  another dimension than the node's is refused with 400.
+
+What is not checked:
+- **Emotive range**: any number is accepted; the -1.0 to 1.0 range is a
+  convention, not enforced.
+- **Sizes**: the schema sets no limit on the number or length of strings, or
+  on the number of observations in an `observe-sequence` request. Bound request
+  sizes at a reverse proxy in front of KATO.
 
 ### SQL Injection Prevention
 

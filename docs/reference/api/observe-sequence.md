@@ -59,9 +59,14 @@ Each "observation" in the array represents:
 }
 ```
 
-`auto_learned_patterns` holds anything learned by hitting `max_pattern_length`
-mid-sequence; `final_learned_pattern` is what `learn_at_end` produced, and is
-`null` when `learn_at_end` is false or the STM held fewer than two symbols.
+`auto_learned_patterns` holds, in order, every pattern name the batch learned:
+those learned by hitting `max_pattern_length` mid-sequence, those learned by
+`learn_after_each`, and the `learn_at_end` pattern. A learn from an STM of fewer
+than two symbols stores nothing and adds `""` to the list (`learn_after_each`
+and `learn_at_end` only; an auto-learn that stores nothing adds no entry).
+`final_learned_pattern` is what `learn_at_end` produced: `null` when
+`learn_at_end` is false or the STM was empty, and `""` when the STM held fewer
+than two symbols.
 `auto_learn_refused_patterns` lists, in order, the retired patterns that
 auto-learn fired on and did not learn; each observation's result carries its own
 `auto_learn_refused_pattern`.

@@ -123,8 +123,8 @@ emotives, oldest first.
   oldest
 - Predictions report the window's average per emotive
 
-**Example**: the same two-event pattern learned four times, each event with one
-value of `e`, with `persistence` 5:
+**Example**: the same two-event pattern learned three times, each event with one
+value of `e`, with `persistence` 5: six entries, so the oldest (`1.1`) is dropped:
 
 ```json
 [{"e": 1.2}, {"e": 2.1}, {"e": 2.2}, {"e": 3.1}, {"e": 3.2}]

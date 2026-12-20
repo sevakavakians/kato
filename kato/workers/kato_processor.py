@@ -281,7 +281,7 @@ class KatoProcessor:
         # The accumulators are updated with this observation first, so that an
         # auto-learned pattern is stored with the session's emotives and metadata
         # including the event that triggered it -- the same as a manual learn.
-        new_emotives_acc, new_current_emotives = MemoryManager.process_emotives(
+        new_emotives_acc, _ = MemoryManager.process_emotives(
             session_state.emotives_accumulator,
             observation.get('emotives', {})
         )
@@ -307,11 +307,13 @@ class KatoProcessor:
             new_emotives_acc = []
             new_metadata_acc = []
 
-        # Build percept data using stateless helper
+        # Build percept data using stateless helper. The percept describes this
+        # one observation: its strings, vectors, emotives and metadata as sent,
+        # not the average of the emotives accumulated over the STM.
         new_percept = MemoryManager.build_percept_data(
             strings=observation.get('strings', []),
             vectors=observation.get('vectors', []),
-            emotives=new_current_emotives,
+            emotives=dict(observation.get('emotives') or {}),
             path=result.get('path', []),
             metadata=observation.get('metadata', {})
         )

@@ -147,6 +147,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that leave it unset use 5.
 
 ### Fixed
+- **`GET /sessions/{id}/percept-data` reports the last observation's own
+  emotives.** Its `strings`, `vectors` and `metadata` were the last
+  observation's, but `emotives` was the average of every emotive the session
+  had observed since its last learn, so an observation without emotives still
+  showed values. `emotives` is now the observation's own (`{}` when it had
+  none). Stored patterns and prediction emotives are unchanged.
 - **The Redis backup, restore and rehydrate scripts do what they say.**
   - `scripts/backup_redis.sh` and `scripts/restore_redis.sh` read
     `REDIS_PASSWORD` and pass it to `redis-cli` through `REDISCLI_AUTH`. With
@@ -463,6 +469,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated it as running.
 
 ### Added
+- **Predictions carry their pattern's metadata.** Each prediction has a
+  `metadata` field: the pattern's accumulated metadata, each key a sorted list
+  of unique strings, `{}` when it has none. It is the value `GET /pattern`
+  returns, read in the same lookup as the emotives, for the returned
+  predictions only. The docs had always said predictions include it.
 - **Monitoring detail:**
   - per-operation request counts, errors and p50/p95/p99 latency
     (`performance.by_operation`);

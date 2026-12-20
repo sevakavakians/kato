@@ -285,9 +285,22 @@ def test_percept_data_endpoint(kato_fixture):
     kato_fixture.observe({'strings': ['percept2'], 'vectors': [], 'emotives': {'fear': 0.3}})
 
     percept = kato_fixture.get_percept_data()
-    # The session's latest observation; emotives are the STM's, accumulated
+    # The session's latest observation, emotives included: only that
+    # observation's, not an average over the STM
     assert percept['strings'] == ['percept2']
-    assert percept['emotives'] == {'joy': 0.8, 'fear': 0.3}
+    assert percept['emotives'] == {'fear': 0.3}
+
+
+def test_percept_data_emotives_are_the_last_observations_own(kato_fixture):
+    """An observation without emotives has none in the percept; one with the
+    same key as an earlier observation shows its own value, not an average."""
+    kato_fixture.clear_all_memory()
+    kato_fixture.observe({'strings': ['a'], 'vectors': [], 'emotives': {'joy': 0.8}})
+    kato_fixture.observe({'strings': ['b'], 'vectors': [], 'emotives': {'joy': 0.2}})
+    assert kato_fixture.get_percept_data()['emotives'] == {'joy': 0.2}
+
+    kato_fixture.observe({'strings': ['c'], 'vectors': [], 'emotives': {}})
+    assert kato_fixture.get_percept_data()['emotives'] == {}
 
 
 def test_cognition_data_endpoint(kato_fixture):

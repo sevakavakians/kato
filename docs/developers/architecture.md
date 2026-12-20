@@ -286,10 +286,13 @@ ClickHouse database `kato`, every table partitioned by kb_id
 │   └── token_set, minhash_sig, lsh_bands, ...  # Filter-pipeline columns
 └── patterns_metadata              # ReplacingMergeTree(version); read with argMax
     ├── kb_id, name (String)
-    ├── emotives (String)          # JSON list, one entry per observation, <= PERSISTENCE
+    ├── emotives (String)          # JSON list, one entry per observation, <= the node's max_persistence
     ├── metadata (String)          # JSON dict of sorted unique value lists
     └── entropy, tf_vector, ...    # Pre-computed metrics; version, updated_at
 ```
+
+`kato.node_config` holds each node's own configuration: its maximum emotives
+window (`max_persistence`, default 5). `clear-all` keeps it.
 
 A pattern's frequency is not in ClickHouse: it is the Redis counter
 `{kb_id}:frequency:{name}`.

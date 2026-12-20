@@ -116,6 +116,7 @@ class ClickHouseWriter:
         # Lets the dual-write rollout succeed on clusters whose init.sql predates this column set.
         if not ClickHouseWriter._metadata_table_ensured:
             self._ensure_patterns_metadata_table()
+            self._ensure_node_config_table()
             ClickHouseWriter._metadata_table_ensured = True
 
     def _ensure_patterns_metadata_table(self) -> None:
@@ -148,6 +149,84 @@ class ClickHouseWriter:
             logger.debug("Ensured kato.patterns_metadata table exists")
         except Exception as e:
             logger.warning(f"Could not ensure kato.patterns_metadata table: {e}")
+
+    def _ensure_node_config_table(self) -> None:
+        """Create the node_config table if it doesn't exist (as init.sql does).
+
+        Same contract as _ensure_patterns_metadata_table: idempotent, and a
+        failure is logged, not raised; reads and writes of the table surface it.
+        """
+        ddl = """
+            CREATE TABLE IF NOT EXISTS kato.node_config (
+                kb_id           String,
+                max_persistence Nullable(UInt8),
+                version         UInt64,
+                updated_at      DateTime64(3) DEFAULT now64(3)
+            )
+            ENGINE = ReplacingMergeTree(version)
+            ORDER BY kb_id
+        """
+        try:
+            self.client.command(ddl)
+            logger.debug("Ensured kato.node_config table exists")
+        except Exception as e:
+            logger.warning(f"Could not ensure kato.node_config table: {e}")
+
+    def get_node_max_persistence(self) -> int | None:
+        """The node's own maximum emotives window, or None when it has none.
+
+        The newest row for the kb_id wins (argMax on version), so no FINAL is
+        needed. A NULL value is a reset to the default; it is read through a
+        tuple because argMax skips NULL values, which would bring back the
+        value the reset replaced.
+
+        Raises:
+            StorageError: ClickHouse could not answer. Never read as "not set":
+                a learn would trim stored windows to the default instead.
+        """
+        try:
+            result = self.client.query(
+                "SELECT count(), tupleElement(argMax(tuple(max_persistence), version), 1) "
+                "FROM kato.node_config WHERE kb_id = %(kb_id)s",
+                parameters={'kb_id': self.kb_id},
+            )
+        except Exception as e:
+            from kato.exceptions import StorageError
+
+            logger.error(f"Failed to read the max persistence of {self.kb_id}: {e}")
+            raise StorageError(
+                storage_type="clickhouse", operation="read node max persistence",
+                resource_id=self.kb_id,
+                message=f"Could not read the max persistence of {self.kb_id}: {e}",
+            ) from e
+        rows, value = result.result_rows[0] if result.result_rows else (0, None)
+        if not rows or value is None:
+            return None
+        return int(value)
+
+    def set_node_max_persistence(self, value: int | None) -> None:
+        """Set the node's maximum emotives window, or reset it to the default with None.
+
+        A synchronous insert, so the next read on any worker sees it. clear-all
+        drops the node's pattern partitions and leaves this table alone: the
+        maximum is the node's configuration, not its memory.
+        """
+        try:
+            self.client.insert(
+                'kato.node_config',
+                [[self.kb_id, None if value is None else int(value), time.time_ns(), datetime.now()]],
+                column_names=['kb_id', 'max_persistence', 'version', 'updated_at'],
+                settings={'async_insert': 0},
+            )
+        except Exception as e:
+            from kato.exceptions import StorageError
+
+            logger.error(f"Failed to write the max persistence of {self.kb_id}: {e}")
+            raise StorageError(
+                storage_type="clickhouse", operation="write node max persistence",
+                resource_id=self.kb_id,
+                message=f"Could not write the max persistence of {self.kb_id}: {e}",
+            ) from e
 
     @property
     def has_pending(self) -> bool:

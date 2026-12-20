@@ -100,6 +100,7 @@ def _predict(node, stm):
     settings = PredictionSettings(node, 100, 'potential', True)
     processor = node.processor()
     processor.superkb.id = processor.kb_id
+    processor.superkb.node_max_persistence = lambda: 5
     return processor.predictPattern(state, stm_events=stm, settings=settings)
 
 

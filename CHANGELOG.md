@@ -83,6 +83,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`sort_symbols: false` sessions**: the same events now learn under a new
   pattern name (unsorted), so frequencies of patterns those sessions learned
   before the upgrade do not continue.
+- **`PERSISTENCE`**: unset it (environment, `.env`, compose file or
+  `learning.persistence` in a config file) before starting 9.0, or KATO
+  refuses to start. A deployment that ran with a value other than 5 sets it
+  on each node after the upgrade with
+  `POST /sessions/{session_id}/node-config` `{"max_persistence": N}`; nodes
+  that leave it unset use 5.
 
 ### Fixed
 - **`GET /sessions/{id}/percept-data` reports the last observation's own
@@ -202,13 +208,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dimension Qdrant cannot hold, so the node refused every later vector. The
   observe request now refuses it with a 422 naming the vector, like any other
   malformed vector; an observe-sequence holding one is refused whole.
-- **A session's `persistence` sets its emotive window.** The session setting
-  was accepted, validated and echoed by `GET /sessions/{id}/config`, but every
-  learn trimmed the pattern's emotives window to the server's `PERSISTENCE`.
-  A learn now keeps the learning session's number of entries, on the learn
-  endpoint, auto-learn and observe-sequence. The window is stored with the
-  pattern, so sessions that read the pattern later see it as the last learn
-  left it. Sessions that do not set `persistence` are unchanged.
+- **Each node keeps its own emotives maximum, the `PERSISTENCE` server
+  setting is removed, and a session's `persistence` takes effect as a read
+  window.** The session setting was accepted, validated and echoed by
+  `GET /sessions/{id}/config`, but had no effect: every learn trimmed the
+  pattern's emotives window to the server's `PERSISTENCE`.
+  - The node maximum is how many emotive entries each pattern of a node keeps.
+    Every learn (learn endpoint, auto-learn, observe-sequence) trims the
+    stored window to it, whatever the learning session's `persistence`. It is
+    5 unless the node sets its own with the new
+    `POST /sessions/{id}/node-config` `{"max_persistence": N}` (1-100; `null`
+    resets it to 5); `GET /sessions/{id}/node-config` reports it and its
+    `source` (`"node"` when the node set it, `"default"` when it uses 5). It
+    applies to every session of the node_id and outlives sessions.
+  - The node value is stored in ClickHouse, in the new `kato.node_config`
+    table (`ReplacingMergeTree(version)` ordered by `kb_id`; the newest
+    version wins, `NULL` means the default). All three `init.sql` files
+    create it, and KATO creates it at startup too. It is not in Redis, so a
+    Redis loss or `rehydrate_redis.py` leaves it alone.
+  - clear-all keeps the node value: it is the node's configuration, not its
+    memory.
+  - **`PERSISTENCE` is no longer a setting, and KATO refuses to start when it
+    is set** (as an environment variable, or as `learning.persistence` in a
+    `KATO_CONFIG_FILE`), with an error naming the node-config endpoint. The
+    compose files and `deployment/.env.example` no longer pass or list it.
+  - A session's `persistence` does not change what is stored: its
+    predictions average the newest min(session `persistence`, node maximum)
+    entries. A session that has not set its own adopts the node maximum, and
+    the create-session response, `GET /sessions/{id}` and
+    `GET /sessions/{id}/config` report the node's value as its `persistence`.
+  - The maximum can be raised or lowered without clearing the node. Reads
+    follow it at once and each later learn of a pattern trims to it; stored
+    windows are not rewritten, so a pattern not learned while the maximum was
+    lower keeps its older entries.
+  - Nodes and sessions that set neither keep the window of 5 they had with
+    the default `PERSISTENCE`.
 - **An unsupported `INDEXER_TYPE` stops KATO at startup** with an error naming
   the setting. Any value but `VI` (a typo like `vi` included) was accepted
   and switched vector handling off: vectors were no longer indexed, clear-all

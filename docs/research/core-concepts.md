@@ -167,7 +167,7 @@ pattern = {
   ],
   "length": 6,                    # symbols, not events
   "frequency": 1,
-  "emotives": [                   # one entry per observation, <= PERSISTENCE
+  "emotives": [                   # one entry per observation, <= the node's max_persistence
     {"energy": -0.2}, {"energy": 0.0}, {"energy": 0.5}
   ],
   "metadata": {},                 # each key: sorted list of unique values

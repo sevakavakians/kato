@@ -222,7 +222,6 @@ def test_predict_pattern_passes_storage_error_through():
 def knowledge_base(write_error=RuntimeError("INSERT privilege revoked")):
     kb = SuperKnowledgeBase.__new__(SuperKnowledgeBase)
     kb.id = 'kb'
-    kb.persistence = 5
     kb.redis_writer = Mock()
     kb.redis_writer.get_retired_pattern_ids.return_value = set()
     kb.redis_writer.client.set.return_value = True          # the new-pattern claim

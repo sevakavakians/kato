@@ -13,6 +13,7 @@ vector and session rows follow from where KATO stores them:
 | Pattern events | ClickHouse `patterns_data` | ✅ Kept | (not needed) |
 | Emotives, metadata, pre-computed metrics | ClickHouse `patterns_metadata` | ✅ Kept | (not needed) |
 | Vectors of learned patterns | Qdrant | ✅ Kept | (not needed) |
+| Node maximum persistence (`max_persistence`) | ClickHouse `node_config` | ✅ Kept | (not needed) |
 | **Pattern frequency** | Redis `{kb_id}:frequency:{name}` | ❌ Lost: `GET /pattern` and predictions count each pattern as learned once (1), and KATO logs a warning | ⚠️ Every pattern set to 1; real counts lost |
 | Symbol statistics, global counters | Redis `{kb_id}:symbols:*`, `{kb_id}:global:*` | ❌ Lost | ✅ Rebuilt from ClickHouse (totals count each pattern once) |
 | **Retired patterns** (tombstones, including a purge in progress) | Redis `{kb_id}:retired_patterns` | ❌ Lost: retired patterns return to predictions | ❌ Not restored: retire them again |

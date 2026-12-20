@@ -94,3 +94,17 @@ CREATE TABLE IF NOT EXISTS kato.patterns_metadata (
 ) ENGINE = ReplacingMergeTree(version)
 PARTITION BY kb_id                        -- Physical isolation per node (matches patterns_data)
 ORDER BY (kb_id, name);                   -- Point-lookup ordering for batch WHERE name IN (...)
+
+-- ============================================================================
+-- Table: node_config
+-- ============================================================================
+-- A node's own configuration, one row per change; the newest version wins.
+-- max_persistence: the node's maximum emotives window (1-100); NULL means the
+-- default, 5. clear-all drops the pattern partitions and leaves this table.
+CREATE TABLE IF NOT EXISTS kato.node_config (
+    kb_id           String,                    -- Knowledge base / node identifier
+    max_persistence Nullable(UInt8),           -- Node's emotives window maximum (NULL = default 5)
+    version         UInt64,                    -- Monotonic version (time.time_ns) for ReplacingMergeTree
+    updated_at      DateTime64(3) DEFAULT now64(3) -- Informational only (not the version)
+) ENGINE = ReplacingMergeTree(version)
+ORDER BY kb_id;

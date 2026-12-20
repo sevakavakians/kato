@@ -139,7 +139,7 @@ the resolved defaults a session reports when you set nothing.
 | `recall_threshold` | `0.1` | Must be **> 0**. Zero accepted every pattern regardless of similarity and is rejected as of 6.0.0. |
 | `max_predictions` | `100` | 1–10000. |
 | `max_pattern_length` | `0` | `0` means manual learning only; above zero auto-learns at that length. |
-| `persistence` | `5` | Emotive rolling-window size, 1–100. |
+| `persistence` | `5` | 1–100. How many of each pattern's newest emotive entries the session's predictions average, capped at the node maximum (`POST /sessions/{id}/node-config`, default 5). Does not change what is stored. Unset, the session reports and reads the node maximum. |
 | `stm_mode` | `CLEAR` | `CLEAR` or `ROLLING`, applied after auto-learn. |
 | `indexer_type` | `VI` | The vector indexer; `VI` is the only one. |
 | `use_token_matching` | `True` | Token-level (exact difflib parity) vs character-level. See the note below about `sort_symbols`. |

@@ -15,6 +15,14 @@ from pydantic_settings import BaseSettings
 
 from kato.config.session_config import VALID_INDEXERS
 
+# Why a start with PERSISTENCE set (or `learning.persistence` in a config file)
+# fails: what to do instead.
+PERSISTENCE_SETTING_REFUSED = (
+    "PERSISTENCE is set. The emotives window is set per node: each node keeps "
+    "its own maximum (1-100, default 5), set with POST "
+    "/sessions/{session_id}/node-config. Unset PERSISTENCE to start KATO."
+)
+
 
 class ServiceConfig(BaseSettings):
     """Service-level configuration."""
@@ -223,13 +231,6 @@ class LearningConfig(BaseSettings):
         ge=0,
         description="Maximum pattern length (0 = unlimited)"
     )
-    persistence: int = Field(
-        5,
-        json_schema_extra={'env': 'PERSISTENCE'},
-        ge=1,
-        le=100,
-        description="Rolling window size for emotive values per pattern"
-    )
     recall_threshold: float = Field(
         0.1,
         json_schema_extra={'env': 'RECALL_THRESHOLD'},
@@ -246,6 +247,21 @@ class LearningConfig(BaseSettings):
         json_schema_extra={'env': 'STM_MODE'},
         description="Short-term memory mode: CLEAR (reset after auto-learn) or ROLLING (sliding window)"
     )
+
+    @model_validator(mode='before')
+    @classmethod
+    def _no_server_persistence(cls, data):
+        """Refuse a server-wide PERSISTENCE.
+
+        The emotives window is a property of each node, not of the server: a
+        node keeps its own maximum (default 5). A PERSISTENCE setting would
+        otherwise be ignored without a word, and a deployment that set it would
+        keep a different window from the one it asked for.
+        """
+        named = [k for k in os.environ if k.upper() == 'PERSISTENCE']
+        if named or (isinstance(data, dict) and 'persistence' in data):
+            raise ValueError(PERSISTENCE_SETTING_REFUSED)
+        return data
 
     @field_validator('max_pattern_length')
     @classmethod

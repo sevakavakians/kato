@@ -190,7 +190,7 @@ container, so setting one in `.env` and restarting KATO applies it:
 | Settings | When not set in `.env` |
 |----------|------------------------|
 | `LOG_LEVEL`, `SESSION_TTL`, `SESSION_AUTO_EXTEND`, `REQUEST_TIMEOUT`, `KATO_WORKERS`, `KATO_LIMIT_CONCURRENCY`, `KATO_RECALL_BOUND_ENABLED`, `KATO_RECALL_BOUND_AUDIT` | The compose file's value: `INFO`, `3600`, `true`, `120.0`, `4`, `100`, `true`, `false` |
-| `LOG_FORMAT`, `LOG_OUTPUT`, `ENVIRONMENT`, `CONNECTION_POOL_SIZE`, `KATO_USE_FAST_MATCHING`, `MAX_PATTERN_LENGTH`, `STM_MODE`, `PERSISTENCE`, `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `SORT_SYMBOLS`, `PROCESS_PREDICTIONS`, `INDEXER_TYPE` | Not passed, so KATO uses its own default ([Configuration Variables](../reference/configuration-vars.md)) |
+| `LOG_FORMAT`, `LOG_OUTPUT`, `ENVIRONMENT`, `CONNECTION_POOL_SIZE`, `KATO_USE_FAST_MATCHING`, `MAX_PATTERN_LENGTH`, `STM_MODE`, `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `SORT_SYMBOLS`, `PROCESS_PREDICTIONS`, `INDEXER_TYPE` | Not passed, so KATO uses its own default ([Configuration Variables](../reference/configuration-vars.md)) |
 | `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_SECURE`, `REDIS_PASSWORD`, `REDIS_TLS`, `QDRANT_API_KEY`, `QDRANT_HTTPS` | No authentication, no TLS |
 
 The compose files fix the rest: `SERVICE_NAME` is `kato` (it is the base of
@@ -199,6 +199,10 @@ unreachable), and the store addresses point at the containers the compose file
 starts. To set any other variable, add it to the kato service's `environment`
 in the compose file. The settings a session can change are also set per session
 with `POST /sessions/{session_id}/config`, which overrides `.env`.
+
+Do not set `PERSISTENCE`: KATO refuses to start when it is set. Each node keeps
+its own maximum emotives window (default 5), set with
+`POST /sessions/{session_id}/node-config` `{"max_persistence": N}`.
 
 ### Production .env
 
@@ -217,7 +221,6 @@ KATO_LIMIT_CONCURRENCY=100
 MAX_PATTERN_LENGTH=0
 RECALL_THRESHOLD=0.3
 STM_MODE=CLEAR
-PERSISTENCE=5
 
 # Session Configuration
 SESSION_TTL=7200

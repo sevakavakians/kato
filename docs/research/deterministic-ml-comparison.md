@@ -73,7 +73,7 @@ HMMs, and linear regression through its sufficient statistics.
 
 **Order-dependent exceptions:**
 
-- **Emotives** are kept in a rolling window of the most recent `persistence` entries.
+- **Emotives** are kept in a rolling window of the most recent entries, up to the node's maximum persistence.
   Which values survive depends on learning order.
 - **Retirement** is a deliberate state change. A retired pattern rejects re-learning.
 - **What gets learned** depends on the order of observations in short-term memory, by

@@ -37,7 +37,7 @@ class ResolvedConfiguration:
     """
     # Learning Configuration
     max_pattern_length: int
-    persistence: int
+    persistence: int | None
     recall_threshold: float
     stm_mode: str
 
@@ -92,7 +92,6 @@ class ConfigurationService:
         return {
             # Learning Configuration
             'max_pattern_length': self.settings.learning.max_pattern_length,
-            'persistence': self.settings.learning.persistence,
             'recall_threshold': self.settings.learning.recall_threshold,
             'stm_mode': self.settings.learning.stm_mode,
 
@@ -163,7 +162,7 @@ class ConfigurationService:
         # Create resolved configuration
         resolved = ResolvedConfiguration(
             max_pattern_length=merged['max_pattern_length'],
-            persistence=merged['persistence'],
+            persistence=merged.get('persistence'),
             recall_threshold=merged['recall_threshold'],
             stm_mode=merged['stm_mode'],
             indexer_type=merged['indexer_type'],

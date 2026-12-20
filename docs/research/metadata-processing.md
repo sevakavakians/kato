@@ -326,7 +326,7 @@ result = {
 
 ### No Configuration Required
 
-Unlike emotives (which have PERSISTENCE), metadata requires no special configuration:
+Unlike emotives (whose window each node limits with its `max_persistence`), metadata requires no special configuration:
 - All values are stored permanently
 - No rolling window or limits
 - No parameters to tune

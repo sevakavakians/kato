@@ -23,7 +23,6 @@ def _settings():
     return SimpleNamespace(
         learning=SimpleNamespace(
             max_pattern_length=0,
-            persistence=5,
             recall_threshold=0.1,
             stm_mode='CLEAR',
         ),

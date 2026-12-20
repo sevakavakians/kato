@@ -161,6 +161,8 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/clear-all
 - All learned patterns in ClickHouse
 - All vector embeddings in Qdrant (every point is deleted; the collection and its vector dimension are kept, so other workers keep writing to it). A node that has never learned has no collection: its recorded vector dimension is deleted, and the next vector sent sets it again
 
+It keeps the node's maximum persistence (`max_persistence`, set with `POST /sessions/{session_id}/node-config`): that is the node's configuration, not its memory.
+
 **Use Cases**:
 - Complete system reset
 - Starting over with training data

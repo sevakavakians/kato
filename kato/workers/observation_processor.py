@@ -310,8 +310,8 @@ class ObservationProcessor:
             metadata: Metadata to store with an auto-learned pattern
             max_pattern_length: Maximum pattern length for auto-learning (0 = disabled)
             stm_mode: STM mode ('CLEAR' or 'ROLLING')
-            persistence: The session's emotive window size for the learned
-                pattern; None means the server's PERSISTENCE
+            persistence: The learned pattern's emotive window size; None, as
+                observe passes, means the node's maximum
 
         Returns:
             (pattern name or None, STM after auto-learning, whether auto-learning
@@ -521,7 +521,6 @@ class ObservationProcessor:
                     learn_metadata,
                     max_pattern_length=max_pattern_length,
                     stm_mode=stm_mode,
-                    persistence=config.persistence if config is not None else None,
                 )
                 logger.debug(f"Auto-learning result: {auto_learned_pattern}")
             else:

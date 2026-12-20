@@ -64,7 +64,7 @@ GET /pattern/{pattern_id}?node_id={node_id}
 | `pattern.pattern.pattern_data` | The events, oldest first, each a list of symbols |
 | `pattern.pattern.length` | The number of symbols (not events) |
 | `pattern.pattern.frequency` | How many times the pattern was learned |
-| `pattern.pattern.emotives` | The emotives window: one object per observation that carried emotives, oldest first, keeping the newest `persistence` entries. Predictions report its per-emotive average |
+| `pattern.pattern.emotives` | The emotives window: one object per observation that carried emotives, oldest first, keeping the newest entries up to the node maximum (`max_persistence`, default 5). Predictions report the per-emotive average of its newest min(session `persistence`, node maximum) entries |
 | `pattern.pattern.metadata` | Each key's values: the set union of every learn, sorted |
 | `pattern.pattern.retired` | `true` for a retired pattern, which is still returned |
 | `node_id` | The node's `kb_id` (`{node_id}_kato`) |
@@ -482,14 +482,16 @@ frequency=100 # Learned 100 times (very common)
 
 A rolling window: one object per observation that carried emotives, oldest
 first. Each learn appends its observations' emotives, and the window keeps the
-newest `persistence` entries (default: 5). Learning the same two-event pattern
-four times, each event with one value of `e`:
+newest entries up to the node maximum (the node's `max_persistence`, set with
+`POST /sessions/{session_id}/node-config`; default 5), whatever the learning session's `persistence`. Learning the same two-event
+pattern four times, each event with one value of `e`, with a node maximum of 5:
 
 ```json
 [{"e": 1.2}, {"e": 2.1}, {"e": 2.2}, {"e": 3.1}, {"e": 3.2}]
 ```
 
-Predictions report the window's average per emotive.
+Predictions report the average per emotive of the window's newest
+min(session `persistence`, node maximum) entries.
 
 ### Pattern Metadata
 

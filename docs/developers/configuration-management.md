@@ -131,7 +131,6 @@ database:
 learning:
   max_pattern_length: 10
   recall_threshold: 0.2
-  persistence: 7
 ```
 
 Load via environment variable:
@@ -140,7 +139,9 @@ export KATO_CONFIG_FILE=/path/to/config.yaml
 ```
 
 Unknown keys in this file fail loudly — the `Settings` model keeps Pydantic's
-default `extra='forbid'`.
+default `extra='forbid'`. `learning.persistence` is not a setting: KATO
+refuses to start when the file sets it (see the note under
+[LearningConfig](#learningconfig)).
 
 ### 2b. `.env` File
 
@@ -313,12 +314,17 @@ Qdrant collection names are not configurable; KATO always uses
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | MAX_PATTERN_LENGTH | int | 0 | Auto-learn after N observations (0 = manual) |
-| PERSISTENCE | int | 5 | Rolling window size for emotive values per pattern |
 | RECALL_THRESHOLD | float | 0.1 | Pattern matching threshold (>0.0-1.0) |
 | STM_MODE | str | "CLEAR" | STM mode after auto-learn (CLEAR or ROLLING) |
 
 Auto-learning is driven solely by `MAX_PATTERN_LENGTH`: any value above `0`
 enables it.
+
+`PERSISTENCE` is not a setting. The emotives window is set per node: each node
+keeps its own maximum (1-100, default 5), set with
+`POST /sessions/{session_id}/node-config`. When the `PERSISTENCE` environment
+variable or `learning.persistence` in a `KATO_CONFIG_FILE` is set, KATO refuses
+to start and says so.
 
 ### ProcessingConfig
 

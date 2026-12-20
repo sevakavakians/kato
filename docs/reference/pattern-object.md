@@ -119,12 +119,14 @@ emotives, oldest first.
 **Rules**:
 - Each learn appends the emotives of its observations; observations without
   emotives add nothing
-- The window keeps the newest `persistence` entries (default: 5) and drops the
-  oldest
-- Predictions report the window's average per emotive
+- The window keeps the newest entries up to the node maximum (the node's
+  `max_persistence`, default 5) and drops the
+  oldest, whatever the learning session's `persistence`
+- Predictions report the average per emotive of the window's newest
+  min(session `persistence`, node maximum) entries
 
 **Example**: the same two-event pattern learned three times, each event with one
-value of `e`, with `persistence` 5: six entries, so the oldest (`1.1`) is dropped:
+value of `e`, with a node maximum of 5: six entries, so the oldest (`1.1`) is dropped:
 
 ```json
 [{"e": 1.2}, {"e": 2.1}, {"e": 2.2}, {"e": 3.1}, {"e": 3.2}]

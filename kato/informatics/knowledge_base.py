@@ -3,6 +3,7 @@ from collections import Counter
 from itertools import chain
 
 from kato import resolve_log_level
+from kato.config.session_config import NODE_DEFAULT_PERSISTENCE
 from kato.config.settings import get_settings
 from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
@@ -14,10 +15,9 @@ logger = logging.getLogger('kato.informatics.knowledge-base')
 
 class SuperKnowledgeBase:
     "KnowledgeBase database using ClickHouse + Redis for hybrid storage"
-    def __init__(self, primitive_id, persistence=7, settings=None):
+    def __init__(self, primitive_id, settings=None):
         "Provide the primitive's ID."
         self.id = primitive_id
-        self.persistence = int(persistence)
 
         # Accept settings via dependency injection, fallback to get_settings() for compatibility
         if settings is None:
@@ -102,6 +102,24 @@ class SuperKnowledgeBase:
     def __repr__(self):
         return f"<SuperKnowledgeBase {self.id}>"
 
+    def node_max_persistence(self) -> int:
+        """The node's maximum emotives window: how many entries a pattern keeps.
+
+        Every learn trims a pattern's stored window to this, whatever the
+        learning session's `persistence`; a session's `persistence` only limits
+        how many of the newest entries its predictions average. It is the
+        node's own maximum when it has set one (POST
+        /sessions/{id}/node-config, stored in ClickHouse kato.node_config),
+        NODE_DEFAULT_PERSISTENCE otherwise.
+
+        Read on every learn and prediction rather than cached, so every worker
+        sees a change at once. Changing it does not rewrite stored windows: a
+        raised maximum lets later learns keep more entries; a lowered one caps
+        reads at once, and each later learn of a pattern trims its window.
+        """
+        own = self.clickhouse_writer.get_node_max_persistence()
+        return NODE_DEFAULT_PERSISTENCE if own is None else own
+
     def _update_symbol_affinity(self, emotives, symbol_counts, pattern_name):
         """Update per-symbol affinity by summing averaged emotives into each symbol's running total.
 
@@ -123,11 +141,11 @@ class SuperKnowledgeBase:
     def _merge_learned_metadata(self, existing_meta, emotives, metadata, persistence=None):
         """A stored row's emotives and metadata, with this learn's added.
 
-        Emotives append to the rolling window, which keeps the last `persistence`
-        entries (the learning session's setting; None means the server's
-        PERSISTENCE). Metadata values accumulate as sorted unique lists.
+        Emotives append to the rolling window, which keeps the last
+        `persistence` entries; None (every learn from a session) means the
+        node's maximum. Metadata values accumulate as sorted unique lists.
         """
-        window = self.persistence if persistence is None else persistence
+        window = self.node_max_persistence() if persistence is None else persistence
         existing_meta = existing_meta or {}
 
         updated_emotives = existing_meta.get('emotives', [])
@@ -175,9 +193,9 @@ class SuperKnowledgeBase:
             emotives: Emotional context dictionary (optional)
             metadata: Additional metadata dictionary (optional)
             persistence: How many emotive entries the pattern's window keeps
-                after this learn: the learning session's setting, passed per
-                call because every session of the node shares this object.
-                None means the server's PERSISTENCE.
+                after this learn. None, as every learn from a session passes,
+                means the node's maximum (node_max_persistence): a session's
+                own `persistence` never trims the stored window.
 
         Returns:
             True if this is a new pattern, False if pattern already existed
@@ -270,7 +288,7 @@ class SuperKnowledgeBase:
                         existing_meta, emotives, metadata, persistence)
                 else:
                     # Enforce the persistence window for NEW patterns
-                    window = self.persistence if persistence is None else persistence
+                    window = self.node_max_persistence() if persistence is None else persistence
                     new_emotives = emotives if emotives else []
                     if isinstance(new_emotives, list) and len(new_emotives) > window:
                         new_emotives = new_emotives[-window:]

@@ -362,21 +362,24 @@ Emotives represent emotional, utility, or contextual values associated with obse
 1. **Observation Input** → Emotives received as dictionary
 2. **Session Accumulation** → Appended to the session's `emotives_accumulator` by `MemoryManager.process_emotives()`, called from `KatoProcessor.observe()`; nothing is kept on the processor
 3. **Current State** → `MemoryManager.process_emotives()` also returns the average of the accumulated emotives: `average_emotives(new_accumulator)`
-4. **Pattern Learning** → Appended to the pattern's stored emotives (ClickHouse `patterns_metadata`), keeping the last PERSISTENCE entries
+4. **Pattern Learning** → Appended to the pattern's stored emotives (ClickHouse `patterns_metadata`), keeping the newest entries up to the node maximum
 5. **Pattern Storage** → A rolling window of entries, one dict per observation that carried emotives, never averaged before storage
-6. **Predictions** → Retrieved patterns include averaged emotives from their history
+6. **Predictions** → Retrieved patterns include emotives averaged over the newest min(session `persistence`, node maximum) entries of their history
 
-#### Rolling Window Mechanism (PERSISTENCE)
+#### Rolling Window Mechanism (node maximum persistence)
 
-The PERSISTENCE parameter controls how many historical emotive values are retained for each pattern:
+The node maximum controls how many historical emotive values are retained for each pattern. It is the node's own `max_persistence` (`POST /sessions/{session_id}/node-config`, 1-100) when set, otherwise the default, 5. It is stored in ClickHouse (`kato.node_config`), and `clear-all` keeps it:
 
 ```python
 # SuperKnowledgeBase._merge_learned_metadata: append, then keep the newest `window` entries,
-# where window is the learning session's persistence (passed per call) or PERSISTENCE
+# where window is the node maximum (node_max_persistence()), whatever the
+# learning session's persistence
 updated_emotives = existing_emotives + new_emotives
 if len(updated_emotives) > window:
     updated_emotives = updated_emotives[-window:]
 ```
+
+A session's `persistence` does not change what is stored. It limits how many of the newest stored entries that session's predictions average: `min(session persistence, node maximum)`, the node maximum when unset. A session that has not set its own `persistence` adopts the node maximum and reports it as its `persistence`. The node maximum can be raised or lowered without clearing the node: reads follow it at once, each later learn of a pattern trims that pattern's window to it, and stored windows are not rewritten when it changes.
 
 **Why Rolling Windows?**
 - **Adaptation**: Allows patterns to adapt to changing emotional contexts
@@ -384,7 +387,7 @@ if len(updated_emotives) > window:
 - **Trend Tracking**: Maintains recent history while forgetting old data
 - **Memory Efficiency**: Prevents unbounded growth of emotive arrays
 
-**Example with PERSISTENCE=5:**
+**Example with a node maximum of 5:**
 ```python
 # Initial pattern emotives
 [{"happiness": 0.8}]
@@ -398,10 +401,10 @@ if len(updated_emotives) > window:
 
 #### Storage Format
 
-- **In Patterns**: Stored as a list with length ≤ PERSISTENCE, in ClickHouse `patterns_metadata.emotives`
+- **In Patterns**: Stored as a list with length ≤ the node maximum, in ClickHouse `patterns_metadata.emotives`
 - **Format**: `[{"emotive_name": value, ...}, ...]`, oldest first, each entry as observed
 - **Averaging**: When retrieved for predictions, each key is averaged over the entries that carry it
-- **Validation**: System enforces array length ≤ PERSISTENCE
+- **Validation**: Every learn trims the array to at most the node maximum
 
 #### Critical Insights
 

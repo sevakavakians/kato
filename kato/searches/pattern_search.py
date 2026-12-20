@@ -1028,7 +1028,7 @@ class PatternSearcher:
         return self._metadata_router
 
     def attach_pattern_metadata(self, predictions: list[dict[str, Any]]) -> dict[str, Any]:
-        """Fill in emotives on the given predictions, in place.
+        """Fill in emotives and metadata on the given predictions, in place.
 
         Called by PatternProcessor.predictPattern after it has ranked the
         candidates and cut them to max_predictions, so the lookup covers only
@@ -1037,8 +1037,8 @@ class PatternSearcher:
         candidate before scoring, and the returned predictions keep the value
         their scores were computed from.
 
-        Predictions with no metadata row keep the default set when they were
-        built (no emotives).
+        Predictions with no metadata row keep the defaults set when they were
+        built (no emotives, no metadata).
 
         Returns the precomputed entropy/tf metrics from the same rows, so the
         caller does not have to read patterns_metadata a second time for them.
@@ -1059,6 +1059,7 @@ class PatternSearcher:
                 continue
 
             prediction['emotives'] = metadata.get('emotives', {})
+            prediction['metadata'] = metadata.get('metadata') or {}
 
             if metadata.get('entropy') is not None:
                 entry = {

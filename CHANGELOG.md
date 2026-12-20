@@ -372,6 +372,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated it as running.
 
 ### Added
+- **Predictions carry their pattern's metadata.** Each prediction has a
+  `metadata` field: the pattern's accumulated metadata, each key a sorted list
+  of unique strings, `{}` when it has none. It is the value `GET /pattern`
+  returns, read in the same lookup as the emotives, for the returned
+  predictions only. The docs had always said predictions include it.
 - **Monitoring detail:**
   - per-operation request counts, errors and p50/p95/p99 latency
     (`performance.by_operation`);

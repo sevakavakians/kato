@@ -54,6 +54,11 @@ def test_metadata_accumulation_with_relearning(kato_fixture):
     assert set(redis_metadata['version']) == {'v1', 'v2'}, "Metadata should accumulate"
 
 
+def _bare(name: str) -> str:
+    """A pattern name without its PTRN| prefix."""
+    return name[5:] if name.startswith('PTRN|') else name
+
+
 def test_metadata_in_predictions(kato_fixture):
     """Test that metadata appears in predictions."""
     kato_fixture.clear_all_memory()
@@ -72,12 +77,40 @@ def test_metadata_in_predictions(kato_fixture):
     predictions = kato_fixture.get_predictions()
 
     assert len(predictions) > 0, "Should have predictions"
-    # Check if metadata appears in predictions
-    first_pred = predictions[0]
-    if 'metadata' in first_pred:
-        metadata = first_pred['metadata']
-        assert 'tag' in metadata, "Predictions should include metadata"
-        assert set(metadata['tag']) == {'test1', 'test2', 'test3'}, "All metadata values should be present"
+    pred = next(p for p in predictions if _bare(p['name']) == _bare(pattern_name))
+    assert 'metadata' in pred, "Every prediction carries its pattern's metadata"
+    assert pred['metadata'] == {'tag': ['test1', 'test2', 'test3']}, \
+        "The pattern's accumulated metadata, each key a sorted list of unique values"
+
+
+def test_metadata_in_predictions_matches_pattern_and_accumulates(kato_fixture):
+    """A prediction's metadata is its pattern's stored metadata, after re-learns."""
+    kato_fixture.clear_all_memory()
+    kato_fixture.set_recall_threshold(0.2)
+
+    for device in ('mobile', 'desktop'):
+        kato_fixture.observe({'strings': ['login'], 'vectors': [], 'emotives': {},
+                              'metadata': {'device': device}})
+        kato_fixture.observe({'strings': ['home'], 'vectors': [], 'emotives': {}, 'metadata': {}})
+        pattern_name = kato_fixture.learn()
+
+    # A second pattern learned without metadata
+    kato_fixture.observe({'strings': ['login'], 'vectors': [], 'emotives': {}, 'metadata': {}})
+    kato_fixture.observe({'strings': ['settings'], 'vectors': [], 'emotives': {}, 'metadata': {}})
+    plain_name = kato_fixture.learn()
+
+    kato_fixture.clear_short_term_memory()
+    kato_fixture.observe({'strings': ['login'], 'vectors': [], 'emotives': {}, 'metadata': {}})
+    kato_fixture.observe({'strings': ['home'], 'vectors': [], 'emotives': {}, 'metadata': {}})
+    predictions = {_bare(p['name']): p for p in kato_fixture.get_predictions()}
+
+    assert predictions[_bare(pattern_name)]['metadata'] == {'device': ['desktop', 'mobile']}
+    assert predictions[_bare(plain_name)]['metadata'] == {}
+
+    stored = kato_fixture.get_pattern(pattern_name)
+    stored_metadata = (stored.get('pattern') or stored).get('metadata')
+    assert predictions[_bare(pattern_name)]['metadata'] == stored_metadata, \
+        "Predictions and GET /pattern report the same metadata"
 
 
 def test_large_metadata_accumulation(kato_fixture):

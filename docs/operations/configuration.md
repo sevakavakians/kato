@@ -164,10 +164,10 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
 ### RECALL_THRESHOLD
 - **Type**: Float
 - **Default**: `0.1`
-- **Range**: `0.0` to `1.0`
+- **Range**: greater than `0.0`, up to `1.0` (`0.0` is refused)
 - **Description**: Pattern matching sensitivity threshold
 - **Examples**:
-  - `0.0-0.1`: Very permissive (include most partial matches)
+  - `0.01-0.1`: Very permissive (include most partial matches)
   - `0.3`: Permissive
   - `0.5`: Moderate filtering
   - `0.7`: Strict

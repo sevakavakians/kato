@@ -177,7 +177,8 @@ curl -X POST http://localhost:8000/sessions/$SESSION/patterns/purge \
 }
 ```
 
-`status` is `partial` when some IDs could not be purged, with a reason per ID in
+`status` is `nothing_to_purge` when there is nothing to do: no retired pattern
+is waiting, or every ID named is already purged. `status` is `partial` when some IDs could not be purged, with a reason per ID in
 `failed`; `remaining` counts retired patterns still awaiting a purge, so you can
 drive a backlog to zero with repeated calls. `max_patterns` (default 1000) bounds
 one call.

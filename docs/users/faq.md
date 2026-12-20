@@ -408,9 +408,12 @@ See [Hybrid Architecture](../developers/hybrid-architecture.md) for details.
 
 ```bash
 # .env
-MAX_PATTERN_LENGTH=50  # Auto-learn every 50 events
-STM_MODE=ROLLING       # Sliding window
+MAX_PATTERN_LENGTH=50  # Auto-learn once the STM holds 50 events
+STM_MODE=ROLLING       # Then keep the last 49, so every new event learns the next 50-event window
 ```
+
+With `STM_MODE=CLEAR` (the default) the STM empties after each auto-learn instead,
+so each block of 50 events becomes one pattern.
 
 ### How do emotives work?
 

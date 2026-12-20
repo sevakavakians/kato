@@ -125,8 +125,8 @@ emotives, oldest first.
 - Predictions report the average per emotive of the window's newest
   min(session `persistence`, node maximum) entries
 
-**Example**: the same two-event pattern learned four times, each event with one
-value of `e`, with a node maximum of 5:
+**Example**: the same two-event pattern learned three times, each event with one
+value of `e`, with a node maximum of 5: six entries, so the oldest (`1.1`) is dropped:
 
 ```json
 [{"e": 1.2}, {"e": 2.1}, {"e": 2.2}, {"e": 3.1}, {"e": 3.2}]

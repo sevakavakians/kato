@@ -129,7 +129,7 @@ observe({'strings': ['second']})
 - Cleared when learning is triggered based on STM_MODE:
   - Regular learn(): Completely cleared
   - Auto-learn CLEAR mode: STM completely emptied (original behavior)
-  - Auto-learn ROLLING mode: STM maintained as sliding window (continuous learning)
+  - Auto-learn ROLLING mode: STM keeps its last max_pattern_length - 1 events as a sliding window (continuous learning)
 
 ### Long-Term Memory
 
@@ -320,7 +320,7 @@ Example: If observing `['a', 'c']` from pattern `[['a', 'b'], ['c', 'd'], ['e', 
    - **Regular learning (explicit learn() call)**: Short-term memory is COMPLETELY cleared
    - **Auto-learning (max_pattern_length reached)**: Behavior depends on STM_MODE
      - **CLEAR mode**: STM is completely emptied (matches regular learning)
-     - **ROLLING mode**: STM maintained as sliding window for continuous learning
+     - **ROLLING mode**: STM keeps its last max_pattern_length - 1 events, a sliding window for continuous learning
 
 ### Auto-Learning
 - Triggered ONLY when short-term memory length reaches max_pattern_length
@@ -360,8 +360,8 @@ Emotives represent emotional, utility, or contextual values associated with obse
 #### Data Flow Through KATO
 
 1. **Observation Input** → Emotives received as dictionary
-2. **STM Accumulation** → Added to list: `self.pattern_processor.emotives += [emotives]`
-3. **Current State** → Averaged across all STM emotives: `average_emotives(self.pattern_processor.emotives)`
+2. **Session Accumulation** → Appended to the session's `emotives_accumulator` by `MemoryManager.process_emotives()`, called from `KatoProcessor.observe()`; nothing is kept on the processor
+3. **Current State** → `MemoryManager.process_emotives()` also returns the average of the accumulated emotives: `average_emotives(new_accumulator)`
 4. **Pattern Learning** → Appended to the pattern's stored emotives (ClickHouse `patterns_metadata`), keeping the newest entries up to the node maximum
 5. **Pattern Storage** → A rolling window of entries, one dict per observation that carried emotives, never averaged before storage
 6. **Predictions** → Retrieved patterns include emotives averaged over the newest min(session `persistence`, node maximum) entries of their history
@@ -371,7 +371,7 @@ Emotives represent emotional, utility, or contextual values associated with obse
 The node maximum controls how many historical emotive values are retained for each pattern. It is the node's own `max_persistence` (`POST /sessions/{session_id}/node-config`, 1-100) when set, otherwise the default, 5. It is stored in ClickHouse (`kato.node_config`), and `clear-all` keeps it:
 
 ```python
-# KnowledgeBase._merge_learned_metadata: append, then keep the newest `window` entries,
+# SuperKnowledgeBase._merge_learned_metadata: append, then keep the newest `window` entries,
 # where window is the node maximum (node_max_persistence()), whatever the
 # learning session's persistence
 updated_emotives = existing_emotives + new_emotives
@@ -410,9 +410,8 @@ A session's `persistence` does not change what is stored. It limits how many of 
 
 1. **Emotives in Predictions**: Come from previously learned patterns, NOT current observations
 2. **Zero Values**: Stored as sent, and counted in the average; a client omits a key to leave it out
-3. **New Emotives**: System tracks all emotive keys ever seen in `emotives_available`
-4. **Averaging Strategy**: Uses arithmetic mean to aggregate multiple values
-5. **Test Requirement**: Must learn pattern WITH emotives to see them in predictions
+3. **Averaging Strategy**: Uses arithmetic mean to aggregate multiple values
+4. **Test Requirement**: Must learn pattern WITH emotives to see them in predictions
 
 ### Example Multi-Modal Observation
 ```python
@@ -433,7 +432,7 @@ observation = {
 Every learned pattern receives a deterministic hash-based identifier:
 - Format: `PTRN|<sha1_hash>`
 - Same pattern always produces same hash
-- Hash includes all event data (strings, vectors, emotives)
+- Hash covers only the pattern's events (`pattern_data`: its string and `VCTR|` symbols); emotives and metadata are not part of it
 
 ### Vector Hashing
 Vectors are similarly hashed deterministically:

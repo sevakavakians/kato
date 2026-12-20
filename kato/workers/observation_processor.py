@@ -339,7 +339,7 @@ class ObservationProcessor:
                     f"max_pattern_length {max_pattern_length} (mode: {stm_mode})")
 
         # A single-event STM is "learned" for compatibility: nothing is stored
-        # (patterns need two events) but the STM is cleared, as it always was.
+        # (patterns need two symbols) but the STM is cleared, as it always was.
         refused_pattern = None
         try:
             pattern_name = self.pattern_operations.learn_pattern_from(

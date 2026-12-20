@@ -91,6 +91,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   had observed since its last learn, so an observation without emotives still
   showed values. `emotives` is now the observation's own (`{}` when it had
   none). Stored patterns and prediction emotives are unchanged.
+- **The Redis backup, restore and rehydrate scripts do what they say.**
+  - `scripts/backup_redis.sh` and `scripts/restore_redis.sh` read
+    `REDIS_PASSWORD` and pass it to `redis-cli` through `REDISCLI_AUTH`. With
+    Redis auth on, the backup waited forever for a snapshot Redis had refused,
+    and the restore failed with `NOAUTH`.
+  - The restore stops the container, empties its data directory, copies the
+    backup in and checks the key count. It now also restores a backup taken
+    with the AOF off into a Redis with the AOF on; before, Redis started from
+    its old AOF and the restore reported success.
+  - `scripts/rehydrate_redis.py` moves the node's stats version, so every
+    running worker reloads its symbol statistics; a worker that had cached them
+    after the loss kept them. It counts a pattern stored twice in ClickHouse
+    once, and no longer writes entropy and TF-vector keys KATO never reads.
+  - Each script's header and output now say what Redis holds and what is in
+    ClickHouse: emotives and metadata are in ClickHouse, not only in Redis.
 - **`GET /concurrency` and `GET /status` report every worker, not the one that
   answers.** With several uvicorn workers, each answered with its own numbers.
   - `/concurrency` now sums the requests in flight on every live worker and

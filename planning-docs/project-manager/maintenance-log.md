@@ -4465,3 +4465,12 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SESSION_STATE.md: current task status and next action (open PR, owner merge approval).
 **Notes**: No release. Nothing committed by this agent. Finding (a) corrected the plan: stale statistics need a learn between the loss and the rehydrate.
 **Human Alert**: None.
+
+## 2026-12-19 - Item 101 merged (DECISION-085)
+**Trigger**: Task completion (PR merge, owner approved).
+**Actions**:
+- SPRINT_BACKLOG.md: item 101 marked CLOSED (PR #76, merge 6e4b09b, head 7170c5e; red 8/12, green 12/12; full 1694 passed, live 239 passed); header updated.
+- DECISIONS.md: DECISION-085 COMPLETE with merge commit; Last Updated entry prepended.
+- SESSION_STATE.md: no active work; checkout on main; remaining owner decisions and open items listed.
+**Notes**: No release (deferred 9.0.0). Branch fix/101-redis-scripts awaits the owner's approval to delete. Nothing committed by this agent.
+**Human Alert**: Owner approval needed to delete the merged branch.

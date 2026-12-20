@@ -303,6 +303,10 @@ class Prediction(dict):
             self['emotives'] = _pattern['emotives']
         else:
             self['emotives'] = {}
+        # The pattern's accumulated metadata (each key's values, a sorted list of
+        # unique strings). Filled in with the emotives after the ranking cut;
+        # see PatternSearcher.attach_pattern_metadata.
+        self['metadata'] = _pattern.get('metadata', {})
 
         self['matches'] = matching_intersection
         self['past'] = past

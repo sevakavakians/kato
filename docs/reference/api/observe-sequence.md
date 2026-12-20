@@ -223,7 +223,7 @@ observations = [
 
 1. **Alphanumeric Sorting**: Strings within each event are automatically sorted alphanumerically
 2. **Vector Processing**: Vectors are converted to symbolic names (VCTR|hash) in STM
-3. **Emotive Persistence**: Default emotive rolling window is 5 entries per pattern (configurable via PERSISTENCE)
+3. **Emotive Persistence**: Default emotive rolling window is 5 entries per pattern (set per node with `POST /sessions/{session_id}/node-config`)
 4. **Metadata Accumulation**: Metadata from all events is accumulated with set-union (unique string lists)
 5. **Pattern Naming**: Learned patterns follow the format PTRN|<sha1_hash>
 6. **Deterministic**: Same inputs always produce same outputs

@@ -80,12 +80,17 @@ Collection names are not configurable: KATO always uses
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `MAX_PATTERN_LENGTH` | integer | `0` | Auto-learn when STM reaches this length (0 = manual learning only) |
-| `PERSISTENCE` | integer | `5` | Default node maximum (1-100): emotive entries each pattern keeps, for nodes that do not set `max_persistence` (`POST /sessions/{session_id}/node-config`); a session's `persistence` reads at most this many |
 | `RECALL_THRESHOLD` | float | `0.1` | Pattern matching sensitivity (>0.0-1.0) |
 | `STM_MODE` | string | `CLEAR` | STM mode after auto-learn (CLEAR or ROLLING) |
 
 Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
 `0` enables it; `0` means patterns are only learned when `/learn` is called.
+
+`PERSISTENCE` is not a setting, and KATO refuses to start when it is set (or
+when a `KATO_CONFIG_FILE` sets `learning.persistence`). The emotives window is
+set per node: each node keeps its own maximum (`max_persistence`, 1-100,
+default 5), set with `POST /sessions/{session_id}/node-config`. A session's
+`persistence` reads at most that many entries.
 
 ## Processing Configuration
 

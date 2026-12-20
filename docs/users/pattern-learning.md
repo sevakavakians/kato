@@ -42,7 +42,7 @@ inner `pattern` object of the response):
 - **pattern_data**: Time-ordered list of events (symbols sorted within each event when the session's `sort_symbols` is true, the default)
 - **length**: Number of symbols in the pattern (6 here), not of events
 - **frequency**: How many times the pattern has been learned
-- **emotives**: Rolling window, one entry per observation that carried emotives, at most the node maximum's number of entries (the node's `max_persistence`, or the server's PERSISTENCE; see [Emotives Processing](../research/emotives-processing.md))
+- **emotives**: Rolling window, one entry per observation that carried emotives, at most the node maximum's number of entries (the node's `max_persistence`, default 5; see [Emotives Processing](../research/emotives-processing.md))
 - **metadata**: Each key's values, accumulated as a sorted list of unique values
 - **retired**: Whether the pattern has been retired
 
@@ -262,14 +262,12 @@ Emotives stored as rolling windows (default: 5 values per pattern). The
 window size is the node maximum; a session's `persistence` only limits how many
 of the newest values its predictions average.
 
-**Configuration**:
-```bash
-# .env
-PERSISTENCE=5  # Default node maximum: store 5 most recent values
-```
+**Configuration**: each node keeps its own maximum, 5 unless the node sets
+another. There is no server setting for it; KATO refuses to start when the
+`PERSISTENCE` environment variable is set.
 
 ```bash
-# Per node, through any of its sessions (1-100; null back to PERSISTENCE)
+# Per node, through any of its sessions (1-100; null back to the default, 5)
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
   -H "Content-Type: application/json" \
   -d '{"max_persistence": 10}'

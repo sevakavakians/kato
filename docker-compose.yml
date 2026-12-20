@@ -127,7 +127,6 @@ services:
       # them through POST /sessions/{session_id}/config.
       - MAX_PATTERN_LENGTH
       - STM_MODE
-      - PERSISTENCE
       - RECALL_THRESHOLD
       - MAX_PREDICTIONS
       - SORT_SYMBOLS

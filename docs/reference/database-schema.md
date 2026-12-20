@@ -6,7 +6,7 @@ Complete field-level reference for all data stored across KATO's three databases
 
 ## ClickHouse
 
-Database: `kato`. All tables partitioned by `kb_id` for node isolation.
+Database: `kato`. Every pattern table is partitioned by `kb_id` for node isolation; `node_config` holds one row set per `kb_id` instead.
 
 ### `patterns_data` (main pattern storage)
 
@@ -86,6 +86,28 @@ Holds the per-pattern KV data that was previously stored in Redis (emotives, met
 | `tf_vector` | String (JSON dict) | Pre-computed term-frequency vector (default `'{}'`) | `{"hello": 0.5}` |
 | `version` | UInt64 | Monotonic `time.time_ns()` version column for ReplacingMergeTree | `1781794460247359332` |
 | `updated_at` | DateTime64(3) | Informational last-write timestamp (NOT the version) | `2026-05-20 10:00:00.123` |
+
+**Source**: [`config/clickhouse/init.sql`](../../config/clickhouse/init.sql), [`kato/storage/clickhouse_writer.py`](../../kato/storage/clickhouse_writer.py)
+
+---
+
+### `node_config` (per-node configuration)
+
+Engine: `ReplacingMergeTree(version)`, ordered by `kb_id`, not partitioned.
+
+A node's own configuration, one row per change. Readers take the newest row
+with `tupleElement(argMax(tuple(field), version), 1)`: a NULL `max_persistence`
+resets the node to the default, and a plain `argMax` skips NULL values. `clear-all` drops the node's pattern partitions
+and leaves this table alone: it is the node's configuration, not its memory.
+It is not in Redis, so Redis loss and the Redis rehydrate script do not affect
+it. KATO creates the table at startup when `init.sql` has not.
+
+| Field | Type | Description | Example |
+|---|---|---|---|
+| `kb_id` | String | Knowledge base / node identifier | `"node_weather_bot"` |
+| `max_persistence` | Nullable(UInt8) | The node's maximum emotives window (1-100), set with `POST /sessions/{session_id}/node-config`; `NULL` means the default, 5 | `10` |
+| `version` | UInt64 | Monotonic `time.time_ns()` version column for ReplacingMergeTree | `1781794460247359332` |
+| `updated_at` | DateTime64(3) | Informational last-write timestamp (not the version) | `2026-05-20 10:00:00.123` |
 
 **Source**: [`config/clickhouse/init.sql`](../../config/clickhouse/init.sql), [`kato/storage/clickhouse_writer.py`](../../kato/storage/clickhouse_writer.py)
 

@@ -163,7 +163,7 @@ Learns a pattern from the session's current short-term memory.
 
 **Notes:**
 - Emotives accumulated in STM are averaged and stored with the pattern
-- Pattern emotives are maintained as rolling window arrays (size = the node maximum: the node's `max_persistence`, see [Node Configuration](#node-configuration), or the server's PERSISTENCE), whatever the learning session's `persistence`
+- Pattern emotives are maintained as rolling window arrays (size = the node maximum: the node's `max_persistence`, default 5, see [Node Configuration](#node-configuration)), whatever the learning session's `persistence`
 - When patterns are re-learned, oldest emotive values drop off
 - Metadata accumulated in STM is merged with unique string lists (set-union)
 - Pattern metadata persists indefinitely and accumulates across re-learning
@@ -265,10 +265,10 @@ Clears all session memory: the session's STM, and the node's learned patterns,
 metadata and vectors. It deletes every vector in the node's Qdrant collection
 and keeps the collection itself, so its vector dimension is unchanged. A node
 that has never learned has no collection yet: clear-all deletes the dimension
-its first vector recorded, and the next vector sent sets it again. It also
-removes the node's own maximum persistence, so the node goes back to the
-server's `PERSISTENCE`. If the vectors cannot be deleted, the call fails
-instead of reporting success.
+its first vector recorded, and the next vector sent sets it again. It keeps
+the node's maximum persistence (see [Node Configuration](#node-configuration)):
+that is the node's configuration, not its memory. If the vectors cannot be
+deleted, the call fails instead of reporting success.
 
 **Response Model: `StatusResponse`**
 ```json
@@ -387,7 +387,9 @@ many of the newest stored entries its predictions average:
 min(session `persistence`, node maximum).
 
 Node-scoped, like retirement: it applies to every session of the node_id and
-outlives the session that set it. `clear-all` removes it.
+outlives the session that set it. It is stored in ClickHouse
+(`kato.node_config`), so `clear-all` keeps it and Redis loss does not affect
+it. A node that has not set its own maximum uses 5.
 
 **Request Body (POST):**
 ```json
@@ -395,7 +397,7 @@ outlives the session that set it. `clear-all` removes it.
 ```
 
 `max_persistence` is 1–100; anything else is a `422`. `null` removes the
-node's own value, so the node uses the server's `PERSISTENCE` again.
+node's own value, so the node uses the default, 5, again.
 
 **Response Model: `NodeConfigResponse`** (both methods)
 ```json
@@ -409,7 +411,10 @@ node's own value, so the node uses the server's `PERSISTENCE` again.
 ```
 
 `max_persistence` is the maximum in effect; `source` is `node` when the node
-set it and `server` when it is the server's `PERSISTENCE`.
+set it and `default` when the node uses the default, 5.
+
+There is no server setting for this maximum: KATO refuses to start when the
+`PERSISTENCE` environment variable is set.
 
 The maximum can be raised or lowered at any time without clearing the node:
 - reads follow it at once;
@@ -519,7 +524,7 @@ This enables continuous learning where every new observation after reaching 3 ev
 **Available Configuration Parameters:**
 - `recall_threshold`: Pattern matching threshold (>0.0-1.0)
 - `max_predictions`: Maximum predictions to return
-- `persistence`: How many of each pattern's newest stored emotive entries this session's predictions average (1-100). Capped at the node maximum (see [Node Configuration](#node-configuration)); unset, or at or above the maximum, reads the maximum. Does not change what a learn stores
+- `persistence`: How many of each pattern's newest stored emotive entries this session's predictions average (1-100). Capped at the node maximum (see [Node Configuration](#node-configuration)); unset, or at or above the maximum, reads the maximum. A session that has not set its own `persistence` reports the node maximum. Does not change what a learn stores
 - `max_pattern_length`: Auto-learn threshold (0 = manual only)
 - `stm_mode`: Short-term memory mode ('CLEAR' or 'ROLLING')
 - `rank_sort_algo`: Prediction ranking metric. Any numeric metric of a prediction: 'potential' (default), 'good_odds', 'similarity', 'evidence', 'confidence', 'snr', 'fragmentation', 'frequency', 'bayesian_posterior', 'bayesian_prior', 'bayesian_likelihood', 'predictive_information', 'confluence', 'entropy', 'normalized_entropy', 'global_normalized_entropy', 'tfidf_score', 'itfdf_similarity', 'event_cohesion', 'onset_alignment', 'weighted_similarity', 'weighted_evidence', 'weighted_confidence', 'weighted_snr'

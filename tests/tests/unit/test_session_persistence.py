@@ -3,9 +3,9 @@ Persistence is a node maximum; a session's `persistence` is a read window.
 
 The node's maximum is how many emotive entries each of its patterns keeps:
 every learn trims the stored window to it, whatever the learning session's
-`persistence`. It is the node's own value when it set one (Redis
-`{kb_id}:node_config:max_persistence`, POST /sessions/{id}/node-config) and the
-server's PERSISTENCE otherwise. A session's `persistence` only limits how many
+`persistence`. It is the node's own value when it set one (ClickHouse
+kato.node_config, POST /sessions/{id}/node-config) and 5 otherwise; the
+server has no persistence setting. A session's `persistence` only limits how many
 of the newest entries its predictions average: min(session, node maximum).
 
 This replaces backlog item 96 (DECISION-071), under which a session's
@@ -22,12 +22,12 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from kato.config.session_config import SessionConfiguration
+from kato.config.session_config import NODE_DEFAULT_PERSISTENCE, SessionConfiguration
 from kato.informatics.knowledge_base import SuperKnowledgeBase
 from kato.workers.kato_processor import KatoProcessor
 from kato.workers.observation_processor import ObservationProcessor
 
-SERVER_PERSISTENCE = 5
+DEFAULT = NODE_DEFAULT_PERSISTENCE
 STORED = [{'k': 0.0}, {'k': 1.0}, {'k': 2.0}]
 LEARNED = [{'k': 3.0}, {'k': 4.0}, {'k': 5.0}, {'k': 6.0}]
 
@@ -35,14 +35,17 @@ LEARNED = [{'k': 3.0}, {'k': 4.0}, {'k': 5.0}, {'k': 6.0}]
 def _kb(node_value=None):
     """A knowledge base whose node has `node_value` set (None: not set)."""
     kb = SuperKnowledgeBase.__new__(SuperKnowledgeBase)
-    kb.persistence = SERVER_PERSISTENCE
-    kb.redis_writer = Mock()
-    kb.redis_writer.get_node_max_persistence.return_value = node_value
+    kb.clickhouse_writer = Mock()
+    kb.clickhouse_writer.get_node_max_persistence.return_value = node_value
     return kb
 
 
-def test_node_max_is_the_server_value_until_the_node_sets_one():
-    assert _kb().node_max_persistence() == SERVER_PERSISTENCE
+def test_the_default_is_five():
+    assert NODE_DEFAULT_PERSISTENCE == 5
+
+
+def test_node_max_is_the_default_until_the_node_sets_one():
+    assert _kb().node_max_persistence() == DEFAULT
 
 
 @pytest.mark.parametrize('node_value', [1, 2, 7, 100])
@@ -54,7 +57,7 @@ def test_node_max_is_the_nodes_own_value(node_value):
 def test_a_learn_keeps_the_node_maximum(node_value):
     kb = _kb(node_value)
     emotives, _ = kb._merge_learned_metadata({'emotives': STORED}, LEARNED, {})
-    window = SERVER_PERSISTENCE if node_value is None else node_value
+    window = DEFAULT if node_value is None else node_value
     assert emotives == (STORED + LEARNED)[-window:]
 
 
@@ -127,3 +130,36 @@ def test_prediction_settings_carry_the_session_persistence():
     processor.rank_sort_algo = 'potential'
     processor.patterns_searcher = Mock()
     assert processor._prediction_settings(None).persistence is None
+
+
+# -- The server has no persistence setting -------------------------------------
+
+@pytest.mark.parametrize('name', ['PERSISTENCE', 'persistence'])
+def test_persistence_in_the_environment_stops_settings(monkeypatch, name):
+    from pydantic import ValidationError
+
+    from kato.config.settings import LearningConfig
+
+    monkeypatch.setenv(name, '7')
+    with pytest.raises(ValidationError) as refused:
+        LearningConfig()
+    assert 'PERSISTENCE' in str(refused.value)
+    assert 'node-config' in str(refused.value)
+
+
+def test_persistence_in_a_config_file_stops_settings(monkeypatch):
+    from pydantic import ValidationError
+
+    from kato.config.settings import LearningConfig
+
+    monkeypatch.delenv('PERSISTENCE', raising=False)
+    with pytest.raises(ValidationError) as refused:
+        LearningConfig(persistence=7)
+    assert 'node-config' in str(refused.value)
+
+
+def test_settings_start_without_persistence(monkeypatch):
+    from kato.config.settings import LearningConfig
+
+    monkeypatch.delenv('PERSISTENCE', raising=False)
+    assert not hasattr(LearningConfig(), 'persistence')

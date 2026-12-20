@@ -133,22 +133,29 @@ request; database isolation follows from that, not from configuration.
 - **CLEAR Mode**: When MAX_PATTERN_LENGTH is reached, the pattern is learned and STM is emptied
 - **ROLLING Mode**: When MAX_PATTERN_LENGTH is reached, the pattern is learned but STM is maintained as a sliding window of size (MAX_PATTERN_LENGTH - 1), enabling continuous learning of overlapping patterns
 
-### PERSISTENCE
-- **Type**: Integer
-- **Default**: `5`
-- **Range**: `1` to `100`
-- **Description**: Default node maximum: rolling window size for emotive value history per pattern, for nodes that do not set their own `max_persistence`
-- **Example**: `5`, `10`, `20`
-- **Notes**: Controls adaptive learning and memory for emotional/utility values
+### PERSISTENCE (not a setting)
+`PERSISTENCE` is not a configuration variable. When it is set in KATO's
+environment, or `learning.persistence` is set in a `KATO_CONFIG_FILE`, KATO
+refuses to start with:
 
-**How PERSISTENCE Works:**
+```
+PERSISTENCE is set. The emotives window is set per node: each node keeps its own maximum (1-100, default 5), set with POST /sessions/{session_id}/node-config. Unset PERSISTENCE to start KATO.
+```
+
+**How the emotives window works:**
 - Each pattern keeps a window of emotive entries, one per observation that carried emotives
-- Each learn trims the window to the node maximum: the node's own `max_persistence` (`POST /sessions/{session_id}/node-config`, 1-100), or PERSISTENCE when the node has none. The learning session's `persistence` does not change what is stored
+- Each learn trims the window to the node maximum: the node's own `max_persistence` (`POST /sessions/{session_id}/node-config`, 1-100), or 5 when the node has none. The learning session's `persistence` does not change what is stored
 - When a pattern is re-learned with new emotive values, oldest values drop off
-- A session's `persistence` limits how many of the newest stored entries its predictions average: min(session `persistence`, node maximum)
-- The node maximum can be raised or lowered without clearing the node; reads follow it at once, each later learn trims to it, and stored windows are not rewritten. `clear-all` removes the node's own value
+- A session's `persistence` limits how many of the newest stored entries its predictions average: min(session `persistence`, node maximum). A session that has not set its own adopts and reports the node maximum
+- The node maximum can be raised or lowered without clearing the node; reads follow it at once, each later learn trims to it, and stored windows are not rewritten. It is stored in ClickHouse (`kato.node_config`), and `clear-all` keeps it
 
-**Configuration Impact:**
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"max_persistence": 10}'
+```
+
+**Choosing a window (node maximum, or a session's read window):**
 - **Low values (1-5)**: Fast adaptation, quick forgetting of old emotives
 - **Medium values (5-10)**: Balanced memory and adaptation (default range)
 - **High values (10-20)**: Longer memory, slower adaptation to changes
@@ -422,7 +429,6 @@ environment:
   - REDIS_URL=redis://redis:6379
   - SESSION_TTL=3600
   - MAX_PATTERN_LENGTH=0  # Manual learning only
-  - PERSISTENCE=5
   - RECALL_THRESHOLD=0.1
   - LOG_LEVEL=INFO
 ```
@@ -439,7 +445,6 @@ environment:
   - REDIS_URL=redis://redis:6379
   - SESSION_TTL=1800
   - MAX_PATTERN_LENGTH=10  # Auto-learn after 10
-  - PERSISTENCE=5
   - RECALL_THRESHOLD=0.1
   - LOG_LEVEL=DEBUG
 ```
@@ -456,10 +461,16 @@ environment:
   - REDIS_URL=redis://redis:6379
   - SESSION_TTL=7200
   - MAX_PATTERN_LENGTH=50  # Auto-learn after 50
-  - PERSISTENCE=10
   - RECALL_THRESHOLD=0.5
   - LOG_LEVEL=INFO
   - MAX_PREDICTIONS=200
+```
+
+A longer emotives window is set on each node, through any of its sessions:
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"max_persistence": 10}'
 ```
 
 ## Configuration Profiles
@@ -493,7 +504,6 @@ export ENVIRONMENT=testing
 export LOG_LEVEL=INFO
 export MAX_PATTERN_LENGTH=10
 export RECALL_THRESHOLD=0.1
-export PERSISTENCE=5
 export KATO_USE_FAST_MATCHING=true
 ```
 
@@ -593,7 +603,7 @@ For high-throughput scenarios:
 ### 4. Memory Management
 For long-running instances:
 - MAX_PATTERN_LENGTH > 0 (prevent unbounded STM growth)
-- PERSISTENCE=5-10 (limit emotives history)
+- Node `max_persistence` 5-10 (limit emotives history; `POST /sessions/{session_id}/node-config`)
 - MAX_PREDICTIONS sized to the response payload you can afford
 
 ## Troubleshooting Configuration Issues
@@ -640,7 +650,7 @@ For long-running instances:
 
 1. **RECALL_THRESHOLD**: Must be greater than 0.0 and at most 1.0
 2. **MAX_PATTERN_LENGTH**: Must be >= 0
-3. **PERSISTENCE**: Must be between 1 and 100
+3. **PERSISTENCE**: Must not be set; KATO refuses to start when it is. A node's `max_persistence` must be between 1 and 100
 4. **MAX_PREDICTIONS**: Must be between 1 and 10000
 5. **SESSION_TTL**: Must be between 60 and 86400
 6. **CONNECTION_POOL_SIZE**: Must be between 1 and 1000

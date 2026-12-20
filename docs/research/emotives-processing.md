@@ -6,7 +6,7 @@
 3. [Processing Pipeline](#processing-pipeline)
 4. [Storage Mechanism](#storage-mechanism)
 5. [Averaging Algorithm](#averaging-algorithm)
-6. [PERSISTENCE Parameter](#persistence-parameter)
+6. [Persistence](#persistence)
 7. [Configuration](#configuration)
 8. [Examples](#examples)
 9. [Best Practices](#best-practices)
@@ -20,7 +20,7 @@ Emotives in KATO are **emotional or utility values** that provide contextual met
 - **Format**: Dictionary mapping string keys to float values
 - **Purpose**: Capture contextual state during observations
 - **Association**: Stored with learned patterns, one entry per observation that carried emotives
-- **Temporal**: Each pattern keeps a rolling window of its latest entries, limited by the node's maximum persistence (the server's PERSISTENCE unless the node sets its own)
+- **Temporal**: Each pattern keeps a rolling window of its latest entries, limited by the node's maximum persistence (5 unless the node sets its own)
 - **Averaging**: Values are averaged rather than summed, when predictions are read; storage keeps the entries unaveraged
 
 ### Design Philosophy
@@ -270,7 +270,7 @@ result = {
 }
 ```
 
-## PERSISTENCE Parameter
+## Persistence
 
 Persistence has two levels: the node's maximum, which sets how many emotive
 entries each pattern stores, and a session's `persistence`, which sets how many
@@ -280,8 +280,7 @@ of them that session's predictions average.
 
 | Parameter | Default | Range | Description |
 |-----------|---------|-------|-------------|
-| `PERSISTENCE` (server) | `5` | 1-100 | Node maximum for nodes that do not set their own |
-| `max_persistence` (node config) | the server's `PERSISTENCE` | 1-100 | The node maximum: number of emotive entries each pattern of the node keeps |
+| `max_persistence` (node config) | `5` | 1-100 | The node maximum: number of emotive entries each pattern of the node keeps |
 | `persistence` (session config) | the node maximum | 1-100 | Number of the newest stored entries this session's predictions average, capped at the node maximum |
 
 **Storage follows the node maximum.** Every learn (learn endpoint, auto-learn,
@@ -296,8 +295,18 @@ session with `persistence: 5`, `8` or unset averages the newest 5. A session's
 read the same pattern differently.
 
 **The node maximum is node-scoped.** It applies to every session of the
-node_id and outlives the session that set it. `clear-all` removes it, and the
-node goes back to the server's `PERSISTENCE`.
+node_id and outlives the session that set it. It is stored in ClickHouse
+(`kato.node_config`), not in Redis, so Redis loss does not affect it, and
+`clear-all` keeps it: it is the node's configuration, not its memory.
+
+**A session without its own `persistence` adopts the node maximum.** Its
+create-session response, `GET /sessions/{session_id}` and
+`GET /sessions/{session_id}/config` report the node maximum as its
+`persistence`.
+
+**There is no server setting.** KATO refuses to start when the `PERSISTENCE`
+environment variable, or `learning.persistence` in a `KATO_CONFIG_FILE`, is
+set.
 
 **It can be raised or lowered at any time, without clearing the node.**
 - Reads follow it at once.
@@ -311,25 +320,25 @@ node goes back to the server's `PERSISTENCE`.
 
 These apply to the read window: min(session `persistence`, node maximum).
 
-#### PERSISTENCE = 1
+#### Read window of 1
 - **Behavior**: Only uses the latest emotive values
 - **Adaptation**: Instant - patterns immediately reflect new emotives
 - **Memory**: No historical context
 - **Use Case**: Rapidly changing environments
 
-#### PERSISTENCE = 5 (Default)
+#### Read window of 5 (Default)
 - **Behavior**: Uses the last 5 emotive entries
 - **Adaptation**: Balanced - smooths over recent history
 - **Memory**: Recent context maintained
 - **Use Case**: Most applications
 
-#### PERSISTENCE = 10+
+#### Read window of 10+
 - **Behavior**: Long rolling window
 - **Adaptation**: Slow - changes are gradual
 - **Memory**: Extended historical context
 - **Use Case**: Stable environments, long-term patterns
 
-### Setting PERSISTENCE
+### Setting Persistence
 
 The node maximum, through any session of the node:
 
@@ -340,10 +349,10 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
 # {"status": "okay", "session_id": "...", "node_id": "...",
 #  "max_persistence": 10, "source": "node"}
 
-# Read it; source is "server" when the node uses PERSISTENCE
+# Read it; source is "default" when the node uses the default, 5
 curl http://localhost:8000/sessions/$SESSION_ID/node-config
 
-# Remove the node's own value (back to the server's PERSISTENCE)
+# Remove the node's own value (back to the default, 5)
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
   -H "Content-Type: application/json" \
   -d '{"max_persistence": null}'
@@ -357,21 +366,13 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
   -d '{"config": {"persistence": 2}}'
 ```
 
-The server default node maximum, in the KATO service's environment:
-
-```yaml
-# docker-compose.yml, under the kato service
-environment:
-  - PERSISTENCE=5
-```
-
 ## Configuration
 
 ### Environment Variables
 
-| Variable | Default | Description | Impact |
-|----------|---------|-------------|--------|
-| `PERSISTENCE` | `5` | Node maximum (stored window size) for nodes that do not set `max_persistence` | Controls emotive memory depth |
+No environment variable configures emotives. The stored window is each node's
+`max_persistence` (default 5, set with `POST /sessions/{session_id}/node-config`),
+and setting `PERSISTENCE` stops KATO from starting.
 
 ### Emotive Dimensions
 
@@ -621,14 +622,14 @@ Keep values in consistent ranges for easier interpretation:
 {'happiness': 0.8, 'energy': 75}  # Different scales
 ```
 
-### 3. Set Appropriate PERSISTENCE
+### 3. Set Appropriate Persistence
 
 Match the read window (the session's `persistence`, capped at the node
 maximum) to your use case, and set the node maximum to the largest window any
 session of the node needs:
-- **Real-time systems**: PERSISTENCE=1-3 for quick adaptation
-- **Stable patterns**: PERSISTENCE=5-10 for smoothing
-- **Long-term learning**: PERSISTENCE=10+ for historical context
+- **Real-time systems**: 1-3 for quick adaptation
+- **Stable patterns**: 5-10 for smoothing
+- **Long-term learning**: 10+ for historical context
 
 ### 4. Handle Missing Dimensions
 
@@ -684,7 +685,6 @@ Emotives provide context but don't directly control behavior:
    ```bash
    curl http://localhost:8000/sessions/$SESSION_ID/node-config | jq .max_persistence
    curl http://localhost:8000/sessions/$SESSION_ID/config | jq .config.persistence
-   docker exec kato printenv PERSISTENCE  # The server default; empty means 5
    ```
    Each learn trims the stored window to the node maximum; predictions average
    the newest min(session `persistence`, node maximum) entries.
@@ -704,10 +704,11 @@ Emotives provide context but don't directly control behavior:
 **Symptom**: Memory usage increasing due to emotives
 
 **Solution**: Check the node maximum (`GET /sessions/{session_id}/node-config`)
-and the server default
+and lower it if it is larger than any session of the node reads
 ```bash
-# Ensure PERSISTENCE is set (not unlimited)
-export PERSISTENCE=5  # Reasonable limit
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"max_persistence": 5}'  # Reasonable limit
 ```
 
 ### Issue: Rapid Emotive Changes Not Reflected
@@ -717,9 +718,9 @@ export PERSISTENCE=5  # Reasonable limit
 **Solution**: Reduce the session's `persistence` (or the node maximum) for
 faster adaptation
 ```bash
-export PERSISTENCE=1  # Immediate adaptation
-# or
-export PERSISTENCE=2  # Very responsive
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"persistence": 1}}'  # Immediate adaptation (2: very responsive)
 ```
 
 ### Issue: Emotive Values Too Volatile
@@ -729,7 +730,12 @@ export PERSISTENCE=2  # Very responsive
 **Solution**: Increase the session's `persistence`, raising the node maximum
 if it caps it, for smoothing
 ```bash
-export PERSISTENCE=10  # More stable averaging
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"max_persistence": 10}'
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"persistence": 10}}'  # More stable averaging
 ```
 
 ## Implementation Details
@@ -740,7 +746,7 @@ export PERSISTENCE=10  # More stable averaging
 2. **Validation**: `ObservationProcessor.validate_observation()`
 3. **Accumulation**: `MemoryManager.process_emotives()` appends to the session's accumulator
 4. **Learning**: `PatternProcessor.learn_from()` passes the accumulator on, unaveraged
-5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to the node maximum (`node_max_persistence()`: the node's own value, or the server's PERSISTENCE), whatever the learning session's `persistence`
+5. **Storage**: `SuperKnowledgeBase.learnPattern()` appends to the pattern's window and trims it to the node maximum (`node_max_persistence()`: the node's own value from ClickHouse `kato.node_config`, or 5), whatever the learning session's `persistence`
 6. **Averaging**: `average_emotives()` from `metrics.py`, when predictions are built, over the newest min(session `persistence`, node maximum) entries
 7. **Retrieval**: Included in `Prediction` objects
 

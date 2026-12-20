@@ -145,7 +145,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/config
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
 | `max_pattern_length` | integer | 0+ | 0 | Auto-learn when STM reaches this length (0=manual) |
-| `persistence` | integer | 1-100 | the node maximum | How many of each pattern's newest stored emotive entries this session's predictions average, capped at the node maximum (`POST /sessions/{session_id}/node-config`, default the server's `PERSISTENCE`, 5). Does not change what a learn stores |
+| `persistence` | integer | 1-100 | the node maximum | How many of each pattern's newest stored emotive entries this session's predictions average, capped at the node maximum (`POST /sessions/{session_id}/node-config`, default 5). Unset, the session reports the node maximum. Does not change what a learn stores |
 | `recall_threshold` | float | >0.0-1.0 | 0.1 | Pattern matching sensitivity |
 | `stm_mode` | string | CLEAR\|ROLLING | CLEAR | STM mode after auto-learning |
 
@@ -527,16 +527,16 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
 # Short-term emotives
 {"persistence": 2}
 
-# Medium-term (the server default node maximum, PERSISTENCE=5)
+# Medium-term (the default node maximum, 5)
 {"persistence": 5}
 
 # Long-term history (needs a node maximum of 100)
 {"persistence": 100}
 ```
 
-A session's `persistence` (1-100) sets how many of each pattern's newest stored emotive entries its predictions average: min(session `persistence`, node maximum). It does not change what is stored. Sessions that do not set it read the node maximum, and a value at or above the maximum reads the maximum.
+A session's `persistence` (1-100) sets how many of each pattern's newest stored emotive entries its predictions average: min(session `persistence`, node maximum). It does not change what is stored. Sessions that do not set it read and report the node maximum, and a value at or above the maximum reads the maximum.
 
-The node maximum is how many entries each pattern of the node keeps: every learn trims the stored window to it, whatever the learning session's `persistence`. It is the server's `PERSISTENCE` unless the node sets its own with `POST /sessions/{session_id}/node-config` `{"max_persistence": N}` (1-100; `null` removes it). It applies to every session of the node_id and can be raised or lowered at any time without clearing the node: reads follow it at once, each later learn of a pattern trims to it, and stored windows are not rewritten. See the [API reference](../../users/api-reference.md#node-configuration).
+The node maximum is how many entries each pattern of the node keeps: every learn trims the stored window to it, whatever the learning session's `persistence`. It is 5 unless the node sets its own with `POST /sessions/{session_id}/node-config` `{"max_persistence": N}` (1-100; `null` resets it to 5). It is stored in ClickHouse (`kato.node_config`), and `clear-all` keeps it. It applies to every session of the node_id and can be raised or lowered at any time without clearing the node: reads follow it at once, each later learn of a pattern trims to it, and stored windows are not rewritten. See the [API reference](../../users/api-reference.md#node-configuration).
 
 ---
 

@@ -391,6 +391,13 @@ STM_MODE=ROLLING  # Keep last N observations in STM
 | CLEAR | Discrete tasks/sessions | Low | Simple |
 | ROLLING | Continuous streams | Higher | Complex |
 
+### PERSISTENCE (must not be set)
+
+The emotives window is not an environment variable. Each node keeps its own
+maximum (`max_persistence`, 1-100, default 5), set through any of its sessions
+with `POST /sessions/{session_id}/node-config`. When `PERSISTENCE` is set, KATO
+refuses to start and names the endpoint to use instead.
+
 ## Performance Configuration
 
 ### KATO_USE_FAST_MATCHING
@@ -595,7 +602,6 @@ REDIS_ENABLED=true
 MAX_PATTERN_LENGTH=0  # Manual learning only
 RECALL_THRESHOLD=0.4
 STM_MODE=CLEAR
-PERSISTENCE=5
 
 # Session management
 SESSION_TTL=7200

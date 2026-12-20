@@ -128,7 +128,6 @@ class PatternProcessor:
         name: Name of the processor instance.
         kb_id: Knowledge base identifier for database connections.
         max_pattern_length: Maximum allowed pattern length.
-        persistence: Number of events to retain in memory.
         recall_threshold: Minimum similarity threshold for pattern matching.
     """
     def __init__(self, settings=None, **kwargs: Any) -> None:
@@ -138,7 +137,6 @@ class PatternProcessor:
         self.name = f"{kwargs['name']}-PatternProcessor"
         self.kb_id = kwargs["kb_id"] # Use this to connect to the KB.
         self.max_pattern_length = kwargs["max_pattern_length"]
-        self.persistence = kwargs["persistence"]
         self.max_predictions = int(kwargs["max_predictions"])
         self.recall_threshold = float(kwargs["recall_threshold"])
         self.stm_mode = kwargs.get("stm_mode", "CLEAR")  # Default to CLEAR for backward compatibility
@@ -173,7 +171,7 @@ class PatternProcessor:
             # use_token_matching not in kwargs - use existing sort behavior
             self.sort = kwargs.get("sort", environ.get('SORT', 'true').lower() == 'true')
 
-        self.superkb = SuperKnowledgeBase(self.kb_id, self.persistence, settings=self.settings)
+        self.superkb = SuperKnowledgeBase(self.kb_id, settings=self.settings)
 
         # Initialize PatternSearcher with appropriate configuration
         searcher_kwargs = {

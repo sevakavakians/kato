@@ -25,7 +25,7 @@ MIRRORS = [
     REPO_ROOT / "deployment" / "config" / "clickhouse" / "init.sql",
     REPO_ROOT / "charts" / "kato" / "scripts" / "init.sql",
 ]
-EXPECTED_TABLES = ["patterns_data", "lsh_buckets", "pattern_stats", "patterns_metadata"]
+EXPECTED_TABLES = ["patterns_data", "lsh_buckets", "pattern_stats", "patterns_metadata", "node_config"]
 
 
 def _load_module(path: Path, name: str):
@@ -50,7 +50,7 @@ def test_every_statement_survives_its_comment_block(split):
     """A statement preceded by comments must not be dropped with them."""
     statements = split(CANONICAL_SQL.read_text())
 
-    assert len(statements) == 8, f"expected 8 statements, got {len(statements)}: {statements}"
+    assert len(statements) == 9, f"expected 9 statements, got {len(statements)}: {statements}"
     assert statements[0].startswith("CREATE DATABASE IF NOT EXISTS kato")
     for statement in statements:
         assert not statement.startswith("--")

@@ -120,7 +120,7 @@ emotives, oldest first.
 - Each learn appends the emotives of its observations; observations without
   emotives add nothing
 - The window keeps the newest entries up to the node maximum (the node's
-  `max_persistence`, default the server's `PERSISTENCE`, 5) and drops the
+  `max_persistence`, default 5) and drops the
   oldest, whatever the learning session's `persistence`
 - Predictions report the average per emotive of the window's newest
   min(session `persistence`, node maximum) entries

@@ -3,6 +3,7 @@ from collections import Counter
 from itertools import chain
 
 from kato import resolve_log_level
+from kato.config.session_config import NODE_DEFAULT_PERSISTENCE
 from kato.config.settings import get_settings
 from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
@@ -14,10 +15,9 @@ logger = logging.getLogger('kato.informatics.knowledge-base')
 
 class SuperKnowledgeBase:
     "KnowledgeBase database using ClickHouse + Redis for hybrid storage"
-    def __init__(self, primitive_id, persistence=7, settings=None):
+    def __init__(self, primitive_id, settings=None):
         "Provide the primitive's ID."
         self.id = primitive_id
-        self.persistence = int(persistence)
 
         # Accept settings via dependency injection, fallback to get_settings() for compatibility
         if settings is None:
@@ -109,15 +109,16 @@ class SuperKnowledgeBase:
         learning session's `persistence`; a session's `persistence` only limits
         how many of the newest entries its predictions average. It is the
         node's own maximum when it has set one (POST
-        /sessions/{id}/node-config), the server's PERSISTENCE otherwise.
+        /sessions/{id}/node-config, stored in ClickHouse kato.node_config),
+        NODE_DEFAULT_PERSISTENCE otherwise.
 
         Read on every learn and prediction rather than cached, so every worker
         sees a change at once. Changing it does not rewrite stored windows: a
         raised maximum lets later learns keep more entries; a lowered one caps
         reads at once, and each later learn of a pattern trims its window.
         """
-        own = self.redis_writer.get_node_max_persistence()
-        return self.persistence if own is None else own
+        own = self.clickhouse_writer.get_node_max_persistence()
+        return NODE_DEFAULT_PERSISTENCE if own is None else own
 
     def _update_symbol_affinity(self, emotives, symbol_counts, pattern_name):
         """Update per-symbol affinity by summing averaged emotives into each symbol's running total.

@@ -60,7 +60,6 @@ class KatoProcessor:
             'max_predictions': settings.processing.max_predictions,
             'use_token_matching': settings.processing.use_token_matching,
             'stm_mode': settings.learning.stm_mode,
-            'persistence': settings.learning.persistence,
             'rank_sort_algo': settings.processing.rank_sort_algo
         }
 

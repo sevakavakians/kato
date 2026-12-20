@@ -46,7 +46,7 @@ Output from pattern matching containing temporal segmentation and match metrics.
 - **extras**: Observed symbols not in pattern
 
 ### Emotives
-Emotional, utility, or contextual values associated with observations and patterns. Input as dictionary `Dict[str, float]` where keys are emotive names and values are numeric (can be positive, negative, integer, or float). Stored in patterns as rolling window arrays limited by the node's maximum persistence (the PERSISTENCE parameter unless the node sets its own). When retrieved for predictions, arrays are averaged to produce single values per emotive.
+Emotional, utility, or contextual values associated with observations and patterns. Input as dictionary `Dict[str, float]` where keys are emotive names and values are numeric (can be positive, negative, integer, or float). Stored in patterns as rolling window arrays limited by the node's maximum persistence (5 unless the node sets its own). When retrieved for predictions, arrays are averaged to produce single values per emotive.
 
 ## Processing Concepts
 
@@ -231,10 +231,10 @@ Each processor instance uses a unique `kb_id` for complete database isolation:
 ## Configuration Terms
 
 ### Persistence
-Rolling window size for emotive value history in patterns, at two levels. The node maximum is how many emotive entries (one per observation that carried emotives) each pattern of a node keeps: every learn trims the stored window to it, whatever the learning session's setting. It is the node's own value when set with `POST /sessions/{session_id}/node-config` (`max_persistence`), otherwise the server's PERSISTENCE; it can be raised or lowered without clearing the node, and stored windows are not rewritten when it changes. A session's `persistence` limits how many of the newest stored entries its predictions average: min(session `persistence`, node maximum). When patterns are re-learned with new emotives, oldest values drop off, creating an adaptive window. Lower values (1-5) enable fast adaptation, higher values (10+) provide longer memory but slower adaptation to changes.
+Rolling window size for emotive value history in patterns, at two levels. The node maximum is how many emotive entries (one per observation that carried emotives) each pattern of a node keeps: every learn trims the stored window to it, whatever the learning session's setting. It is the node's own value when set with `POST /sessions/{session_id}/node-config` (`max_persistence`), otherwise 5; it is stored in ClickHouse (`kato.node_config`) and `clear-all` keeps it. It can be raised or lowered without clearing the node, and stored windows are not rewritten when it changes. A session's `persistence` limits how many of the newest stored entries its predictions average: min(session `persistence`, node maximum); a session that has not set its own adopts and reports the node maximum. When patterns are re-learned with new emotives, oldest values drop off, creating an adaptive window. Lower values (1-5) enable fast adaptation, higher values (10+) provide longer memory but slower adaptation to changes.
 
 ### Rolling Window
-A data structure mechanism used for emotives storage where a fixed-size array maintains the most recent N values (controlled by PERSISTENCE). When new values are added beyond the limit, the oldest values are automatically removed. Implemented using Redis lists with LPUSH/LTRIM operations to maintain array bounds.
+A data structure mechanism used for emotives storage where a bounded list keeps the most recent N entries, N being the node's maximum persistence (`max_persistence`, default 5). When a learn adds entries beyond the limit, the oldest are dropped. Each pattern's window is a JSON list in ClickHouse `patterns_metadata.emotives`; every learn appends the new entries and trims the list to the node maximum.
 
 ### Smoothness
 Smoothing factor for pattern matching algorithms. Higher values provide more lenient matching.

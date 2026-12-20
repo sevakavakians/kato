@@ -156,11 +156,11 @@ class NodeConfigRequest(BaseModel):
     The node's maximum is how many emotive entries each of its patterns keeps.
     A session's `persistence` is capped by it: predictions average the newest
     min(session persistence, node maximum) entries. null removes the node's own
-    value, so the node uses the server's PERSISTENCE again.
+    value, so the node uses the default, 5, again.
     """
     max_persistence: int | None = Field(
         ..., ge=1, le=100,
-        description="The node's maximum emotives window (1-100), or null for the server's PERSISTENCE",
+        description="The node's maximum emotives window (1-100), or null for the default (5)",
     )
 
 
@@ -170,4 +170,4 @@ class NodeConfigResponse(BaseModel):
     session_id: str
     node_id: str
     max_persistence: int = Field(..., description="The maximum in effect for the node")
-    source: str = Field(..., description="'node' when the node set it, 'server' for PERSISTENCE")
+    source: str = Field(..., description="'node' when the node set it, 'default' for the default (5)")

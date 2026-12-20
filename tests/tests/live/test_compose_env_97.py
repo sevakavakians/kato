@@ -39,7 +39,6 @@ COMPOSE_FILES = ("docker-compose.yml", "deployment/docker-compose.yml")
 SETTINGS = {
     "MAX_PATTERN_LENGTH": "3",
     "STM_MODE": "ROLLING",
-    "PERSISTENCE": "7",
     "RECALL_THRESHOLD": "0.37",
     "MAX_PREDICTIONS": "17",
     "SORT_SYMBOLS": "false",
@@ -136,14 +135,13 @@ def test_kato_applies_the_settings_from_env(composed_kato):
     seen = {
         "MAX_PATTERN_LENGTH": config.get("max_pattern_length"),
         "STM_MODE": config.get("stm_mode"),
-        "PERSISTENCE": config.get("persistence"),
         "RECALL_THRESHOLD": config.get("recall_threshold"),
         "MAX_PREDICTIONS": config.get("max_predictions"),
         "SORT_SYMBOLS": config.get("sort_symbols"),
         "PROCESS_PREDICTIONS": config.get("process_predictions"),
         "SESSION_TTL": body.get("ttl_seconds"),
     }
-    expected = {"MAX_PATTERN_LENGTH": 3, "STM_MODE": "ROLLING", "PERSISTENCE": 7,
+    expected = {"MAX_PATTERN_LENGTH": 3, "STM_MODE": "ROLLING",
                 "RECALL_THRESHOLD": 0.37, "MAX_PREDICTIONS": 17, "SORT_SYMBOLS": False,
                 "PROCESS_PREDICTIONS": False,
                 "SESSION_TTL": 1234}

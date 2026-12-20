@@ -84,6 +84,11 @@ IDENTITY_FIELDS = ('session_id', 'node_id', 'created_at', 'updated_at', 'version
 VALID_INDEXERS = ('VI',)
 VALID_STM_MODES = ['CLEAR', 'ROLLING']
 
+# A node's maximum emotives window until it sets its own (POST
+# /sessions/{session_id}/node-config). A session without its own `persistence`
+# reads this many of the newest entries.
+NODE_DEFAULT_PERSISTENCE = 5
+
 
 def _is_number(value: Any) -> bool:
     return isinstance(value, (int, float))

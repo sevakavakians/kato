@@ -13,7 +13,7 @@ Session configuration allows per-session customization of KATO's behavior. Each 
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
 | `max_pattern_length` | integer | 0+ | 0 | Auto-learn when STM reaches this length (0=manual only) |
-| `persistence` | integer | 1-100 | the node maximum | How many of each pattern's newest stored emotive entries this session's predictions average, capped at the node maximum (`POST /sessions/{session_id}/node-config`, default the server's `PERSISTENCE`, 5). Does not change what a learn stores |
+| `persistence` | integer | 1-100 | the node maximum | How many of each pattern's newest stored emotive entries this session's predictions average, capped at the node maximum (`POST /sessions/{session_id}/node-config`, default 5). Unset, the session reports the node maximum. Does not change what a learn stores |
 | `recall_threshold` | float | >0.0-1.0 | 0.1 | Pattern matching sensitivity threshold |
 | `stm_mode` | string | CLEAR\|ROLLING | CLEAR | STM behavior after auto-learning |
 

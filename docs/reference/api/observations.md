@@ -323,7 +323,7 @@ Emotional or utility values:
 ```
 
 **Behavior**:
-- Stored in rolling window (size = the node maximum: the node's `max_persistence`, or the server's `PERSISTENCE`)
+- Stored in rolling window (size = the node maximum: the node's `max_persistence`, default 5)
 - Averaged when retrieved in predictions, over the newest min(session `persistence`, node maximum) entries
 - Accumulated across observations
 

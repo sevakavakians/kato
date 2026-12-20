@@ -125,6 +125,10 @@ def test_the_read_keeps_nulls_through_a_tuple():
     writer.get_node_config()
     sql = writer.client.query.call_args.args[0]
     assert 'argMax(tuple(' in sql, sql
+    # The tuple lists the columns in NODE_CONFIG_FIELDS order: get_node_config
+    # zips the result with that tuple.
+    from kato.storage.clickhouse_writer import ClickHouseWriter
+    assert f"argMax(tuple({', '.join(ClickHouseWriter.NODE_CONFIG_FIELDS)}), version)" in sql, sql
 
 
 def test_an_unreadable_node_config_is_a_storage_error():

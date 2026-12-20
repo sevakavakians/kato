@@ -199,10 +199,12 @@ class ClickHouseWriter:
                 a learn would trim stored windows, or order symbols, by the
                 defaults instead.
         """
-        columns = ", ".join(self.NODE_CONFIG_FIELDS)
         try:
+            # The columns are NODE_CONFIG_FIELDS, in order, written out so the
+            # statement is a literal.
             result = self.client.query(
-                f"SELECT count(), argMax(tuple({columns}), version) "
+                "SELECT count(), argMax(tuple(max_persistence, sort_symbols, "
+                "vector_event_mode, vector_search_limit), version) "
                 "FROM kato.node_config WHERE kb_id = %(kb_id)s",
                 parameters={'kb_id': self.kb_id},
             )

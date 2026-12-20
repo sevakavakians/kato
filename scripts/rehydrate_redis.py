@@ -1,11 +1,23 @@
 #!/usr/bin/env python3
 """
-Rehydrate Redis metadata from ClickHouse patterns.
+Rebuild a node's Redis statistics from its patterns in ClickHouse.
 
-When Redis loses data (no persistence enabled), pattern metadata (frequency,
-symbol stats, global counters, pre-computed metrics) is lost while ClickHouse
-retains the actual pattern data. This script rebuilds all Redis metadata by
-reading patterns from ClickHouse.
+A Redis loss (for example a restart without persistence) takes what KATO keeps
+only in Redis: pattern frequencies, symbol statistics, global counters,
+retirement records, symbol affinity and sessions. The patterns themselves, their
+emotives, metadata and precomputed metrics (entropy, TF vectors) are in
+ClickHouse and survive. This script reads every pattern of a node from
+ClickHouse and rebuilds, in Redis:
+
+- each pattern's frequency, set to 1 (the real counts are lost);
+- the symbol statistics: frequency, pattern-member frequency and the
+  symbol-to-pattern index;
+- the global counters: patterns, pattern frequencies, symbol occurrences;
+- the stats version, so every running KATO worker reloads its cached symbol
+  table instead of keeping the one it loaded while the statistics were missing.
+
+A pattern stored more than once in ClickHouse (a pattern learned again after a
+Redis loss is claimed as new and written again) counts once.
 
 Usage:
     # Rehydrate specific kb_ids
@@ -21,18 +33,17 @@ Usage:
     python scripts/rehydrate_redis.py --kb-ids node0_kato --batch-size 10000 \
         --clickhouse-host localhost --redis-url redis://localhost:6379
 
-Limitations:
-    - All frequencies default to 1 (historical frequency data is unrecoverable)
-    - Emotives and per-pattern metadata are unrecoverable
-    - Symbol affinity data is unrecoverable
+Not restored (only a Redis backup brings them back, see scripts/backup_redis.sh):
+    - Pattern frequencies above 1
+    - Retirement: retired patterns are active again until retired again
+    - Symbol affinity and its purge ledger
+    - Sessions
 """
 
 import argparse
-import json
 import sys
 import time
 from collections import Counter
-from math import log, log2
 
 import clickhouse_connect
 import redis
@@ -92,15 +103,25 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
         print("  These will be overwritten with frequency=1")
 
     # Step 1: Query all patterns from ClickHouse
-    print("\n  [1/5] Querying patterns from ClickHouse...")
+    print("\n  [1/4] Querying patterns from ClickHouse...")
     result = ch_client.query(
         "SELECT name, pattern_data FROM kato.patterns_data WHERE kb_id = %(kb_id)s",
         parameters={'kb_id': kb_id}
     )
 
-    patterns = result.result_rows
+    # One entry per pattern name. A pattern learned again after a Redis loss is
+    # claimed as new and written again, so it can have several rows; counting
+    # rows would count it more than once in the pattern-member frequencies and
+    # the number of patterns.
+    unique: dict[str, list] = {}
+    for name, pattern_data in result.result_rows:
+        unique.setdefault(name, pattern_data)
+    patterns = list(unique.items())
     pattern_count = len(patterns)
+    duplicate_rows = len(result.result_rows) - pattern_count
     print(f"         Found {pattern_count:,} patterns")
+    if duplicate_rows:
+        print(f"         ({duplicate_rows:,} duplicate rows of those patterns, each counted once)")
 
     if pattern_count == 0:
         print(f"  SKIP: No patterns found for {kb_id}")
@@ -115,7 +136,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
         }
 
     # Step 2: Write frequency metadata + accumulate symbol stats
-    print("\n  [2/5] Writing frequency metadata and accumulating symbol stats...")
+    print("\n  [2/4] Writing frequency metadata and accumulating symbol stats...")
     total_symbol_occurrences = 0
     # Global accumulators
     symbol_freq = Counter()       # symbol -> total occurrences across all patterns
@@ -156,7 +177,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     print(f"         {unique_symbols:,} unique symbols found")
 
     # Step 3: Write symbol stats to Redis
-    print("\n  [3/5] Writing symbol stats...")
+    print("\n  [3/4] Writing symbol stats...")
     symbol_list = list(symbol_freq.keys())
     for batch_start in range(0, len(symbol_list), batch_size):
         batch_end = min(batch_start + batch_size, len(symbol_list))
@@ -181,85 +202,24 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
 
     print(f"         {len(symbol_list):,}/{len(symbol_list):,} symbols written")
 
-    # Step 4: Write global metadata
-    print("\n  [4/5] Writing global metadata...")
+    # Step 4: Write global metadata, and move the stats version. Every KATO
+    # worker caches its symbol table against {kb_id}:stats:version. After the
+    # loss the version reads 0, and a worker that served a request since then
+    # holds the empty table at version 0; without a new version it would keep
+    # it until the next learn. Learns stamp the version with time.time_ns(), so
+    # this one is newer than any version a worker can hold.
+    print("\n  [4/4] Writing global metadata...")
+    stats_version = time.time_ns()
     pipe = redis_client.pipeline(transaction=False)
     pipe.set(f"{kb_id}:global:total_unique_patterns", pattern_count)
     pipe.set(f"{kb_id}:global:total_pattern_frequencies", pattern_count)
     pipe.set(f"{kb_id}:global:total_symbols_in_patterns_frequencies", total_symbol_occurrences)
+    pipe.set(f"{kb_id}:stats:version", stats_version)
     pipe.execute()
     print(f"         total_unique_patterns = {pattern_count:,}")
     print(f"         total_pattern_frequencies = {pattern_count:,}")
     print(f"         total_symbols_in_patterns_frequencies = {total_symbol_occurrences:,}")
-
-    # Step 5: Compute and write pre-computed metrics (entropy, TF vectors)
-    print("\n  [5/5] Computing pre-computed metrics (entropy, TF vectors)...")
-
-    # Build symbol probability cache: P(symbol) = pmf / total_unique_patterns
-    symbol_probability_cache = {}
-    for symbol, pmf_count in symbol_pmf.items():
-        symbol_probability_cache[symbol] = pmf_count / pattern_count if pattern_count > 0 else 0.0
-
-    total_symbols = unique_symbols
-    metrics_written = 0
-
-    for batch_start in range(0, pattern_count, batch_size):
-        batch_end = min(batch_start + batch_size, pattern_count)
-        batch = patterns[batch_start:batch_end]
-
-        pipe = redis_client.pipeline(transaction=False)
-
-        for pattern_name, pattern_data in batch:
-            # Flatten pattern_data to symbol list
-            pattern_symbols = [s for event in pattern_data for s in event]
-            pattern_length = len(pattern_symbols)
-
-            if pattern_length == 0:
-                continue
-
-            symbol_counts = Counter(pattern_symbols)
-
-            # Shannon entropy: H = -sum(p_i * log2(p_i))
-            entropy_val = 0.0
-            for count in symbol_counts.values():
-                if count > 0:
-                    p = count / pattern_length
-                    entropy_val -= p * log2(p)
-
-            # Normalized entropy: uses log base = total_symbols
-            normalized_entropy_val = 0.0
-            if total_symbols > 1:
-                for count in symbol_counts.values():
-                    if count > 0:
-                        p = count / pattern_length
-                        normalized_entropy_val -= p * log(p, total_symbols)
-
-            # Global normalized entropy: uses symbol probabilities from corpus
-            global_normalized_entropy_val = 0.0
-            if total_symbols > 1:
-                for symbol in set(pattern_symbols):
-                    prob = symbol_probability_cache.get(symbol, 0)
-                    if prob > 0:
-                        global_normalized_entropy_val -= prob * log(prob, total_symbols)
-
-            # TF vector: {symbol: count / pattern_length}
-            tf_vector = {
-                symbol: count / pattern_length
-                for symbol, count in symbol_counts.items()
-            }
-
-            # Write to Redis
-            pipe.set(f"{kb_id}:entropy:{pattern_name}", str(entropy_val))
-            pipe.set(f"{kb_id}:normalized_entropy:{pattern_name}", str(normalized_entropy_val))
-            pipe.set(f"{kb_id}:global_normalized_entropy:{pattern_name}", str(global_normalized_entropy_val))
-            pipe.set(f"{kb_id}:tf_vector:{pattern_name}", json.dumps(tf_vector))
-            metrics_written += 1
-
-        pipe.execute()
-        progress = min(batch_end, pattern_count)
-        print(f"         {progress:,}/{pattern_count:,} metrics computed", end='\r')
-
-    print(f"         {metrics_written:,}/{pattern_count:,} metrics computed and written")
+    print(f"         stats:version = {stats_version} (running workers reload their symbol tables)")
 
     elapsed = round((time.perf_counter() - start) * 1000, 2)
     elapsed_sec = elapsed / 1000
@@ -267,14 +227,13 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     print(f"\n  DONE: {kb_id}")
     print(f"    Patterns:  {pattern_count:,}")
     print(f"    Symbols:   {unique_symbols:,}")
-    print(f"    Metrics:   {metrics_written:,}")
     print(f"    Time:      {elapsed_sec:.1f}s")
 
     return {
         'kb_id': kb_id,
         'patterns': pattern_count,
         'symbols': unique_symbols,
-        'metrics': metrics_written,
+        'duplicate_rows': duplicate_rows,
         'status': 'completed',
         'time_ms': elapsed
     }
@@ -282,7 +241,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Rehydrate Redis metadata from ClickHouse patterns'
+        description="Rebuild a node's Redis statistics from its patterns in ClickHouse"
     )
     parser.add_argument(
         '--kb-ids',
@@ -387,11 +346,9 @@ def main():
     print(f"{'='*70}")
     total_patterns = sum(r.get('patterns', 0) for r in results)
     total_symbols = sum(r.get('symbols', 0) for r in results)
-    total_metrics = sum(r.get('metrics', 0) for r in results)
     print(f"  kb_ids processed:  {len(results)}")
     print(f"  Total patterns:    {total_patterns:,}")
     print(f"  Total symbols:     {total_symbols:,}")
-    print(f"  Total metrics:     {total_metrics:,}")
     print(f"  Total time:        {total_elapsed:.1f}s")
 
     for r in results:
@@ -399,9 +356,10 @@ def main():
         print(f"  {r['kb_id']}: {status} ({r.get('patterns', 0):,} patterns)")
 
     if not args.dry_run:
-        print("\nRedis metadata successfully rehydrated.")
-        print("NOTE: All frequencies set to 1 (historical frequency data is unrecoverable).")
-        print("NOTE: Emotives and per-pattern metadata are unrecoverable.")
+        print("\nRedis statistics rebuilt from ClickHouse.")
+        print("NOTE: Every frequency is set to 1; the real counts are only in a Redis backup.")
+        print("NOTE: Patterns, emotives, metadata and precomputed metrics are in ClickHouse, untouched.")
+        print("NOTE: Not restored: retirement (retire those patterns again), symbol affinity, sessions.")
 
 
 if __name__ == '__main__':

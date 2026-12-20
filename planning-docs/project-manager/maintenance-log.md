@@ -4488,3 +4488,24 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Trigger**: New task (owner statement).
 **Actions**: SPRINT_BACKLOG.md: release-time task added beside the deferred 9.0.0 release plan (facts, number undecided, docs follow-up for releasing.md); header updated. SESSION_STATE.md: one line in Current Task.
 **Notes**: Not done; waits for the release. Nothing committed by this agent.
+
+## 2026-12-20 - Item 115 planned (DECISION-087)
+**Trigger**: New task and plan (owner: "Fix 115").
+**Actions**: DECISIONS.md: DECISION-087 added, PLANNED. SPRINT_BACKLOG.md: item 115 marked IN PROGRESS (not started). SESSION_STATE.md: Current Task set to item 115; the prior block kept as Previous Task.
+**Notes**: Branch fix/115-duplicate-pattern-rows from main ea61bcf; one PR; no release. Nothing committed by this agent.
+
+## 2026-12-20 - Owner decisions and new item 116
+**Trigger**: Owner decisions and new specification.
+**Actions**: SPRINT_BACKLOG.md: 111 DECIDED (a) closed no change; 91 deferred; 112 approved and queued after 115; item 116 added (per-session potential weights); kato-lm follow-up deferral noted in SESSION_STATE.md. SESSION_STATE.md: Current Task stays item 115; queue and decisions listed.
+**Notes**: Deferral trigger for 91 and the kato-lm follow-up: propose the fix once 9.0.0 is pushed. Nothing committed by this agent.
+
+## 2026-12-20 - Item 112 plan recorded (DECISION-088)
+**Trigger**: Task start and plan.
+**Actions**: DECISIONS.md: DECISION-088 added, IN PROGRESS. SPRINT_BACKLOG.md: item 112 marked IN PROGRESS. SESSION_STATE.md: item 112 added as second active item; item 115 noted at the verification stage; "Queued next" now lists only 116.
+**Notes**: Branch docs/112-developer-docs from main ea61bcf; planning-docs edits ride item 115's branch. Nothing committed by this agent.
+
+## 2026-12-20 - Item 115 implemented and verified (DECISION-087)
+**Trigger**: Task completion (implementation and verification), PR pending.
+**Actions**: DECISIONS.md: DECISION-087 result recorded (commits, plan change after measurement, red/green, suites, costs); SPRINT_BACKLOG.md: item 115 annotated; SESSION_STATE.md: Current Task updated.
+**Notes**: Possible timing flake logged: test_many_concurrent_sessions (57.6 ms vs 50 ms cap, -n 4, passed 3/3 alone), alongside test_cluster_status_61. Plan changed once: check only when a patterns_metadata row exists. Existing duplicate rows: cleanup is an owner decision. Nothing committed by this agent.
+**Human Alert**: owner merge approval needed for the item 115 PR.

@@ -72,7 +72,7 @@ The `rank_sort_algo` parameter controls how predictions are sorted and prioritiz
 | `weighted_confidence` | Emotive-weighted confidence | Overstated for multi-symbol STMs (known limitation, being fixed) |
 | `weighted_snr` | Emotive-weighted SNR | Overstated for multi-symbol STMs (known limitation, being fixed) |
 
-The affinity-weighted metrics overstate the match for STMs of two or more symbols (a known limitation, being fixed). The metrics are `null` unless `affinity_emotive` is set; a prediction with a `null` value ranks below every prediction that has one. Formulas and measured accuracy: [Prediction Object Reference](prediction-object.md#metrics-at-a-glance).
+The affinity-weighted metrics overstate the match for STMs of two or more symbols (a known limitation, being fixed). The metrics are `null` unless `affinity_emotive` is set; a prediction with a `null` value ranks below every prediction that has one. Formulas, and the note that they have not been measured: [Prediction Object Reference](prediction-object.md#32-weighted_similarity-weighted_evidence-weighted_confidence-weighted_snr-float-or-null).
 
 Which key to use when, measured on eight kinds of data: [Ranking Benchmark](ranking-benchmark.md). To measure the keys on your own instance, run the [benchmark](../../benchmarks/ranking/README.md) yourself.
 
@@ -92,12 +92,7 @@ Which key to use when, measured on eight kinds of data: [Ranking Benchmark](rank
 |-----------|------|---------|-------------|
 | `filter_pipeline` | array[string] | [] | Ordered list of filter stages (empty = no pre-filtering) |
 
-**Valid Filters**: `length`, `jaccard`, `bloom`, `minhash`, `rapidfuzz`
-
-### Length Filter
-
-| Parameter | Type | Range | Default | Description |
-|-----------|------|-------|---------|-------------|
+**Valid Filters**: `jaccard`, `bloom`, `minhash`, `rapidfuzz`. Any other name is refused with a 400.
 
 ### Jaccard Filter
 
@@ -112,13 +107,13 @@ Which key to use when, measured on eight kinds of data: [Ranking Benchmark](rank
 |-----------|------|-------|---------|-------------|
 | `minhash_threshold` | float | 0.0-1.0 | 0.7 | Estimated Jaccard threshold for LSH |
 | `minhash_bands` | integer | 1-100 | 20 | Number of LSH bands (higher = faster, less accurate) |
-| `minhash_rows` | integer | 1-20 | 5 | Rows per LSH band (bands × rows = num_hashes) |
-| `minhash_num_hashes` | integer | 10-256 | 100 | Total MinHash signature size (must equal bands × rows) |
+| `minhash_rows` | integer | 1-20 | 5 | Rows per LSH band |
+| `minhash_num_hashes` | integer | 10-256 | 100 | Total MinHash signature size; keep it equal to bands × rows |
 
 **Tuning Guide:**
 - **More bands**: Faster queries, more false negatives
 - **More rows**: Higher accuracy, slower queries
-- **Total hashes = bands × rows**: Common values: 100 (20×5), 128 (16×8), 200 (20×10)
+- **Total hashes = bands × rows** is advised, not enforced. Stored signatures hold 100 hashes, so only the first 100 are compared. When bands × rows is larger than the hashes available, the bands are reduced to fit and a warning is logged; when it is smaller, the bands use only the first bands × rows hashes. The stored layout, 20×5, is matched fastest; any other layout is compared band by band on the stored signature
 
 ### Bloom Filter
 

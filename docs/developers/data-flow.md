@@ -26,8 +26,8 @@ KATO processes data through five main stages:
 │              FastAPI Layer (api/endpoints/)                 │
 │  ┌────────────────────────────────────────────────────────┐ │
 │  │ 1. Pydantic validates request schema                   │ │
-│  │ 2. Extract session_id from URL                         │ │
-│  │ 3. Get/create KatoProcessor from session manager       │ │
+│  │ 2. Load the session (STM, accumulators) from Redis     │ │
+│  │ 3. Get the node's KatoProcessor (processor manager)    │ │
 │  └────────────────────────────────────────────────────────┘ │
 └──────────────────────┬──────────────────────────────────────┘
                        │
@@ -35,11 +35,11 @@ KATO processes data through five main stages:
 ┌─────────────────────────────────────────────────────────────┐
 │         KatoProcessor (workers/kato_processor.py)           │
 │  ┌────────────────────────────────────────────────────────┐ │
-│  │ observe(data: dict) -> dict                            │ │
-│  │   ├─> ObservationProcessor.process_observation()      │ │
-│  │   ├─> MemoryManager.add_to_stm()                      │ │
-│  │   ├─> Check auto-learn trigger                        │ │
-│  │   └─> Return observation result                       │ │
+│  │ observe(observation, session_state, config) -> dict    │ │
+│  │   ├─> MemoryManager.process_emotives()                 │ │
+│  │   ├─> MemoryManager.process_metadata()                 │ │
+│  │   ├─> ObservationProcessor.process_observation()       │ │
+│  │   └─> Return the new session state                     │ │
 │  └────────────────────────────────────────────────────────┘ │
 └──────────────────────┬──────────────────────────────────────┘
                        │
@@ -47,27 +47,28 @@ KATO processes data through five main stages:
 ┌─────────────────────────────────────────────────────────────┐
 │     ObservationProcessor (workers/observation_processor.py) │
 │  ┌────────────────────────────────────────────────────────┐ │
-│  │ 1. Validate input (strings, vectors, emotives)        │ │
-│  │ 2. Sort strings alphabetically (if enabled)           │ │
-│  │ 3. Process vectors -> vector names (VectorProcessor)  │ │
-│  │ 4. Combine strings + vector names                     │ │
-│  │ 5. Store emotives in emotive profile                  │ │
+│  │ 1. Validate input (strings, vectors, emotives)         │ │
+│  │ 2. Process vectors -> vector names (VectorProcessor)   │ │
+│  │ 3. Sort each list's symbols (if sort_symbols)          │ │
+│  │ 4. Append [vector names + strings] to the STM          │ │
+│  │ 5. Predict, then check the auto-learn trigger          │ │
+│  │ 6. Return the updated STM                              │ │
 │  └────────────────────────────────────────────────────────┘ │
 └──────────────────────┬──────────────────────────────────────┘
                        │
                        ▼
 ┌─────────────────────────────────────────────────────────────┐
-│         MemoryManager (workers/memory_manager.py)           │
+│            Session state (saved to Redis)                   │
 │  ┌────────────────────────────────────────────────────────┐ │
-│  │ STM (deque): [                                         │ │
-│  │   ["coffee", "morning"],    # Event 1                 │ │
-│  │   ["commute", "train"],     # Event 2                 │ │
-│  │   ["arrive", "work"]        # Event 3 (just added)    │ │
+│  │ stm: [                                                 │ │
+│  │   ["coffee", "morning"],    # Event 1                  │ │
+│  │   ["commute", "train"],     # Event 2                  │ │
+│  │   ["arrive", "work"]        # Event 3 (just added)     │ │
 │  │ ]                                                      │ │
 │  │                                                        │ │
-│  │ Emotives: {                                            │ │
-│  │   "energy": [[-0.2], [0.0], [0.5]]                    │ │
-│  │ }                                                      │ │
+│  │ emotives_accumulator: [                                │ │
+│  │   {"energy": -0.2}, {"energy": 0.0}, {"energy": 0.5}   │ │
+│  │ ]                                                      │ │
 │  └────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -90,79 +91,93 @@ POST /sessions/{session_id}/observe
 ### Pydantic Validation
 
 ```python
-# api/schemas.py
+# kato/api/schemas/observation.py
+Vector = Annotated[list[float], Field(min_length=1, max_length=MAX_VECTOR_DIMENSION)]
+
 class ObservationData(BaseModel):
-    strings: list[str] = Field(default_factory=list)
-    vectors: list[list[float]] = Field(default_factory=list)
-    emotives: dict[str, float] = Field(default_factory=dict)
-    metadata: dict[str, Any] = Field(default_factory=dict)
+    strings: list[str] = Field(default_factory=list, description="String symbols to observe")
+    vectors: list[Vector] = Field(default_factory=list, ...)
+    emotives: dict[str, float] = Field(default_factory=dict, description="Emotional values")
+    metadata: dict[str, Any] = Field(default_factory=dict, ...)
 ```
 
 **Validation Rules**:
 - `strings`: List of any strings (can be empty)
 - `vectors`: Any dimension from 1 to 65,536 (an empty or larger vector is refused with 422); all vectors of one observation share one dimension, and it must match the node's (set by the first vector sent to the node)
-- `emotives`: Keys are emotive names, values in range -1.0 to 1.0
+- `emotives`: Keys are emotive names, values any number. There is no range check: the schema and `ObservationProcessor.validate_observation()` only check that keys are strings and values are numbers. The -1.0 to 1.0 range is a convention, not enforced
 - `metadata`: Arbitrary JSON-serializable tags
 
 ### Session Lookup
 
 ```python
-# api/endpoints/sessions.py
+# kato/api/endpoints/sessions.py::observe_in_session()
 session = await app_state.session_manager.get_session(session_id)
 if not session:
-    raise HTTPException(404, "Session not found")
+    raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
-processor = session.processor  # KatoProcessor instance
+# The node's processor, shared by every session of the node
+processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+
+result = await processor.observe(
+    observation,
+    session_state=session,
+    config=session.session_config
+)
+session.apply_observe_result(result)
 ```
 
 ## Stage 2: Observation Processing
 
-### Data Normalization
+### Accumulators
 
-**Location**: `workers/observation_processor.py::process_observation()`
+**Location**: `workers/kato_processor.py::KatoProcessor.observe()`
+
+`observe()` is stateless: it takes the session's state and returns the new
+state. It first folds this observation's emotives and metadata into the
+session's accumulators, so that an auto-learned pattern is stored with them,
+then hands the STM and accumulators to the observation processor:
 
 ```python
-def process_observation(self, observation: dict) -> dict:
-    """Process and normalize observation data."""
+new_emotives_acc, new_current_emotives = MemoryManager.process_emotives(
+    session_state.emotives_accumulator,
+    observation.get('emotives', {})
+)
+new_metadata_acc = MemoryManager.process_metadata(
+    session_state.metadata_accumulator,
+    observation.get('metadata', {})
+)
 
-    # Step 1: Extract components
-    strings = observation.get('strings', [])
-    vectors = observation.get('vectors', [])
-    emotives = observation.get('emotives', {})
-    metadata = observation.get('metadata', {})
-
-    # Step 2: Process vectors -> vector names
-    vector_names = []
-    if vectors:
-        vector_names = self.vector_processor.process_vectors(
-            vectors,
-            node_id=self.node_id
-        )
-
-    # Step 3: Combine strings and vector names
-    combined_event = strings + vector_names
-
-    # Step 4: Sort alphabetically (the node's sort_symbols, read per request)
-    if sort_symbols:
-        combined_event = sorted(combined_event)
-
-    # Step 5: Add to STM
-    self.memory_manager.add_to_stm(combined_event)
-
-    # Step 6: Store emotives
-    if emotives:
-        self.memory_manager.update_emotives(emotives)
-
-    # Step 7: Accumulate metadata
-    if metadata:
-        self.memory_manager.update_metadata(metadata)
-
-    return {
-        "observed": True,
-        "stm_length": len(self.memory_manager.stm),
-        "event": combined_event
-    }
+result = await self.observation_processor.process_observation(
+    observation,
+    config=config,
+    stm=session_state.stm,
+    emotives=new_emotives_acc,
+    metadata=new_metadata_acc,
+    vector_staging_ttl=session_state.ttl_seconds,
+)
+new_stm = result['stm']
 ```
+
+If an auto-learn fired, `observe()` resets both accumulators, as a manual learn
+does. It returns the new STM, time, accumulators, percept data and predictions;
+the endpoint saves them to the session.
+
+### Symbol Processing
+
+**Location**: `workers/observation_processor.py::process_observation()` (async)
+
+`process_observation()` works on a copy of the session's STM and returns the
+updated STM. Nothing is stored on the processor, which every session of the
+node shares. In order, it:
+
+1. Validates the observation (`validate_observation()`).
+2. Turns vectors into `VCTR|` symbols (`process_vectors()`) and copies the
+   strings (`process_strings()`). Each list is sorted when the session's
+   `sort_symbols` is true.
+3. Combines them, vector symbols first: `combined_symbols = v_identified + symbols`.
+4. Appends the event to the STM (see STM Update below).
+5. Computes predictions over the new STM, if `process_predictions` is on.
+6. Checks for auto-learning (`check_auto_learning()`).
 
 ### Vector Processing Detail
 
@@ -197,21 +212,23 @@ def process_vectors(self, vectors: list[list[float]], node_id: str) -> list[str]
 
 ### STM Update
 
-**Location**: `workers/memory_manager.py::add_to_stm()`
+**Location**: `workers/observation_processor.py::process_observation()`
+
+There is no separate STM method. The event is appended to the request's working
+copy of the STM, which `process_observation()` returns:
 
 ```python
-def add_to_stm(self, event: list[str]) -> None:
-    """Add event to short-term memory."""
-
-    # Append to deque (efficient FIFO)
-    self.stm.append(event)
-
-    # Rolling window mode (optional)
-    if self.stm_mode == "ROLLING" and len(self.stm) > self.max_stm_length:
-        self.stm.popleft()  # Remove oldest event
-
-    logger.debug(f"STM updated: {len(self.stm)} events")
+working_stm: list[list[str]] = [list(event) for event in stm]
+...
+if vector_data or string_data:
+    # Add current symbols to STM
+    if combined_symbols:
+        working_stm.append(list(combined_symbols))
 ```
+
+Appending never drops an event: the STM grows until a learn. `STM_MODE` only
+matters after an auto-learn (below): `CLEAR` empties the STM, `ROLLING` keeps
+its last `max_pattern_length - 1` events. A manual learn always clears it.
 
 ## Stage 3: Pattern Learning
 
@@ -545,29 +562,41 @@ if cached:
 
 ### Observation Errors
 
+The endpoint turns a vector of the wrong dimension into a 400; other typed KATO
+errors keep their HTTP status through the exception handlers
+(`kato/exceptions/handlers.py`):
+
 ```python
+# kato/api/endpoints/sessions.py::observe_in_session()
 try:
-    result = processor.observe(observation)
-except ValueError as e:
-    # Invalid input (e.g., wrong vector dimensions)
-    raise HTTPException(400, f"Invalid observation: {e}")
-except StorageError as e:
-    # Database unavailable
-    raise HTTPException(503, f"Storage error: {e}")
+    result = await processor.observe(
+        observation,
+        session_state=session,
+        config=session.session_config
+    )
+except VectorDimensionError as e:
+    raise _vector_dimension_error(e) from e   # 400
 ```
+
+- A malformed body (wrong types, an empty or oversized vector) is refused by
+  Pydantic with 422.
+- `StorageError` answers 503, `RetiredPatternError` 409,
+  `DataConsistencyError` 500.
 
 ### Learning Errors
 
-```python
-try:
-    pattern = processor.learn()
-except ValueError as e:
-    # STM too short (<2 events)
-    raise HTTPException(400, f"Cannot learn: {e}")
-except DuplicatePatternError:
-    # Pattern already exists (not an error, return existing)
-    pattern = self.get_existing_pattern(pattern_hash)
-```
+- An empty STM: `POST /sessions/{id}/learn` answers 400 ("Cannot learn from
+  empty STM").
+- Fewer than two symbols: not an error. A pattern needs at least two
+  **symbols**, not events (`PatternProcessor.learn_from()`; `Pattern.__len__`
+  counts symbols), so one event of two symbols is learned. With one symbol
+  nothing is stored, `learn_pattern_from()` returns `""`, and the endpoint
+  still answers 200 with `status: "learned"` and `pattern_name: ""`, and still
+  clears the STM.
+- The same data learned again: not an error. The pattern's name is the SHA1 of
+  its data, so it is the same pattern; its frequency is incremented and its
+  emotives and metadata merged (`SuperKnowledgeBase.learnPattern()`).
+- A pattern retired on the node: `RetiredPatternError`, 409.
 
 ## Performance Metrics
 

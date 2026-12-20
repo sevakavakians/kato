@@ -411,8 +411,12 @@ See [Hybrid Architecture](../developers/hybrid-architecture.md) for details.
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
   -H "Content-Type: application/json" \
   -d '{"config": {"max_pattern_length": 50, "stm_mode": "ROLLING"}}'
-# max_pattern_length 50: auto-learn every 50 events; ROLLING: sliding window
+# max_pattern_length 50: auto-learn once the STM holds 50 events
+# stm_mode ROLLING: then keep the last 49, so every new event learns the next 50-event window
 ```
+
+With `STM_MODE=CLEAR` (the default) the STM empties after each auto-learn instead,
+so each block of 50 events becomes one pattern.
 
 ### How do emotives work?
 

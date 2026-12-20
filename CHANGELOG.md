@@ -580,6 +580,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written. The developer docs show KATO's learning code (`data-flow.md`,
   `code-organization.md`, and a `memory_profiler` example that runs) instead of
   an invented `Pattern(..., emotive_profile=...)` signature.
+- **The docs match the code on learning, rolling mode, emotives, metadata and
+  configuration.** The README fixes a wrong pattern by retiring it and teaching
+  the right one, not with a SQL `UPDATE` (which left the pattern's name, filter
+  columns and symbol statistics describing the old events). `STM_MODE=ROLLING`
+  is described as keeping the last `max_pattern_length - 1` events after an
+  auto-learn, and a manual learn as always clearing the STM. A learn needs two
+  symbols, not two events, and one symbol answers 200 with an empty
+  `pattern_name`. Emotive windows are shown as KATO stores them, and emotive
+  values are any number. The configuration pages drop the `length` filter,
+  ClickHouse's native port, Redis Sentinel and cluster URLs, and a
+  `recall_threshold` of 0.0, none of which KATO accepts; sessions take
+  `ttl_seconds`. Developer and research pages show KATO's code instead of
+  functions that do not exist. Purge's `nothing_to_purge` status is documented.
 
 ## [8.1.0] - 2026-12-07
 

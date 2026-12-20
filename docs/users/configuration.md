@@ -69,7 +69,7 @@ curl http://localhost:8000/sessions/{session_id}
 
 #### recall_threshold
 
-Minimum similarity score for pattern matching (0.0 - 1.0).
+Minimum similarity score for pattern matching (greater than 0.0, up to 1.0).
 
 ```json
 {
@@ -78,7 +78,7 @@ Minimum similarity score for pattern matching (0.0 - 1.0).
 ```
 
 **Values**:
-- **0.0**: Match everything (not recommended)
+- **0.01**: Most permissive (0.0 is refused; the threshold must be greater than 0.0)
 - **0.1**: Very permissive (default) - fuzzy matching
 - **0.3**: Balanced - partial matches allowed
 - **0.5**: Strict - requires majority overlap
@@ -496,7 +496,7 @@ SESSION_TTL=7200  # 2 hours
 curl -X POST http://localhost:8000/sessions \
   -d '{
     "node_id": "long_session",
-    "ttl": 7200
+    "ttl_seconds": 7200
   }'
 ```
 
@@ -560,7 +560,9 @@ Behavior after auto-learning. A session setting:
 
 **Options**:
 - **CLEAR** (default): Reset STM to empty after auto-learn
-- **ROLLING**: Keep most recent observation after learn
+- **ROLLING**: After an auto-learn, keep the last `max_pattern_length - 1` events, so the next observation triggers the next learn. With `max_pattern_length` 3, observing A B C D E learns ABC, BCD and CDE
+
+A manual learn (`POST /sessions/{session_id}/learn`) always clears the STM, in either mode.
 
 **Use Cases**:
 - **CLEAR**: Discrete patterns, sessions
@@ -581,7 +583,6 @@ Ordered list of filter stages to execute.
 ```
 
 **Available Filters**:
-- **length**: Filter by pattern length relative to STM (fast, coarse)
 - **jaccard**: Filter by token overlap similarity (fast, mid-precision)
 - **minhash**: LSH-based approximate matching (very fast, scalable to millions)
 - **bloom**: Bloom filter for fast set membership (fastest, probabilistic)
@@ -589,48 +590,21 @@ Ordered list of filter stages to execute.
 
 **Default Pipeline**: `[]` (no pre-filtering - all patterns pass to matching algorithm)
 
+Any other filter name is refused with a 400.
+
 **Pipeline Strategy**:
-1. **Database filters first** (length, jaccard, minhash, bloom) - run in ClickHouse
+1. **Database filters first** (jaccard, minhash, bloom) - run in ClickHouse
 2. **Python filters last** (rapidfuzz) - run on filtered candidates
 
 **Example - Custom Pipeline**:
 ```bash
-# Skip length filter, add MinHash for scale
+# Add MinHash for scale
 curl -X POST http://localhost:8000/sessions \
   -d '{
     "node_id": "large_scale",
     "config": {
       "filter_pipeline": ["minhash", "jaccard", "rapidfuzz"],
       "minhash_threshold": 0.7
-    }
-  }'
-```
-
-### Length Filter Parameters
-
-Control pattern length filtering (first stage - fastest).
-
-```json
-{
-}
-```
-
-- `0.5` (default): Pattern must be at least 50% of STM length
-- **Lower values** (0.3): More candidates, slower matching, better recall
-- **Higher values** (0.7): Fewer candidates, faster matching, stricter
-
-- `2.0` (default): Pattern can be up to 200% of STM length
-- Controls how much longer patterns can be vs current context
-- **Lower values**: Stricter length requirements
-- **Higher values**: Allow much longer patterns
-
-**Example**:
-```bash
-# Strict length requirements
-curl -X POST http://localhost:8000/sessions \
-  -d '{
-    "node_id": "strict_length",
-    "config": {
     }
   }'
 ```
@@ -1010,12 +984,14 @@ KATO supports loading configuration from YAML or JSON files.
 ```yaml
 # config.yaml
 environment: production
-log_level: INFO
+
+logging:
+  log_level: INFO
 
 database:
-  clickhouse_host: clickhouse-cluster
-  qdrant_host: qdrant-cluster
-  redis_url: redis://redis-cluster:6379/0
+  CLICKHOUSE_HOST: clickhouse-cluster
+  QDRANT_HOST: qdrant-cluster
+  REDIS_URL: redis://redis-cluster:6379/0
 
 session:
   session_ttl: 7200
@@ -1047,7 +1023,9 @@ environment:
 
 ```bash
 # Get current session configuration
-curl http://localhost:8000/sessions/{session_id} | jq '.config'
+curl http://localhost:8000/sessions/{session_id} | jq '.session_config'
+# or
+curl http://localhost:8000/sessions/{session_id}/config | jq '.config'
 ```
 
 ### Configuration Warnings
@@ -1058,11 +1036,8 @@ KATO validates configuration on startup:
 docker compose logs kato | grep "Configuration warning"
 ```
 
-**Common Warnings**:
-- Using localhost databases in production
-- CORS allows all origins in production
-- Auto-learning with unlimited pattern length
-- Large batch size may cause memory issues
+**Warnings**:
+- Debug mode enabled in production environment (`ENVIRONMENT=production` with `DEBUG=true`)
 
 ### Testing Configuration
 
@@ -1072,7 +1047,7 @@ TEST_SESSION=$(curl -s -X POST http://localhost:8000/sessions \
   -d '{"node_id": "config_test", "config": {...}}' | jq -r '.session_id')
 
 # Verify configuration applied
-curl http://localhost:8000/sessions/$TEST_SESSION | jq '.config'
+curl http://localhost:8000/sessions/$TEST_SESSION | jq '.session_config'
 
 # Test behavior
 curl -X POST http://localhost:8000/sessions/$TEST_SESSION/observe \

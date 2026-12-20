@@ -41,7 +41,7 @@ that spelling directly from the environment.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `CLICKHOUSE_HOST` | string | `localhost` | ClickHouse host address |
-| `CLICKHOUSE_PORT` | integer | `8123` | ClickHouse HTTP port (8123) or native port (9000) |
+| `CLICKHOUSE_PORT` | integer | `8123` | ClickHouse HTTP port. KATO uses the HTTP interface (`clickhouse_connect`); the native port, 9000, does not work |
 | `CLICKHOUSE_DB` | string | `kato` | ClickHouse database name |
 | `CLICKHOUSE_USER` | string | `default` | ClickHouse username |
 | `CLICKHOUSE_PASSWORD` | string | `` | ClickHouse password (optional) |

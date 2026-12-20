@@ -247,7 +247,7 @@ When you call `learn`:
    - **New pattern**: Create with frequency=1
    - **Existing pattern**: Increment frequency
 5. **Emotives/Metadata**: Append to rolling windows
-6. **STM Handling**: STM cleared or rolled based on `stm_mode`
+6. **STM Handling**: STM cleared, always, whatever the `stm_mode` (`stm_mode` applies only to auto-learn: `ROLLING` keeps the last `max_pattern_length - 1` events)
 
 **Example**:
 
@@ -492,7 +492,8 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe-sequence \
     "learn_at_end": true
   }'
 
-# Pattern includes averaged emotives
+# The pattern stores the emotives as a list, one entry per observation
+# (its window keeps the newest `persistence` entries); predictions report the mean
 ```
 
 ---
@@ -583,20 +584,24 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/learn
 
 ```bash
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
-  -d '{"strings": ["event1"]}'
+  -d '{"strings": ["event1", "event2"]}'
 
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/learn
 ```
 
 ### Minimum Sequence Length
 
-KATO requires at least 2 events total across STM for learning:
+KATO requires at least 2 symbols across the STM for learning; the count is of
+symbols, not events (`Pattern.__len__` counts symbols):
 
 ```python
-STM: [["a"]]  # Only 1 event → Cannot learn
-STM: [["a"], ["b"]]  # 2 events → Can learn
-STM: [["a", "b"]]  # 1 event with 2 symbols → Can learn
+STM: [["a"]]  # 1 symbol → nothing learned
+STM: [["a"], ["b"]]  # 2 symbols in 2 events → learned
+STM: [["a", "b"]]  # 2 symbols in 1 event → learned (a different pattern)
 ```
+
+With a single symbol the learn is not an error: `POST /learn` answers 200 with
+`status: "learned"` and `pattern_name: ""`, and still clears the STM.
 
 ---
 

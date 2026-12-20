@@ -67,7 +67,7 @@ Understanding when to use KATO versus a generative model is critical for buildin
 | **Hardware** | GPUs required ($1000s/month) | CPU-only ($50/month) | Reduced LLM calls = cost savings |
 | **Explainability** | Black-box attention weights | Complete pattern traceability | Transparent decisions + language interface |
 | **Determinism** | Non-deterministic (sampling) | Deterministic by design ([limits](docs/research/deterministic-ml-comparison.md#known-limits-on-end-to-end-determinism)) | Deterministic core + reasoning fallback |
-| **Knowledge Updates** | Requires retraining | Direct database edits | Update patterns without retraining LLM |
+| **Knowledge Updates** | Requires retraining | Retire a pattern and teach the right one | Update patterns without retraining LLM |
 | **Real-time Learning** | Not possible | Instant pattern learning | Adapt in production without downtime |
 | **Regulatory Compliance** | Challenging (no audit trail) | Built-in (complete traceability) | Best of both worlds |
 | **Startup Time** | 30–60 seconds (model loading) | 2–3 seconds | Fast initialization |
@@ -136,7 +136,7 @@ The [Deterministic ML Comparison](docs/research/deterministic-ml-comparison.md) 
 - ✅ **Deterministic behavior required** (testing, certification, reproducibility)
 - ✅ **Real-time learning needed** (adapt from observations without retraining)
 - ✅ **Cost efficiency matters** (no GPU budget, edge deployment)
-- ✅ **Knowledge correction valuable** (fix errors post-deployment via database edits)
+- ✅ **Knowledge correction valuable** (fix errors post-deployment by retiring and re-teaching patterns)
 - ✅ **Temporal patterns primary** (sequences, workflows, time-series)
 - ✅ **Multi-tenancy required** (isolated knowledge bases per user/organization)
 
@@ -175,7 +175,7 @@ Natural Language Input
 2. **Traceable storage**: All patterns stored in ClickHouse with complete audit trails
 3. **Real-time learning**: Adapt to new patterns instantly, without retraining
 4. **Guardrails**: Pattern-based constraints keep decisions within observed, approved bounds
-5. **Remediation**: If an action needs correction, edit the pattern in the database — changes take effect immediately, no retraining cycles
+5. **Remediation**: If an action needs correction, retire the pattern behind it and teach the right one — changes take effect immediately, no retraining cycles
 
 **Example workflow**:
 
@@ -185,13 +185,21 @@ Context: ["user_frustrated", "payment_failed", "mobile_app"]
 Action: ["escalate_to_human", "offer_refund"]
 Outcome: ["issue_resolved", "satisfaction_score_9"]
 
-# If the action proves incorrect, fix it with SQL:
-UPDATE patterns_data
-SET pattern_data = [['new', 'correct', 'action']]
-WHERE kb_id = 'production' AND name = 'pattern_hash';
+# If the action proves incorrect, retire the pattern and teach the right one:
+curl -X POST http://localhost:8000/sessions/$SESSION/patterns/retire \
+  -H "Content-Type: application/json" \
+  -d '{"pattern_ids": ["<pattern hash>"]}'
+# ...observe the context, the corrected action and the outcome, then:
+curl -X POST http://localhost:8000/sessions/$SESSION/learn
+# Optional, once you are sure: erase the retired pattern for good
+curl -X POST http://localhost:8000/sessions/$SESSION/patterns/purge \
+  -H "Content-Type: application/json" \
+  -d '{"pattern_ids": ["<pattern hash>"]}'
 
 # Next time the same context appears → corrected action (no retraining)
 ```
+
+Patterns are not edited in place: a pattern's name is the SHA1 of its events, and its filter indexes and symbol statistics are derived from those events when it is learned. Retiring hides it from every prediction at once and can be undone; purging erases it. See [Pattern retirement and purging](docs/users/pattern-retirement.md).
 
 **Production examples**:
 
@@ -492,7 +500,7 @@ Like GAIuS before it, KATO adheres to [ExCITE AI](https://medium.com/@sevakavaki
 - **Computable** - All metrics derivable from explicit, documented calculations
 - **Interpretable** - Internal states meaningful to humans, not opaque weights
 - **Traceable** - Complete audit trails for regulatory compliance
-- **Editable** - Real-time knowledge correction via database edits
+- **Editable** - Real-time knowledge correction: retire a pattern, teach the right one
 
 ## Release history
 

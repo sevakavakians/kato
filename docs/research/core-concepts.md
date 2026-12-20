@@ -71,14 +71,18 @@ pattern = [
 Patterns are identified by deterministic SHA-1 hashing:
 
 ```python
-# Pattern hash calculation
-pattern_string = str(sorted_events)
-pattern_hash = hashlib.sha1(pattern_string.encode()).hexdigest()
-pattern_name = f"PTRN|{pattern_hash}"
+# kato/representations/pattern.py: the name is the SHA1 of the events, in order
+self.pattern_data = list(pattern_data)
+self.name = sha1((f'{self.pattern_data}').encode(), usedforsecurity=False).hexdigest()
 
 # Example: PTRN|a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2
 # (Databases store the plain SHA1 hash without the PTRN| prefix)
 ```
+
+Events are never reordered. Symbols within each event are sorted when it is
+observed, and only when the session's `sort_symbols` is true (the default), so
+the same events learned with and without sorting are different patterns. The
+hash covers only the events; emotives and metadata are not part of it.
 
 **Properties**:
 - Identical patterns always have identical hashes
@@ -116,32 +120,32 @@ KATO implements a classic two-stage memory architecture inspired by cognitive sc
 
 **Implementation**:
 ```python
-# Python deque for efficient FIFO operations
-stm = deque([
+# The session's STM: a list of events, saved with the session
+stm = [
     ["event1_sym1", "event1_sym2"],
     ["event2_sym1"],
     ["event3_sym1", "event3_sym2", "event3_sym3"]
-])
+]
 ```
 
 **Properties**:
 - Events added sequentially
-- FIFO (First In, First Out) structure
+- Events are appended; none is dropped until a learn
 - Can be cleared manually or automatically (the session's `stm_mode`)
-- Minimum 1+ strings required for predictions (single-symbol fast path since v3.2; vectors contribute strings)
+- Minimum 1+ strings required for predictions (single-symbol fast path; vectors contribute strings)
 
 **STM Modes**:
 
 1. **CLEAR Mode** (default):
    ```python
-   # STM cleared after learning
+   # STM cleared after every learn, manual or auto
    observe() → observe() → learn() → STM=[empty]
    ```
 
-2. **ROLLING Mode**:
+2. **ROLLING Mode** (auto-learn only; a manual learn always clears):
    ```python
-   # STM maintains sliding window
-   observe() → observe() → learn() → STM=[recent events]
+   # max_pattern_length=3: auto-learn keeps the last max_pattern_length - 1 events
+   observe(A) → observe(B) → observe(C) → auto-learn [A,B,C] → STM=[B, C]
    ```
 
 ### Long-Term Memory (LTM)

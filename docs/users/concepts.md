@@ -89,9 +89,10 @@ observe({'strings': ['m']})
   - Accumulates observations as events
   - Has configurable maximum length (max_pattern_length)
   - Triggers auto-learning when limit reached
-  - Cleared after learning:
-    - Regular learn(): Completely cleared
-    - Auto-learn: Completely cleared (same as regular learn)
+  - After learning:
+    - Regular learn(): completely cleared
+    - Auto-learn with `stm_mode` CLEAR (the default): completely cleared
+    - Auto-learn with `stm_mode` ROLLING: keeps the last `max_pattern_length - 1` events, so the next observation learns the next window
 
 #### Long-Term Memory
 - **Purpose**: Persistent storage of learned patterns
@@ -122,7 +123,7 @@ Learning occurs when explicitly triggered or when short-term memory reaches capa
 4. **Frequency Update**: Frequency starts at 1 for new patterns, increments if identical pattern learned again
 5. **Memory Clear**: 
    - **Regular learning (explicit learn() call)**: Short-term memory COMPLETELY cleared
-   - **Auto-learning (max_pattern_length reached)**: Short-term memory COMPLETELY cleared
+   - **Auto-learning (max_pattern_length reached)**: with `stm_mode` CLEAR (the default) short-term memory is COMPLETELY cleared; with ROLLING it keeps the last `max_pattern_length - 1` events
 
 ```python
 # Regular Learning Example
@@ -135,7 +136,11 @@ kato.learn()
 # Short-Term Memory: [['a'], ['b'], ['c']]  # Reaches max
 # Auto-learn triggers
 # Creates: PTRN|xyz123... with pattern [['a'], ['b'], ['c']]
-# Short-Term Memory after: []  # Completely cleared
+# Short-Term Memory after: []  # Completely cleared (stm_mode CLEAR)
+
+# Same with stm_mode ROLLING
+# Short-Term Memory after: [['b'], ['c']]  # Last max_pattern_length - 1 events kept
+# Observing ['d'] auto-learns [['b'], ['c'], ['d']], and so on
 ```
 
 ### 4. Prediction Generation

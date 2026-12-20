@@ -619,7 +619,7 @@ The four fields below come from one model. A pattern that is occurring shows eac
 
 **Known limitation (being fixed).** Affinity-weighted matching (`affinity_emotive` and the metrics `weighted_similarity`, `weighted_evidence`, `weighted_confidence` and `weighted_snr`) is supported, but its metrics are not yet correct. For an STM of two or more symbols only the observed symbols are weighted and the rest of the pattern counts as zero, so the values overstate the match: a pattern one third observed can score a `weighted_evidence` of 1.0. The metrics have not been measured on any data set. Until they are corrected, read the weighted metrics as indicative rather than ranking on them.
 
-When emotive affinity is configured (`affinity_emotive`), these metrics weight the base metrics by emotive similarity between the current observation and the pattern's historical emotive profile.
+When emotive affinity is configured (`affinity_emotive`), these metrics weight every symbol by its stored affinity to that emotive: `w(t) = |affinity(t, emotive)| / frequency(t) + epsilon` for a symbol `t`, from the node's per-symbol statistics. The current observation's emotives play no part.
 
 - **weighted_similarity**: Similarity weighted by emotive affinity
 - **weighted_evidence**: Evidence weighted by emotive affinity

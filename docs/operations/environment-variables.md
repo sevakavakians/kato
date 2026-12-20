@@ -136,12 +136,10 @@ CLICKHOUSE_HOST=192.168.1.100
 
 ```bash
 CLICKHOUSE_PORT=8123  # HTTP interface (default)
-CLICKHOUSE_PORT=9000  # Native interface (for higher performance)
 ```
 
 **Operational Context**:
-- Port 8123: HTTP interface (standard, easier debugging)
-- Port 9000: Native protocol (faster, use for production)
+- KATO connects with `clickhouse_connect`, which uses the HTTP interface (8123 by default). The native port, 9000, does not work
 - Ensure firewall allows chosen port
 
 #### CLICKHOUSE_DB
@@ -220,18 +218,11 @@ REDIS_URL=redis://redis-kb:6379/0
 
 # With password
 REDIS_URL=redis://:password@redis-kb:6379/0
-
-# Sentinel (high availability)
-REDIS_URL=redis-sentinel://sentinel1:26379,sentinel2:26379/mymaster/0
-
-# Cluster
-REDIS_URL=redis://redis-cluster-1:6379,redis-cluster-2:6379,redis-cluster-3:6379/0
 ```
 
 **Operational Context**:
 - Database number (0-15) for logical separation
-- Use Sentinel for production high availability
-- Use Cluster for massive scale (>100GB data)
+- KATO connects to one Redis host with `redis.from_url`; Sentinel and Cluster URLs are not supported
 
 **Connection String Parameters**:
 ```bash
@@ -520,7 +511,7 @@ LOG_OUTPUT=stdout
 
 # ClickHouse cluster
 CLICKHOUSE_HOST=kato-clickhouse-cluster
-CLICKHOUSE_PORT=9000  # Native protocol for production
+CLICKHOUSE_PORT=8123  # HTTP interface
 CLICKHOUSE_DB=kato_production
 CLICKHOUSE_USER=kato_user
 CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD}  # From secrets
@@ -530,8 +521,8 @@ QDRANT_HOST=qdrant-cluster
 QDRANT_PORT=6333
 QDRANT_GRPC_PORT=6334
 
-# Redis Sentinel
-REDIS_URL=redis-sentinel://sentinel1:26379,sentinel2:26379/mymaster/0
+# Redis
+REDIS_URL=redis://redis-production:6379/0
 REDIS_ENABLED=true
 
 # Session management

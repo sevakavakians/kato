@@ -195,7 +195,6 @@ Storage Layer (Hybrid Architecture)
 ## Configuration Quick Reference
 
 ### Key Environment Variables
-- `PROCESSOR_ID`: Unique identifier (required)
 - `LOG_LEVEL`: DEBUG, INFO, WARNING, ERROR (default: INFO)
 - `SESSION_TTL`: Session timeout in seconds (default: 3600)
 - `SESSION_AUTO_EXTEND`: Auto-extend TTL on access (default: true)
@@ -265,7 +264,7 @@ A session config that sends `sort_symbols`, `vector_event_mode`, `vector_search_
 ### Multi-Modal Processing
 - **Strings**: Discrete symbols
 - **Vectors**: embeddings of any dimension (1 to 65,536; the first vector sent to a node sets its dimension) → hash-based names (VCTR|hash)
-- **Emotives**: Emotional context (-1 to +1), rolling window storage
+- **Emotives**: Emotional context (any float value), rolling window storage
 - **Metadata**: Contextual tags, set-union accumulation
 
 **Details**:

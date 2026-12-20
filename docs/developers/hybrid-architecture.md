@@ -242,7 +242,6 @@ config = SessionConfiguration(
 
     # Pipeline control
     max_candidates_per_stage=100000,  # Safety limit
-    enable_filter_metrics=True        # Log performance
 )
 ```
 
@@ -360,7 +359,7 @@ Only 100 patterns loaded into RAM for final prediction processing!
 
 ### Filter Metrics
 
-When `enable_filter_metrics=True`, logs show per-stage performance:
+When the server setting `ENABLE_FILTER_METRICS` is true (the default), the debug log shows per-stage performance:
 
 ```
 [INFO] Filter 'minhash': 10000000 candidates (1250.3ms)
@@ -429,7 +428,7 @@ If filter pipeline fails, check logs for:
    - Billion-scale: Use full pipeline with MinHash
 
 4. **Monitor filter metrics in production**
-   - Set `enable_filter_metrics=True`
+   - Keep `ENABLE_FILTER_METRICS=true` (a server setting) with `LOG_LEVEL=DEBUG`
    - Log metrics to monitoring system
    - Alert on unusual reductions or slow stages
 

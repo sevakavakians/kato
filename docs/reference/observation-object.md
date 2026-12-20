@@ -46,7 +46,7 @@ Observations are multi-modal inputs to KATO containing strings, vectors, emotive
 ```
 
 **Behavior**:
-- Sorted alphanumerically if `sort_symbols=true`
+- Sorted alphanumerically when the node's `sort_symbols` is true (the default)
 - Used directly in pattern matching
 - No length limit (practical consideration: pattern complexity)
 
@@ -253,7 +253,7 @@ vector → hash → "VCTR|abc123..."
 # Final symbols
 symbols = ["hello", "VCTR|abc123..."]
 
-# Sorted if sort_symbols=true
+# Sorted when the node's sort_symbols is true
 symbols = ["VCTR|abc123...", "hello"]
 ```
 

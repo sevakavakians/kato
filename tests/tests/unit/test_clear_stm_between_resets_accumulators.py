@@ -27,6 +27,8 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+from fixtures.node_config import node_config
+
 from kato.api.endpoints import sessions as sessions_endpoint
 from kato.api.schemas.observation import ObservationDataItem, ObservationSequenceRequest
 from kato.config.session_config import SessionConfiguration
@@ -119,6 +121,7 @@ def isolation_run(monkeypatch):
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
     pattern_processor.predict_from = AsyncMock(return_value=[])
+    pattern_processor.superkb.node_config.return_value = node_config()
 
     processor = object.__new__(KatoProcessor)
     processor.id = 'p'

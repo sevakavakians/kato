@@ -2,7 +2,7 @@
 """
 Stress tests for vector observations: timing is reported, correctness is asserted.
 
-What KATO does with an observed vector (session default vector_event_mode
+What KATO does with an observed vector (node default vector_event_mode
 'neighbors_plus_self', vector_search_limit 3): the vectors of one observation
 are summed into one percept vector, named VCTR|<hash>, and staged; its event
 gets that name plus the names of its nearest stored vectors (cosine), at most

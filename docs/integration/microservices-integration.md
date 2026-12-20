@@ -622,9 +622,9 @@ data:
   LOG_LEVEL: "INFO"
   SESSION_TTL: "3600"
   SESSION_AUTO_EXTEND: "true"
-  MAX_PATTERN_LENGTH: "0"
-  RECALL_THRESHOLD: "0.1"
-  USE_TOKEN_MATCHING: "true"
+  # Learning and matching settings (max_pattern_length, recall_threshold,
+  # use_token_matching) are set per session through the API; KATO refuses to
+  # start when they are set here.
 
 ---
 apiVersion: v1

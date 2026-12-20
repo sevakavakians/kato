@@ -12,7 +12,7 @@ The fundamental learning unit in KATO. A pattern represents a learned structure 
 All patterns are identified by a unique hash: `PTRN|<sha1_hash>` where the hash is computed from the pattern's data structure.
 
 ### STM (Short-Term Memory)
-Temporary storage for current observation sequences. STM is a deque (double-ended queue) containing events that haven't been learned yet. When STM reaches `MAX_PATTERN_LENGTH`, auto-learning may be triggered.
+Temporary storage for current observation sequences. STM is a deque (double-ended queue) containing events that haven't been learned yet. When STM reaches the session's `max_pattern_length` (if above 0), auto-learning is triggered.
 
 ### LTM (Long-Term Memory)
 Persistent storage of learned patterns in ClickHouse. Each pattern is stored with its frequency, emotives, and structural data.
@@ -165,9 +165,9 @@ Inverse Term Frequency-Document Frequency similarity: `1 - distance × frequency
 ## Processing Modes
 
 ### Auto-Learning
-Automatic pattern learning triggered when STM reaches `MAX_PATTERN_LENGTH`. When triggered:
+Automatic pattern learning triggered when STM reaches the session's `max_pattern_length` (0 means manual learning only). When triggered:
 1. Creates a pattern from current STM
-2. Completely clears STM
+2. Clears STM (`stm_mode` CLEAR) or keeps the last `max_pattern_length - 1` events (`stm_mode` ROLLING)
 3. Stores pattern in long-term memory
 
 ### Manual Learning
@@ -180,7 +180,7 @@ Conversion of numerical vectors to symbolic representations:
 3. Represented symbolically as `VCTR|<hash>`
 
 ### Sorting Mode
-When `SORT_SYMBOLS=true` (default), symbols within events are sorted alphabetically for deterministic pattern matching.
+When the node's `sort_symbols` is true (the default), symbols within events are sorted alphabetically for deterministic pattern matching. It is a node value (`POST /sessions/{session_id}/node-config`), shared by every session of the node, because event order is part of a pattern's name. A node used with character-level matching sets it false to keep the observed order.
 
 ## Architecture Components
 

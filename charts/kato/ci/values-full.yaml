@@ -108,7 +108,6 @@ bootstrap:
 kato:
   workers: 6
   limitConcurrency: 200
-  recallThreshold: 0.3
   logLevel: WARNING
   logFormat: json
   environment: production

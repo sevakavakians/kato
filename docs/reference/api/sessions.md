@@ -29,8 +29,7 @@ POST /sessions
   "config": {                            // Optional: Session-specific configuration
     "recall_threshold": 0.5,
     "max_predictions": 100,
-    "use_token_matching": true,
-    "sort_symbols": true
+    "use_token_matching": true
   },
   "ttl_seconds": 3600,                   // Optional: Session TTL (default: 3600)
   "metadata": {                          // Optional: Custom metadata
@@ -56,8 +55,7 @@ POST /sessions
   "session_config": {
     "recall_threshold": 0.5,
     "max_predictions": 100,
-    "use_token_matching": true,
-    "sort_symbols": true
+    "use_token_matching": true
   }
 }
 ```
@@ -324,12 +322,13 @@ Sessions can have custom configuration that overrides system defaults.
   "recall_threshold": 0.5,           // Pattern matching threshold
   "max_predictions": 100,             // Prediction limit
   "use_token_matching": true,         // Token vs character matching
-  "sort_symbols": true,               // Symbol sorting
   "max_pattern_length": 10,           // Auto-learning trigger
   "stm_mode": "CLEAR",                // STM mode after learning
-  "persistence": 5                    // Emotive window size
+  "persistence": 5                    // Emotive read window, capped at the node maximum
 }
 ```
+
+A session config that sends `sort_symbols`, `vector_event_mode` or `vector_search_limit` (node values), `indexer_type` (not a setting) or `enable_filter_metrics` (a server setting) gets `400` with `validation_errors` naming the key and where it is set.
 
 ## Data Isolation
 
@@ -345,6 +344,7 @@ Sessions can have custom configuration that overrides system defaults.
 - Learned patterns (LTM)
 - Pattern frequency
 - Pattern emotives/metadata
+- Node configuration (`max_persistence`, `sort_symbols`, `vector_event_mode`, `vector_search_limit`; `POST /sessions/{session_id}/node-config`)
 
 ### Example
 

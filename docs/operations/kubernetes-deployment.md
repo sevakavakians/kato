@@ -84,9 +84,8 @@ data:
   ENVIRONMENT: "production"
   LOG_LEVEL: "INFO"
   LOG_FORMAT: "json"
-  MAX_PATTERN_LENGTH: "10"
-  RECALL_THRESHOLD: "0.3"
-  STM_MODE: "CLEAR"
+  # max_pattern_length, recall_threshold and stm_mode are session settings
+  # (set through the API); KATO refuses to start when they are set here.
   SESSION_TTL: "7200"
   SESSION_AUTO_EXTEND: "true"
   KATO_USE_FAST_MATCHING: "true"
@@ -514,8 +513,6 @@ kato:
     environment: production
     logLevel: INFO
     logFormat: json
-    maxPatternLength: 10
-    recallThreshold: 0.3
     sessionTTL: 7200
 
 # ClickHouse Configuration

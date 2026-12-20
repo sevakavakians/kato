@@ -170,6 +170,13 @@ class LiveSession:
     def set_config(self, config: dict) -> requests.Response:
         return self.stack.http.post(self.url("/config"), json={"config": config}, timeout=30)
 
+    def set_node_config(self, config: dict) -> requests.Response:
+        """Set fields of this session's node configuration (shared by every session of the node)."""
+        return self.stack.http.post(self.url("/node-config"), json=config, timeout=30)
+
+    def node_config(self) -> requests.Response:
+        return self.stack.http.get(self.url("/node-config"), timeout=30)
+
     def delete(self) -> requests.Response:
         return self.stack.http.delete(self.url(), timeout=30)
 

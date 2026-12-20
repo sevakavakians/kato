@@ -347,9 +347,12 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
   -H "Content-Type: application/json" \
   -d '{"max_persistence": 10}'
 # {"status": "okay", "session_id": "...", "node_id": "...",
-#  "max_persistence": 10, "source": "node"}
+#  "max_persistence": 10, "sort_symbols": true,
+#  "vector_event_mode": "neighbors_plus_self", "vector_search_limit": 3,
+#  "sources": {"max_persistence": "node", "sort_symbols": "default",
+#              "vector_event_mode": "default", "vector_search_limit": "default"}}
 
-# Read it; source is "default" when the node uses the default, 5
+# Read it; sources.max_persistence is "default" when the node uses the default, 5
 curl http://localhost:8000/sessions/$SESSION_ID/node-config
 
 # Remove the node's own value (back to the default, 5)

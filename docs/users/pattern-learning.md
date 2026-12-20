@@ -39,7 +39,7 @@ inner `pattern` object of the response):
 
 **Components**:
 - **name**: `PTRN|` followed by the SHA1 hash of the events (stored without the prefix)
-- **pattern_data**: Time-ordered list of events (symbols sorted within each event when the session's `sort_symbols` is true, the default)
+- **pattern_data**: Time-ordered list of events (symbols sorted within each event when the node's `sort_symbols` is true, the default)
 - **length**: Number of symbols in the pattern (6 here), not of events
 - **frequency**: How many times the pattern has been learned
 - **emotives**: Rolling window, one entry per observation that carried emotives, at most the node maximum's number of entries (the node's `max_persistence`, default 5; see [Emotives Processing](../research/emotives-processing.md))
@@ -95,22 +95,21 @@ Its `emotives` holds one entry per observation, as sent:
 
 Enable automatic learning when STM reaches threshold.
 
-**Configuration** (`.env` next to the compose file, then restart KATO; see
-[which `.env` settings reach KATO](../operations/docker-deployment.md#which-env-settings-reach-kato)):
-```bash
-MAX_PATTERN_LENGTH=10  # Auto-learn at 10 events
-STM_MODE=CLEAR         # Clear STM after learning
+**Configuration** (per session, at creation or with `POST /sessions/{session_id}/config`):
+```json
+{"config": {"max_pattern_length": 10, "stm_mode": "CLEAR"}}
 ```
 
-Or for one session: `POST /sessions/{session_id}/config` with
-`{"config": {"max_pattern_length": 10, "stm_mode": "CLEAR"}}`.
+`max_pattern_length` 10 auto-learns at 10 events, and `stm_mode` CLEAR clears
+STM after the learn. These are session settings: KATO refuses to start when
+`MAX_PATTERN_LENGTH` or `STM_MODE` is set as an environment variable.
 
 **Behavior**:
 1. STM grows: 1 → 2 → ... → 9 events
 2. 10th observation arrives
 3. **Automatic learning triggered**
 4. Pattern stored in LTM
-5. STM cleared (or rolled, depending on `STM_MODE`)
+5. STM cleared (or rolled, depending on the session's `stm_mode`)
 
 **Use Cases**:
 - **Streaming data**: Continuous event processing
@@ -362,7 +361,7 @@ Learn patterns of fixed size.
 
 ```python
 # Auto-learn every 10 events
-# .env: MAX_PATTERN_LENGTH=10
+# Session config: {"max_pattern_length": 10}
 
 # Events 1-10 → Pattern A
 # Events 11-20 → Pattern B
@@ -376,12 +375,10 @@ Learn patterns of fixed size.
 
 ### Strategy 2: Sliding Windows
 
-Use `STM_MODE=ROLLING` to create overlapping patterns.
+Use the session setting `stm_mode` ROLLING to create overlapping patterns.
 
 ```python
-# .env:
-# MAX_PATTERN_LENGTH=5
-# STM_MODE=ROLLING
+# Session config: {"max_pattern_length": 5, "stm_mode": "ROLLING"}
 
 # Events: A B C D E F G H
 # Pattern 1: A B C D E  (auto-learn at 5 events, keep B C D E)

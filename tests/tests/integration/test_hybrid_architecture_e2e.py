@@ -20,7 +20,6 @@ def hybrid_kato_fixture(kato_fixture):
     # This avoids filter complexity in basic E2E tests
     filter_config = {
         'filter_pipeline': [],  # Empty = no filtering, query all patterns
-        'enable_filter_metrics': True
     }
 
     # Update session configuration

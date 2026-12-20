@@ -101,9 +101,9 @@ Use token-level similarity when:
 - Regulatory/compliance needs demand identical behavior
 - Testing and validation scenarios
 
-**Configuration**:
-```bash
-export KATO_USE_TOKEN_MATCHING=true
+**Configuration** (session config, the default):
+```json
+{"use_token_matching": true}
 ```
 
 ## Character-Level Similarity
@@ -210,9 +210,9 @@ Use character-level similarity when:
 - Approximate matching sufficient
 - High throughput required
 
-**Configuration**:
-```bash
-export KATO_USE_TOKEN_MATCHING=false  # Default
+**Configuration** (session config; the node sets `sort_symbols` false with `POST /sessions/{session_id}/node-config` so events keep their observed order):
+```json
+{"use_token_matching": false}
 ```
 
 ## Cosine Similarity
@@ -417,15 +417,15 @@ Is data vectorized?
 
 **High-Throughput Systems**:
 ```bash
-# Use character-level for speed
-export KATO_USE_TOKEN_MATCHING=false
+# Use character-level for speed: session config {"use_token_matching": false},
+# on a node with sort_symbols false
 export KATO_USE_FAST_MATCHING=true
 ```
 
 **Regulatory/Compliance Systems**:
-```bash
-# Use token-level for exactness
-export KATO_USE_TOKEN_MATCHING=true
+```json
+// Use token-level for exactness: session config (the default)
+{"use_token_matching": true}
 ```
 
 **Hybrid Systems**:

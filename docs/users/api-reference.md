@@ -128,8 +128,8 @@ Processes an observation and adds it to the session's short-term memory.
 
 **Notes:**
 - Vectors are converted to symbolic representations (e.g., `VCTR|<hash>`)
-- Symbols within events are sorted alphabetically if SORT_SYMBOLS=true
-- Auto-learning triggers when STM length reaches MAX_PATTERN_LENGTH
+- Symbols within events are sorted alphabetically when the node's `sort_symbols` is true (the default; see [Node Configuration](#node-configuration))
+- Auto-learning triggers when STM length reaches the session's `max_pattern_length` (if above 0)
 
 ### Get Short-Term Memory (Session-Based)
 
@@ -386,25 +386,25 @@ GET  /sessions/{session_id}/node-config
 POST /sessions/{session_id}/node-config
 ```
 
-The maximum persistence of the session's node: how many emotive entries each
-of its patterns keeps. Every learn (learn endpoint, auto-learn,
-observe-sequence) trims the pattern's stored window to it, whatever the
-learning session's `persistence`. A session's `persistence` only limits how
-many of the newest stored entries its predictions average:
-min(session `persistence`, node maximum).
+The configuration of the session's node. These values shape what the node
+stores, so every session of the node uses them and no session sets them for
+itself. Node-scoped, like retirement: the configuration applies to every
+session of the node_id and outlives the session that set it. It is stored in
+ClickHouse (`kato.node_config`), so `clear-all` keeps it and Redis loss does not
+affect it.
 
-Node-scoped, like retirement: it applies to every session of the node_id and
-outlives the session that set it. It is stored in ClickHouse
-(`kato.node_config`), so `clear-all` keeps it and Redis loss does not affect
-it. A node that has not set its own maximum uses 5.
+| Field | Range | Default | Meaning |
+|---|---|---|---|
+| `max_persistence` | 1–100 | 5 | How many emotive entries each pattern keeps. Every learn (learn endpoint, auto-learn, observe-sequence) trims the pattern's stored window to it, whatever the learning session's `persistence`. A session's `persistence` only limits how many of the newest stored entries its predictions average: min(session `persistence`, node maximum). |
+| `sort_symbols` | true or false | true | Sort the symbols within each observed event. A node used with character-level matching sets false, so events keep their observed order. |
+| `vector_event_mode` | `neighbors_plus_self` or `self_only` | `neighbors_plus_self` | The symbols of a vector event: the observed vector and its nearest stored vectors, or the observed vector alone. |
+| `vector_search_limit` | 1–100 | 3 | How many nearest stored vectors a vector event takes. |
 
-**Request Body (POST):**
+**Request Body (POST):** only the fields sent change; `null` resets a field to
+its default. A value out of range, or a field not listed, is a `422`.
 ```json
-{"max_persistence": 10}
+{"max_persistence": 10, "sort_symbols": false}
 ```
-
-`max_persistence` is 1–100; anything else is a `422`. `null` removes the
-node's own value, so the node uses the default, 5, again.
 
 **Response Model: `NodeConfigResponse`** (both methods)
 ```json
@@ -413,17 +413,32 @@ node's own value, so the node uses the default, 5, again.
   "session_id": "primary",
   "node_id": "my-node",
   "max_persistence": 10,
-  "source": "node"
+  "sort_symbols": false,
+  "vector_event_mode": "neighbors_plus_self",
+  "vector_search_limit": 3,
+  "sources": {
+    "max_persistence": "node",
+    "sort_symbols": "node",
+    "vector_event_mode": "default",
+    "vector_search_limit": "default"
+  }
 }
 ```
 
-`max_persistence` is the maximum in effect; `source` is `node` when the node
-set it and `default` when the node uses the default, 5.
+The four values are the ones in effect; `sources` says, per field, `node` when
+the node set it and `default` when the node uses the default.
 
-There is no server setting for this maximum: KATO refuses to start when the
-`PERSISTENCE` environment variable is set.
+There are no server settings for these values: KATO refuses to start when the
+`PERSISTENCE` or `SORT_SYMBOLS` environment variable is set. A session config
+that sends `sort_symbols`, `vector_event_mode` or `vector_search_limit` gets a
+`400` naming the field.
 
-The maximum can be raised or lowered at any time without clearing the node:
+`sort_symbols`, `vector_event_mode` and `vector_search_limit` decide the symbols
+of each event, which are part of a learned pattern's name. A change applies to
+later observations: the same events learned afterwards become a new pattern,
+and patterns learned before keep theirs.
+
+`max_persistence` can be raised or lowered at any time without clearing the node:
 - reads follow it at once;
 - each later learn of a pattern trims that pattern's window to it;
 - stored windows are not rewritten when it changes, so after a lower and then
@@ -905,7 +920,7 @@ For the formulas and what each metric is for, see the [Prediction Object Referen
 
 1. **Pattern Naming**: Pattern names are plain SHA1 hashes of pattern data (the `PTRN|` prefix only appears in display/repr output)
 2. **Minimum Prediction Requirement**: STM must contain at least 1 string to generate predictions (single-symbol uses optimized fast path)
-3. **Sorting**: Symbols within events are sorted alphabetically when SORT_SYMBOLS=true (default)
-4. **Auto-Learning**: Triggers when STM reaches MAX_PATTERN_LENGTH (if > 0)
+3. **Sorting**: Symbols within events are sorted alphabetically when the node's `sort_symbols` is true (default)
+4. **Auto-Learning**: Triggers when STM reaches the session's `max_pattern_length` (if > 0)
 5. **Recall Threshold**: Controls pattern matching sensitivity. Must be greater than 0.0 (a threshold of 0 accepts every pattern regardless of similarity and is rejected); values near 0 are very permissive, 1.0 means exact matches only
 6. **Dynamic Calculation**: Predictive information is calculated at prediction time using ensemble statistics

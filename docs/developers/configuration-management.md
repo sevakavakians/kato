@@ -102,8 +102,8 @@ class DatabaseConfig(BaseSettings):
 ```
 
 Fields whose names differ from their environment variable use
-`validation_alias=AliasChoices(...)`, which is how both `USE_TOKEN_MATCHING`
-and `KATO_USE_TOKEN_MATCHING` resolve to the same setting.
+`validation_alias=AliasChoices(...)`, which is how both `USE_FAST_MATCHING`
+and `KATO_USE_FAST_MATCHING` resolve to the same setting.
 
 ## Configuration Sources
 
@@ -115,7 +115,6 @@ Environment variables are the primary configuration source:
 export LOG_LEVEL=DEBUG
 export CLICKHOUSE_HOST=clickhouse
 export REDIS_URL=redis://redis:6379/0
-export RECALL_THRESHOLD=0.5
 ```
 
 ### 2. Configuration Files (Secondary)
@@ -128,9 +127,8 @@ database:
   CLICKHOUSE_HOST: "clickhouse-server"
   QDRANT_HOST: "qdrant-server"
 
-learning:
-  max_pattern_length: 10
-  recall_threshold: 0.2
+processing:
+  enable_filter_metrics: false
 ```
 
 Load via environment variable:
@@ -139,9 +137,9 @@ export KATO_CONFIG_FILE=/path/to/config.yaml
 ```
 
 Unknown keys in this file fail loudly — the `Settings` model keeps Pydantic's
-default `extra='forbid'`. `learning.persistence` is not a setting: KATO
-refuses to start when the file sets it (see the note under
-[LearningConfig](#learningconfig)).
+default `extra='forbid'`. Session and node values are not settings: KATO
+refuses to start when the file's `learning` or `processing` section names one
+(see [LearningConfig](#learningconfig)).
 
 ### 2b. `.env` File
 
@@ -167,8 +165,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - QDRANT_HOST=qdrant
       - LOG_LEVEL=INFO
-      - MAX_PATTERN_LENGTH=0
-      - RECALL_THRESHOLD=0.1
+      - ENABLE_FILTER_METRICS=true
 ```
 
 ### 4. Programmatic (Testing/Development)
@@ -176,14 +173,14 @@ services:
 Create configuration programmatically for testing:
 
 ```python
-from kato.config.settings import DatabaseConfig, LearningConfig, Settings
+from kato.config.settings import DatabaseConfig, ProcessingConfig, Settings
 
 settings = Settings(
     database=DatabaseConfig(
         CLICKHOUSE_HOST="clickhouse-test"
     ),
-    learning=LearningConfig(
-        recall_threshold=0.5
+    processing=ProcessingConfig(
+        enable_filter_metrics=False
     )
 )
 ```
@@ -207,18 +204,16 @@ Pydantic automatically validates:
 - Required vs optional fields
 - Custom validators
 
-Example validators:
+Example validator: `LearningConfig` and `ProcessingConfig` refuse the session
+and node values (`MOVED_SETTINGS` in `kato/config/settings.py`):
 ```python
 class LearningConfig(BaseSettings):
-    max_pattern_length: int = Field(0, ge=0)
-
-    @field_validator('max_pattern_length')
+    @model_validator(mode='before')
     @classmethod
-    def validate_pattern_length(cls, v):
-        """Validate pattern length configuration."""
-        if v < 0:
-            raise ValueError("max_pattern_length must be non-negative")
-        return v
+    def _no_moved_settings(cls, data):
+        # Raises "These are not server settings. Unset them to start KATO: ..."
+        # when a moved variable is in os.environ or in `data`.
+        return _refuse_moved_settings(data)
 ```
 
 ### Runtime Warnings
@@ -311,32 +306,32 @@ Qdrant collection names are not configurable; KATO always uses
 
 ### LearningConfig
 
-| Variable | Type | Default | Description |
-|----------|------|---------|-------------|
-| MAX_PATTERN_LENGTH | int | 0 | Auto-learn after N observations (0 = manual) |
-| RECALL_THRESHOLD | float | 0.1 | Pattern matching threshold (>0.0-1.0) |
-| STM_MODE | str | "CLEAR" | STM mode after auto-learn (CLEAR or ROLLING) |
-
-Auto-learning is driven solely by `MAX_PATTERN_LENGTH`: any value above `0`
-enables it.
-
-`PERSISTENCE` is not a setting. The emotives window is set per node: each node
-keeps its own maximum (1-100, default 5), set with
-`POST /sessions/{session_id}/node-config`. When the `PERSISTENCE` environment
-variable or `learning.persistence` in a `KATO_CONFIG_FILE` is set, KATO refuses
-to start and says so.
+No fields. How a session learns is set per session, and the emotives window
+per node. The section exists so that a variable or config-file key naming one
+of them stops startup with an error saying where it is set.
 
 ### ProcessingConfig
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| INDEXER_TYPE | str | "VI" | Vector indexer; only "VI" exists, any other value stops startup |
-| MAX_PREDICTIONS | int | 100 | Maximum predictions to return |
-| SORT_SYMBOLS | bool | true | Sort symbols alphabetically |
-| PROCESS_PREDICTIONS | bool | true | Enable prediction processing |
-| USE_TOKEN_MATCHING / KATO_USE_TOKEN_MATCHING | bool | true | Token-level vs character-level matching |
-| FUZZY_TOKEN_THRESHOLD / KATO_FUZZY_TOKEN_THRESHOLD | float | 0.0 | Fuzzy token threshold (0.0 = disabled) |
-| RANK_SORT_ALGO | str | "potential" | Prediction ranking metric |
+| ENABLE_FILTER_METRICS | bool | true | Log the filter pipeline's per-stage timing and candidate counts |
+
+### Session and node values
+
+KATO refuses to start when one of these is set as an environment variable or in
+a `KATO_CONFIG_FILE` `learning` or `processing` section, and the error names each
+one and where it is set:
+
+| Variable | Where it is set |
+|----------|-----------------|
+| MAX_PATTERN_LENGTH, STM_MODE, RECALL_THRESHOLD, MAX_PREDICTIONS, PROCESS_PREDICTIONS, RANK_SORT_ALGO | Session config: `max_pattern_length`, `stm_mode`, `recall_threshold`, `max_predictions`, `process_predictions`, `rank_sort_algo` |
+| USE_TOKEN_MATCHING / KATO_USE_TOKEN_MATCHING, FUZZY_TOKEN_THRESHOLD / KATO_FUZZY_TOKEN_THRESHOLD | Session config: `use_token_matching`, `fuzzy_token_threshold` |
+| PERSISTENCE, SORT_SYMBOLS | Node config (`POST /sessions/{session_id}/node-config`): `max_persistence` (default 5), `sort_symbols` (default true) |
+| INDEXER_TYPE | Not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search |
+
+The session defaults are constants in `kato/config/session_config.py`
+(`DEFAULT_MAX_PATTERN_LENGTH`, `DEFAULT_RECALL_THRESHOLD` and so on), and the
+node defaults are `NODE_DEFAULTS` there.
 
 ### PerformanceConfig
 
@@ -396,9 +391,11 @@ environment:
 
 **Solution**: Check that all required fields are provided and values are within valid ranges:
 ```bash
-# Example: RECALL_THRESHOLD must be greater than 0.0 and at most 1.0
-export RECALL_THRESHOLD=0.5  # Valid
-export RECALL_THRESHOLD=1.5  # Invalid - will cause error
+# Example: SESSION_TTL must be at least 60 seconds
+export SESSION_TTL=3600   # Valid
+export SESSION_TTL=10     # Invalid - will cause error
+# And a session or node value stops startup, naming where it is set:
+export RECALL_THRESHOLD=0.5  # Invalid - set recall_threshold per session
 ```
 
 #### 3. Configuration Not Updating

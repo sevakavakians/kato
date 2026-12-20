@@ -75,34 +75,36 @@ Collection names are not configurable: KATO always uses
 | `KATO_DISTRIBUTED_STM_MAXLEN` | integer | `1000` | Approximate cap on each node's `stm:events:{kb_id}` stream |
 | `KATO_DISTRIBUTED_STM_GLOBAL_MAXLEN` | integer | `1000` | Approximate cap on `stm:global` |
 
-## Learning Configuration
+## Filter Pipeline Logging
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `MAX_PATTERN_LENGTH` | integer | `0` | Auto-learn when STM reaches this length (0 = manual learning only) |
-| `RECALL_THRESHOLD` | float | `0.1` | Pattern matching sensitivity (>0.0-1.0) |
-| `STM_MODE` | string | `CLEAR` | STM mode after auto-learn (CLEAR or ROLLING) |
+| `ENABLE_FILTER_METRICS` | boolean | `true` | Log the filter pipeline's per-stage timing and candidate counts (debug log) |
 
-Auto-learning is driven solely by `MAX_PATTERN_LENGTH`. Any value greater than
-`0` enables it; `0` means patterns are only learned when `/learn` is called.
+## Session and Node Values
 
-`PERSISTENCE` is not a setting, and KATO refuses to start when it is set (or
-when a `KATO_CONFIG_FILE` sets `learning.persistence`). The emotives window is
-set per node: each node keeps its own maximum (`max_persistence`, 1-100,
-default 5), set with `POST /sessions/{session_id}/node-config`. A session's
-`persistence` reads at most that many entries.
+How a session learns and predicts is set per session, at creation or with
+`POST /sessions/{session_id}/config` (see the
+[Session Configuration Reference](session-configuration.md)), and what a node
+stores is set per node with `POST /sessions/{session_id}/node-config`. None of
+them is a server setting. KATO refuses to start when one of these variables is
+set, as an environment variable or in a `KATO_CONFIG_FILE` `learning` or
+`processing` section, and the error names each one and where it is set
+("These are not server settings. Unset them to start KATO: ..."):
 
-## Processing Configuration
-
-| Variable | Type | Default | Description |
-|----------|------|---------|-------------|
-| `INDEXER_TYPE` | string | `VI` | Vector indexer. `VI` (the only one) stores vectors in Qdrant and matches them by nearest-neighbour search; any other value stops KATO at startup |
-| `MAX_PREDICTIONS` | integer | `100` | Maximum predictions to return (1-10000) |
-| `SORT_SYMBOLS` | boolean | `true` | Sort symbols alphabetically within events |
-| `PROCESS_PREDICTIONS` | boolean | `true` | Enable prediction processing |
-| `USE_TOKEN_MATCHING` / `KATO_USE_TOKEN_MATCHING` | boolean | `true` | Token-level (true) vs character-level (false) matching |
-| `FUZZY_TOKEN_THRESHOLD` / `KATO_FUZZY_TOKEN_THRESHOLD` | float | `0.0` | Fuzzy token matching threshold (0.0-1.0, 0.0=disabled) |
-| `RANK_SORT_ALGO` | string | `potential` | Prediction ranking metric |
+| Variable | Where it is set |
+|----------|-----------------|
+| `MAX_PATTERN_LENGTH` | Session: `max_pattern_length` (default 0, manual learning only) |
+| `STM_MODE` | Session: `stm_mode` (default `CLEAR`) |
+| `RECALL_THRESHOLD` | Session: `recall_threshold` (default 0.1) |
+| `MAX_PREDICTIONS` | Session: `max_predictions` (default 100) |
+| `PROCESS_PREDICTIONS` | Session: `process_predictions` (default true) |
+| `RANK_SORT_ALGO` | Session: `rank_sort_algo` (default `potential`) |
+| `KATO_USE_TOKEN_MATCHING`, `USE_TOKEN_MATCHING` | Session: `use_token_matching` (default true) |
+| `KATO_FUZZY_TOKEN_THRESHOLD`, `FUZZY_TOKEN_THRESHOLD` | Session: `fuzzy_token_threshold` (default 0.0) |
+| `PERSISTENCE` | Node: `max_persistence` (1-100, default 5) |
+| `SORT_SYMBOLS` | Node: `sort_symbols` (default true) |
+| `INDEXER_TYPE` | Not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search |
 
 ## Performance Configuration
 
@@ -220,8 +222,6 @@ CLICKHOUSE_PORT=8123
 CLICKHOUSE_DB=kato
 QDRANT_HOST=localhost
 REDIS_URL=redis://localhost:6379/0
-MAX_PATTERN_LENGTH=0
-RECALL_THRESHOLD=0.1
 ```
 
 ### Production
@@ -235,8 +235,6 @@ CLICKHOUSE_PORT=8123
 CLICKHOUSE_DB=kato
 QDRANT_HOST=qdrant-cluster
 REDIS_URL=redis://redis-cluster:6379/0
-MAX_PATTERN_LENGTH=10
-RECALL_THRESHOLD=0.3
 SESSION_TTL=7200
 CONNECTION_POOL_SIZE=200
 KATO_WORKERS=8

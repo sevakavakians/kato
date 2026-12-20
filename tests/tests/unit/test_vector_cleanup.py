@@ -104,7 +104,6 @@ def test_patterns_without_vectors_skip_qdrant():
 def test_clear_all_propagates_a_qdrant_failure():
     """clear-all must not report success while the vectors are still there."""
     processor = object.__new__(VectorProcessor)
-    processor.indexer_type = 'VI'
 
     class FailingIndexer:
         def clear_all_vectors(self):

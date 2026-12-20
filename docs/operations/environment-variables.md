@@ -274,8 +274,6 @@ REDIS_ENABLED=false  # Disable (testing/minimal setup)
 - Cost-sensitive deployments
 
 
-## Learning Configuration
-
 #### KATO_WS_EVENTS_CHANNEL
 **Type**: string | **Default**: `kato:ws_events` | **Required**: No
 
@@ -288,51 +286,36 @@ delivered to the publishing worker's own connections only (complete for
 `KATO_WORKERS=1`). Change it when several KATO deployments share one Redis and
 must not see each other's events.
 
-### MAX_PATTERN_LENGTH
-**Type**: integer | **Default**: `0` (manual) | **Range**: 0 or more (no upper limit)
+## Session and Node Values (must not be set)
+
+How a session learns and predicts is set per session (at creation or with
+`POST /sessions/{session_id}/config`), and what a node stores is set per node
+(`POST /sessions/{session_id}/node-config`). None of them is an environment
+variable. KATO refuses to start when one of these is set, and the error names
+each one and where it is set:
+
+| Variable | Where it is set |
+|----------|-----------------|
+| `MAX_PATTERN_LENGTH` | Session `max_pattern_length` (default 0: manual learning; 10-20 aggressive, 50-100 conservative auto-learning) |
+| `STM_MODE` | Session `stm_mode` (default `CLEAR`; `ROLLING` keeps context for streams) |
+| `RECALL_THRESHOLD` | Session `recall_threshold` (default 0.1; higher means fewer predictions, lower latency and higher precision) |
+| `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO` | Session `max_predictions`, `process_predictions`, `rank_sort_algo` |
+| `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD` (and the names without `KATO_`) | Session `use_token_matching`, `fuzzy_token_threshold` |
+| `PERSISTENCE` | Node `max_persistence` (1-100, default 5) |
+| `SORT_SYMBOLS` | Node `sort_symbols` (default true) |
+| `INDEXER_TYPE` | Not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search |
+
+**Tuning in sessions**: a client that wants a stricter threshold or
+auto-learning sends it with the session:
 
 ```bash
-MAX_PATTERN_LENGTH=0   # Manual learning (explicit /learn calls)
-MAX_PATTERN_LENGTH=10  # Auto-learn at 10 observations
-MAX_PATTERN_LENGTH=50  # Auto-learn at 50 observations
+curl -X POST http://localhost:8000/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"node_id": "my-node", "config": {"recall_threshold": 0.4, "max_pattern_length": 0, "stm_mode": "CLEAR"}}'
 ```
 
-**Operational Context**:
-- **0**: Manual control, recommended for production
-- **10-20**: Aggressive learning, good for rapid pattern discovery
-- **50-100**: Conservative learning, reduces noise
+**Recall threshold and load** (measured trade-off):
 
-**Performance Impact**:
-| Value | Learning Frequency | Memory Usage | Pattern Quality |
-|-------|-------------------|--------------|-----------------|
-| 0 | Manual | Low | High (curated) |
-| 10 | Very High | Moderate | Variable |
-| 50 | Moderate | High | Good |
-| 100 | Low | Very High | Best |
-
-**Production Recommendation**:
-```bash
-# Recommendation: Manual learning for production
-MAX_PATTERN_LENGTH=0
-
-# Use auto-learn in development/testing
-MAX_PATTERN_LENGTH=20
-```
-
-### RECALL_THRESHOLD
-**Type**: float | **Default**: `0.1` | **Range**: greater than 0.0, up to 1.0 (0.0 is refused; 0.01 is about the most permissive)
-
-```bash
-RECALL_THRESHOLD=0.1  # High recall, more predictions
-RECALL_THRESHOLD=0.5  # Balanced
-RECALL_THRESHOLD=0.9  # High precision, fewer predictions
-```
-
-**Operational Context**:
-- Lower = More predictions, higher latency, lower precision
-- Higher = Fewer predictions, lower latency, higher precision
-
-**Performance vs Accuracy**:
 | Threshold | Predictions | Latency | CPU | Memory | Precision |
 |-----------|------------|---------|-----|--------|-----------|
 | 0.1 | 500+ | 200ms | High | High | Low |
@@ -340,56 +323,15 @@ RECALL_THRESHOLD=0.9  # High precision, fewer predictions
 | 0.5 | 20-50 | 30ms | Low | Low | High |
 | 0.7 | 5-15 | 15ms | Very Low | Very Low | Very High |
 
-**Production Tuning**:
-```bash
-# Discovery phase (initial learning)
-RECALL_THRESHOLD=0.2
-
-# Production phase (known patterns)
-RECALL_THRESHOLD=0.4
-
-# High-speed production (low latency required)
-RECALL_THRESHOLD=0.6
-```
-
-**Adaptive Threshold Script**:
-```python
-# Adjust threshold based on load
-import psutil
-
-cpu_usage = psutil.cpu_percent()
-if cpu_usage > 80:
-    RECALL_THRESHOLD = 0.6  # Reduce load
-elif cpu_usage < 30:
-    RECALL_THRESHOLD = 0.3  # Increase recall
-```
-
-### STM_MODE
-**Type**: string | **Default**: `CLEAR` | **Values**: `CLEAR`, `ROLLING`
-
-```bash
-STM_MODE=CLEAR    # Clear STM after learning (recommended)
-STM_MODE=ROLLING  # Keep last N observations in STM
-```
-
-**Operational Context**:
-- **CLEAR**: Clean slate after learning, predictable behavior
-- **ROLLING**: Continuous context, useful for streaming data
-
-**When to Use**:
-| Mode | Use Case | Memory | Complexity |
-|------|----------|--------|------------|
-| CLEAR | Discrete tasks/sessions | Low | Simple |
-| ROLLING | Continuous streams | Higher | Complex |
-
-### PERSISTENCE (must not be set)
-
-The emotives window is not an environment variable. Each node keeps its own
-maximum (`max_persistence`, 1-100, default 5), set through any of its sessions
-with `POST /sessions/{session_id}/node-config`. When `PERSISTENCE` is set, KATO
-refuses to start and names the endpoint to use instead.
-
 ## Performance Configuration
+
+### ENABLE_FILTER_METRICS
+**Type**: boolean | **Default**: `true` | **Required**: No
+
+```bash
+ENABLE_FILTER_METRICS=true   # Log per-stage filter timing and candidate counts (debug log)
+ENABLE_FILTER_METRICS=false  # Skip that logging
+```
 
 ### KATO_USE_FAST_MATCHING
 **Type**: boolean | **Default**: `true` | **Required**: No
@@ -531,9 +473,6 @@ QDRANT_PORT=6333
 REDIS_URL=redis://localhost:6379/0
 REDIS_ENABLED=true
 
-MAX_PATTERN_LENGTH=0
-RECALL_THRESHOLD=0.1
-STM_MODE=CLEAR
 SESSION_TTL=3600
 
 KATO_USE_FAST_MATCHING=true
@@ -555,9 +494,6 @@ QDRANT_PORT=6333
 REDIS_URL=redis://redis-staging:6379/0
 REDIS_ENABLED=true
 
-MAX_PATTERN_LENGTH=0
-RECALL_THRESHOLD=0.3
-STM_MODE=CLEAR
 SESSION_TTL=7200
 SESSION_AUTO_EXTEND=true
 
@@ -588,11 +524,6 @@ QDRANT_GRPC_PORT=6334
 # Redis
 REDIS_URL=redis://redis-production:6379/0
 REDIS_ENABLED=true
-
-# Learning configuration
-MAX_PATTERN_LENGTH=0  # Manual learning only
-RECALL_THRESHOLD=0.4
-STM_MODE=CLEAR
 
 # Session management
 SESSION_TTL=7200

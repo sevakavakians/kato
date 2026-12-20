@@ -167,7 +167,7 @@ config/
 ```
 
 **Key Files**:
-- **settings.py**: All environment variables and configuration
+- **settings.py**: All environment variables (server settings only; session and node values live in `session_config.py`, and a variable naming one stops startup)
   - `ServiceConfig`, `LoggingConfig`, `DatabaseConfig`
   - `LearningConfig`, `ProcessingConfig`, `PerformanceConfig`
   - `SessionConfig`, `APIConfig`
@@ -178,7 +178,7 @@ from kato.config import get_settings
 
 settings = get_settings()
 clickhouse_host = settings.database.clickhouse_host
-threshold = settings.learning.recall_threshold
+log_filter_metrics = settings.processing.enable_filter_metrics
 ```
 
 ### kato/informatics/ - Information Theory

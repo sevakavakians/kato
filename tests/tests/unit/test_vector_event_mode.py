@@ -4,12 +4,14 @@ from unittest.mock import Mock
 
 import numpy as np
 from fixtures.fake_redis import FakeRedis
+from fixtures.node_config import node_config
 
 from kato.config.configuration_service import ConfigurationService
 from kato.config.session_config import (
     DEFAULT_VECTOR_EVENT_MODE,
     VECTOR_EVENT_MODE_SELF_ONLY,
     SessionConfiguration,
+    config_value_errors,
 )
 from kato.representations.vector_object import VectorObject
 from kato.storage.vector_staging import VectorStaging
@@ -21,7 +23,6 @@ from kato.workers.vector_processor import VectorProcessor
 
 def make_vector_processor(neighbors=None):
     processor = VectorProcessor.__new__(VectorProcessor)
-    processor.indexer_type = 'VI'
     processor.vector_indexer = Mock()
     # A node without vectors yet: no dimension to check against (B13).
     processor.vector_indexer.expected_dimension.return_value = None
@@ -39,32 +40,15 @@ def staged_names(processor):
             if key.startswith(prefix)]
 
 
-def make_settings():
-    return SimpleNamespace(
-        learning=SimpleNamespace(
-            max_pattern_length=0,
-            recall_threshold=0.1,
-            stm_mode='CLEAR',
-        ),
-        processing=SimpleNamespace(
-            indexer_type='VI',
-            max_predictions=100,
-            sort_symbols=True,
-            process_predictions=True,
-            use_token_matching=True,
-            rank_sort_algo='potential',
-            fuzzy_token_threshold=0.0,
-        ),
-    )
-
-
-def make_pattern_processor():
+def make_pattern_processor(**node):
+    """A pattern processor whose node has `node` set (node_config fields)."""
     processor = PatternProcessor.__new__(PatternProcessor)
     processor.name = 'test-PatternProcessor'
     processor.id = 'test-node'
     processor.stm_mode = 'CLEAR'
     processor.superkb = Mock()
     processor.superkb.learnPattern.return_value = True
+    processor.superkb.node_config.return_value = node_config(**node)
     processor.patterns_searcher = Mock()
     processor.query_manager = Mock()
     processor._global_metadata_cache = None
@@ -115,9 +99,9 @@ def test_neighbors_plus_self_remains_the_default_behavior():
     assert set(symbols) == {neighbor_id, own_name}
 
 
-def test_own_vctr_to_window_id_is_learnable_through_session_mode():
+def test_own_vctr_to_window_id_is_learnable_through_node_mode():
     vector_processor = make_vector_processor(neighbors=['VCTR|neighbor'])
-    pattern_processor = make_pattern_processor()
+    pattern_processor = make_pattern_processor(vector_event_mode=VECTOR_EVENT_MODE_SELF_ONLY)
     pattern_operations = PatternOperations.__new__(PatternOperations)
     pattern_operations.pattern_processor = pattern_processor
     pattern_operations.vector_processor = vector_processor
@@ -133,7 +117,6 @@ def test_own_vctr_to_window_id_is_learnable_through_session_mode():
         process_predictions=True,
     )
     session_config = SessionConfiguration(
-        vector_event_mode=VECTOR_EVENT_MODE_SELF_ONLY,
         max_pattern_length=0,
         process_predictions=False,
     )
@@ -169,20 +152,13 @@ def test_own_vctr_to_window_id_is_learnable_through_session_mode():
     vector_processor.vector_indexer.assignNewlyLearnedToWorkers.assert_called_once()
 
 
-def test_vector_event_mode_is_a_validated_persistent_session_setting():
-    service = ConfigurationService(make_settings())
-    defaults = service.get_default_configuration()
-    session_config = SessionConfiguration(vector_event_mode=VECTOR_EVENT_MODE_SELF_ONLY)
-
-    assert defaults['vector_event_mode'] == DEFAULT_VECTOR_EVENT_MODE
-    assert session_config.validate()
-    assert SessionConfiguration.from_dict(
-        session_config.to_dict()
-    ).vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY
-    assert service.resolve_configuration(session_config).vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY
-    assert service.validate_configuration_update({
-        'vector_event_mode': VECTOR_EVENT_MODE_SELF_ONLY,
-    }) == {}
-    assert 'vector_event_mode' in service.validate_configuration_update({
-        'vector_event_mode': 'invalid',
-    })
+def test_vector_event_mode_is_a_node_value_not_a_session_one():
+    service = ConfigurationService(SimpleNamespace())
+    assert 'vector_event_mode' not in service.get_default_configuration()
+    assert node_config()['values']['vector_event_mode'] == DEFAULT_VECTOR_EVENT_MODE
+    assert 'node-config' in config_value_errors({'vector_event_mode': VECTOR_EVENT_MODE_SELF_ONLY})[
+        'vector_event_mode']
+    assert not hasattr(SessionConfiguration(), 'vector_event_mode')
+    stored = SessionConfiguration.from_dict({'session_id': 's', 'node_id': 'n',
+                                             'vector_event_mode': VECTOR_EVENT_MODE_SELF_ONLY})
+    assert not hasattr(stored, 'vector_event_mode')

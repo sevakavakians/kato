@@ -95,9 +95,12 @@ Holds the per-pattern KV data that was previously stored in Redis (emotives, met
 
 Engine: `ReplacingMergeTree(version)`, ordered by `kb_id`, not partitioned.
 
-A node's own configuration, one row per change. Readers take the newest row
-with `tupleElement(argMax(tuple(field), version), 1)`: a NULL `max_persistence`
-resets the node to the default, and a plain `argMax` skips NULL values. `clear-all` drops the node's pattern partitions
+A node's own configuration, one row per change; each row holds every field, so
+a change to one field rewrites the others with their current values. Readers
+take the newest row with `argMax(tuple(field, ...), version)` and read each field
+with `tupleElement(..., N)`: a NULL field is a reset to its default, and a plain
+`argMax` skips NULL values, which would bring back the value the reset replaced.
+`clear-all` drops the node's pattern partitions
 and leaves this table alone: it is the node's configuration, not its memory.
 It is not in Redis, so Redis loss and the Redis rehydrate script do not affect
 it. KATO creates the table at startup when `init.sql` has not.
@@ -106,6 +109,9 @@ it. KATO creates the table at startup when `init.sql` has not.
 |---|---|---|---|
 | `kb_id` | String | Knowledge base / node identifier | `"node_weather_bot"` |
 | `max_persistence` | Nullable(UInt8) | The node's maximum emotives window (1-100), set with `POST /sessions/{session_id}/node-config`; `NULL` means the default, 5 | `10` |
+| `sort_symbols` | Nullable(Bool) | Sort symbols within each observed event; `NULL` means the default, true | `false` |
+| `vector_event_mode` | Nullable(String) | Symbols of a vector event: `neighbors_plus_self` or `self_only`; `NULL` means `neighbors_plus_self` | `"self_only"` |
+| `vector_search_limit` | Nullable(UInt8) | Nearest stored vectors per vector event (1-100); `NULL` means the default, 3 | `10` |
 | `version` | UInt64 | Monotonic `time.time_ns()` version column for ReplacingMergeTree | `1781794460247359332` |
 | `updated_at` | DateTime64(3) | Informational last-write timestamp (not the version) | `2026-05-20 10:00:00.123` |
 

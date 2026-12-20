@@ -250,11 +250,12 @@ See [Configuration Guide](configuration.md).
 # .env
 LOG_LEVEL=INFO
 LOG_FORMAT=json
-RECALL_THRESHOLD=0.3
 SESSION_TTL=7200
 SESSION_AUTO_EXTEND=true
 KATO_USE_FAST_MATCHING=true
 ```
+
+Matching settings such as `recall_threshold` are set per session, for example `{"recall_threshold": 0.3}` in the session's config.
 
 See [Configuration Guide](configuration.md#production-configuration).
 
@@ -404,12 +405,14 @@ See [Hybrid Architecture](../developers/hybrid-architecture.md) for details.
 
 ### Can I use KATO for streaming data?
 
-**Yes!** Enable auto-learning:
+**Yes!** Enable auto-learning in the session's configuration:
 
 ```bash
-# .env
-MAX_PATTERN_LENGTH=50  # Auto-learn once the STM holds 50 events
-STM_MODE=ROLLING       # Then keep the last 49, so every new event learns the next 50-event window
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_pattern_length": 50, "stm_mode": "ROLLING"}}'
+# max_pattern_length 50: auto-learn once the STM holds 50 events
+# stm_mode ROLLING: then keep the last 49, so every new event learns the next 50-event window
 ```
 
 With `STM_MODE=CLEAR` (the default) the STM empties after each auto-learn instead,

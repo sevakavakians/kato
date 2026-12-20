@@ -13,10 +13,10 @@ pytestmark = [pytest.mark.live, pytest.mark.bug("B10")]
 
 
 def _vctr_name(live_stack, node, vector) -> str:
-    """Observe `vector` in its own session (self_only: the event holds just its
-    own name) and return that name."""
+    """Observe `vector` in its own session of a self_only node (the event holds
+    just its own name) and return that name."""
     s = live_stack.session(node)
-    assert s.set_config({"vector_event_mode": "self_only"}).status_code == 200
+    assert s.set_node_config({"vector_event_mode": "self_only"}).status_code == 200
     resp = s.observe(["v"], vectors=[vector])
     assert resp.status_code == 200, resp.text
     return next(sym for event in live_stack.session_record(s.session_id)["stm"] for sym in event
@@ -51,7 +51,7 @@ def test_distinct_vectors_are_stored_as_distinct_points(live_stack):
     collection = None
     for value in (0.0, 1.0):
         s = live_stack.session(node)
-        assert s.set_config({"vector_event_mode": "self_only"}).status_code == 200
+        assert s.set_node_config({"vector_event_mode": "self_only"}).status_code == 200
         vector = [0.5] * 1536
         vector[1000] = value
         assert s.observe(["v"], vectors=[vector]).status_code == 200

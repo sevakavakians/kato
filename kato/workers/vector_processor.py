@@ -12,7 +12,6 @@ from kato.config.session_config import (
     DEFAULT_VECTOR_SEARCH_LIMIT,
     MAX_VECTOR_DIMENSION,
     MAX_VECTOR_SEARCH_LIMIT,
-    VALID_INDEXERS,
     VALID_VECTOR_EVENT_MODES,
     VECTOR_EVENT_MODE_SELF_ONLY,
 )
@@ -37,14 +36,6 @@ class VectorProcessor:
         logger.debug("Starting VectorProcessor...")
         self.name = "VectorProcessor"
         self.kb_id = kwargs["kb_id"]
-        self.indexer_type = kwargs["indexer_type"]
-        if self.indexer_type not in VALID_INDEXERS:
-            # Another name would switch vector handling off: nothing indexed,
-            # and every observe with a vector failing. Settings refuse it at
-            # startup; this covers direct construction (benchmarks, scripts).
-            raise ValueError(
-                f"indexer_type {self.indexer_type!r} is not a vector indexer KATO has; "
-                f"supported: {', '.join(VALID_INDEXERS)}")
         self.procs_for_searches = procs_for_searches
         self.initialize_vector_searcher()
         # Observed vectors wait for their learn in Redis, not on this instance.
@@ -62,17 +53,16 @@ class VectorProcessor:
         logger.debug("In VectorProcessor clear all memory")
         # Staged vectors live under the node's Redis prefix, which clear-all
         # deletes with the rest of the node's keys.
-        if self.indexer_type == "VI":
-            # Delete the node's vectors from Qdrant. Rebuilding the indexer
-            # below only drops in-process state; without this, nearest-neighbour
-            # search kept returning pre-clear vectors after a clear-all.
-            # Raises on failure, so clear-all cannot report success over them.
-            self.vector_indexer.clear_all_vectors()
-            self.vector_indexer.clearPatternsFromRAM()
-            self.round_robin_index = 0
-            logger.debug("about to reset VectorIndexer")
-            # Pass kb_id (processor_id) for Qdrant collection isolation
-            self.vector_indexer = VectorIndexer(self.procs_for_searches, processor_id=self.kb_id)
+        # Delete the node's vectors from Qdrant. Rebuilding the indexer
+        # below only drops in-process state; without this, nearest-neighbour
+        # search kept returning pre-clear vectors after a clear-all.
+        # Raises on failure, so clear-all cannot report success over them.
+        self.vector_indexer.clear_all_vectors()
+        self.vector_indexer.clearPatternsFromRAM()
+        self.round_robin_index = 0
+        logger.debug("about to reset VectorIndexer")
+        # Pass kb_id (processor_id) for Qdrant collection isolation
+        self.vector_indexer = VectorIndexer(self.procs_for_searches, processor_id=self.kb_id)
         return
 
     def clear_stm(self):
@@ -93,8 +83,6 @@ class VectorProcessor:
         expired before the learn -- is logged as an error: the pattern is still
         learned, but that symbol has no vector behind it.
         """
-        if self.indexer_type != "VI":
-            return
         names = vector_names_in(stm)
         if not names:
             return
@@ -124,7 +112,7 @@ class VectorProcessor:
 
     def refresh_staged(self, stm, ttl_seconds=None) -> None:
         """Keep the staged vectors of a live STM from expiring before its learn."""
-        if self.indexer_type != "VI" or self.vector_staging is None:
+        if self.vector_staging is None:
             return
         names = vector_names_in(stm)
         if names:
@@ -144,11 +132,9 @@ class VectorProcessor:
         )
 
     def initialize_vector_searcher(self):
-        if self.indexer_type == "VI":
-            self.round_robin_index = 0
-            # Pass kb_id (processor_id) for Qdrant collection isolation
-            self.vector_indexer = VectorIndexer(self.procs_for_searches, processor_id=self.kb_id)
-        return
+        self.round_robin_index = 0
+        # Pass kb_id (processor_id) for Qdrant collection isolation
+        self.vector_indexer = VectorIndexer(self.procs_for_searches, processor_id=self.kb_id)
 
     def process(
         self,
@@ -208,54 +194,51 @@ class VectorProcessor:
         logger.debug(percept_vector)
         percept_vector = VectorObject(percept_vector)
         logger.debug(percept_vector)
-        if self.indexer_type == "VI":
-            if vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY:
-                self._stage(percept_vector, staging_ttl)
-                diagnostics = self._build_diagnostics(
-                    percept_vector,
-                    vector_search_limit,
-                    [],
-                    search_performed=False,
-                ) if include_search_results else None
-                return [percept_vector.name], diagnostics
-
-            search_results = None
-            if include_search_results:
-                search_results = self.vector_indexer.findNearestResults(
-                    percept_vector,
-                    k=vector_search_limit,
-                )
-                nearest_vectors = [str(result.id) for result in search_results]
-            elif vector_search_limit == DEFAULT_VECTOR_SEARCH_LIMIT:
-                # Keep the existing default call shape for compatibility.
-                nearest_vectors = self.vector_indexer.findNearestPoints(percept_vector)
-            else:
-                nearest_vectors = self.vector_indexer.findNearestPoints(
-                    percept_vector,
-                    k=vector_search_limit,
-                )
-
+        if vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY:
             self._stage(percept_vector, staging_ttl)
-            if nearest_vectors:
-                if percept_vector.name not in nearest_vectors:
-                    nearest_vectors += [percept_vector.name]
-                # sorted(), not list(): set iteration order over strings varies
-                # with PYTHONHASHSEED, and these symbols feed the learned
-                # pattern's SHA1. Downstream sorting is conditional on
-                # sort_symbols, which character-level matching turns off.
-                symbols = sorted(set(nearest_vectors))
-            else:
-                symbols = [percept_vector.name]
-
             diagnostics = self._build_diagnostics(
                 percept_vector,
                 vector_search_limit,
-                search_results or [],
-                search_performed=True,
+                [],
+                search_performed=False,
             ) if include_search_results else None
-            return symbols, diagnostics
+            return [percept_vector.name], diagnostics
 
-        return None, None
+        search_results = None
+        if include_search_results:
+            search_results = self.vector_indexer.findNearestResults(
+                percept_vector,
+                k=vector_search_limit,
+            )
+            nearest_vectors = [str(result.id) for result in search_results]
+        elif vector_search_limit == DEFAULT_VECTOR_SEARCH_LIMIT:
+            # Keep the existing default call shape for compatibility.
+            nearest_vectors = self.vector_indexer.findNearestPoints(percept_vector)
+        else:
+            nearest_vectors = self.vector_indexer.findNearestPoints(
+                percept_vector,
+                k=vector_search_limit,
+            )
+
+        self._stage(percept_vector, staging_ttl)
+        if nearest_vectors:
+            if percept_vector.name not in nearest_vectors:
+                nearest_vectors += [percept_vector.name]
+            # sorted(), not list(): set iteration order over strings varies
+            # with PYTHONHASHSEED, and these symbols feed the learned
+            # pattern's SHA1. Downstream sorting is conditional on
+            # sort_symbols, which character-level matching turns off.
+            symbols = sorted(set(nearest_vectors))
+        else:
+            symbols = [percept_vector.name]
+
+        diagnostics = self._build_diagnostics(
+            percept_vector,
+            vector_search_limit,
+            search_results or [],
+            search_performed=True,
+        ) if include_search_results else None
+        return symbols, diagnostics
 
     def _check_dimensions(self, vector_data) -> None:
         """Reject vectors whose dimension cannot be used, before anything is staged.
@@ -290,7 +273,7 @@ class VectorProcessor:
                 message=(f"Vectors in one observation must have one dimension; "
                          f"got dimensions {dims}"),
                 expected_dim=dims[0], actual_dim=dims[-1])
-        if not dims or self.indexer_type != "VI":
+        if not dims:
             return
         expected = self.vector_indexer.expected_dimension()
         if expected is None:

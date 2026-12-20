@@ -8,6 +8,19 @@ Session configuration allows per-session customization of KATO's behavior. Each 
 
 **Configuration Method**: See [API - Configuration](api/configuration.md)
 
+A session config (create or update) that sends a node value (`sort_symbols`, `vector_event_mode`, `vector_search_limit`), `indexer_type` (not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search) or `enable_filter_metrics` (a server setting, `ENABLE_FILTER_METRICS`) gets `400` with `validation_errors` naming the key and where it is set.
+
+## Node Configuration
+
+These shape what a node stores, so they are set per node with `POST /sessions/{session_id}/node-config` and every session of the node uses them. Only the fields sent change; `null` resets a field to its default. `GET /sessions/{session_id}/node-config` returns the four values and `sources` (per field, `"node"` or `"default"`). They are stored in ClickHouse `kato.node_config`, and `clear-all` keeps them.
+
+| Parameter | Type | Range | Default | Description |
+|-----------|------|-------|---------|-------------|
+| `max_persistence` | integer | 1-100 | 5 | How many emotive entries each pattern keeps; every learn trims the stored window to it |
+| `sort_symbols` | boolean | true\|false | true | Sort symbols alphabetically within each event. Event order is part of a pattern's name. A node used with character-level matching sets false |
+| `vector_event_mode` | string | neighbors_plus_self\|self_only | neighbors_plus_self | Symbols a vector observation emits: nearest-neighbour IDs plus its own ID, or only its own ID |
+| `vector_search_limit` | integer | 1-100 | 3 | Nearest-neighbour IDs retrieved per vector. They become STM symbols, so changing this changes the identity of patterns learned afterwards |
+
 ## Learning Configuration
 
 | Parameter | Type | Range | Default | Description |
@@ -21,14 +34,10 @@ Session configuration allows per-session customization of KATO's behavior. Each 
 
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
-| `indexer_type` | string | VI | VI | Vector indexer. `VI` (the only one) stores the node's vectors in Qdrant and matches them by nearest-neighbour search; any other value is refused with a 400 |
-| `vector_event_mode` | string | neighbors_plus_self\|self_only | neighbors_plus_self | Symbols a vector observation emits: nearest-neighbour IDs plus its own ID, or only its own ID |
-| `vector_search_limit` | integer | 1-100 | 3 | Nearest-neighbour IDs retrieved per vector. They become STM symbols, so changing this changes learned pattern identities |
 | `return_vector_search_results` | boolean | true\|false | false | Include vector search diagnostics in observation responses |
 | `max_predictions` | integer | 1-10000 | 100 | Maximum predictions to return |
-| `sort_symbols` | boolean | true\|false | true | Sort symbols alphabetically within events. When only `use_token_matching` is given, `sort_symbols` follows it |
 | `process_predictions` | boolean | true\|false | true | Enable prediction processing |
-| `use_token_matching` | boolean | true\|false | true | Token-level (true) vs character-level (false) matching. Given without `sort_symbols`, it sets `sort_symbols` to the same value |
+| `use_token_matching` | boolean | true\|false | true | Token-level (true) vs character-level (false) matching. Selects the algorithm only; character-level matching belongs on a node with `sort_symbols` false |
 | `fuzzy_token_threshold` | float | 0.0-1.0 | 0.0 | Fuzzy token matching threshold (0.0=disabled, exact matching only) |
 | `rank_sort_algo` | string | See below | potential | Prediction ranking metric |
 
@@ -117,7 +126,8 @@ Which key to use when, measured on eight kinds of data: [Ranking Benchmark](rank
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
 | `max_candidates_per_stage` | integer | 100+ | 100000 | Safety limit per filter stage |
-| `enable_filter_metrics` | boolean | true\|false | true | Log filter timing and counts |
+
+Filter timing and candidate counts are logged when the server setting `ENABLE_FILTER_METRICS` is true (the default).
 
 ## Fuzzy Token Matching
 
@@ -199,7 +209,6 @@ When fuzzy matching is enabled, predictions include a `fuzzy_matches` array docu
 {
   "recall_threshold": 0.9,
   "use_token_matching": true,
-  "sort_symbols": true,
   "max_predictions": 10,
   "rank_sort_algo": "similarity",
   "jaccard_threshold": 0.8,
@@ -216,13 +225,14 @@ When fuzzy matching is enabled, predictions include a `fuzzy_matches` array docu
   "recall_threshold": 0.1,
   "max_predictions": 1000,
   "use_token_matching": false,
-  "sort_symbols": false,
   "rank_sort_algo": "potential",
   "filter_pipeline": ["rapidfuzz"]
 }
 ```
 
 **Use Cases**: Pattern discovery, research, large-scale analysis
+
+Use it on a node that sets `sort_symbols` false (`POST /sessions/{session_id}/node-config`), so events keep their observed order.
 
 ### Auto-Learning Mode
 
@@ -244,7 +254,6 @@ When fuzzy matching is enabled, predictions include a `fuzzy_matches` array docu
 ```json
 {
   "use_token_matching": false,
-  "sort_symbols": false,
   "recall_threshold": 0.5,
   "max_predictions": 100,
   "rank_sort_algo": "potential"
@@ -252,6 +261,8 @@ When fuzzy matching is enabled, predictions include a `fuzzy_matches` array docu
 ```
 
 **Use Cases**: Document similarity, NLP, fuzzy text matching
+
+Use it on a node that sets `sort_symbols` false (`POST /sessions/{session_id}/node-config`), so events keep their observed order.
 
 ### Large-Scale Mode
 

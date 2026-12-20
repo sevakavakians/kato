@@ -456,9 +456,9 @@ curl http://localhost:8000/sessions/session-abc123.../predictions
 
 ### Token-Level Matching (default)
 
-**Configuration**:
+**Configuration** (session config; the node keeps `sort_symbols` true, the default):
 ```json
-{"use_token_matching": true, "sort_symbols": true}
+{"use_token_matching": true}
 ```
 
 **Behavior**:
@@ -471,9 +471,9 @@ curl http://localhost:8000/sessions/session-abc123.../predictions
 
 ### Character-Level Matching
 
-**Configuration**:
+**Configuration** (session config, on a node that sets `sort_symbols` false with `POST /sessions/{session_id}/node-config`, so events keep their observed order):
 ```json
-{"use_token_matching": false, "sort_symbols": false}
+{"use_token_matching": false}
 ```
 
 **Behavior**:

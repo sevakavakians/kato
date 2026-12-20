@@ -196,11 +196,11 @@ Storage Layer (Hybrid Architecture)
 
 ### Key Environment Variables
 - `LOG_LEVEL`: DEBUG, INFO, WARNING, ERROR (default: INFO)
-- `MAX_PATTERN_LENGTH`: Auto-learn trigger (default: 0 = manual)
-- `STM_MODE`: CLEAR or ROLLING (default: CLEAR)
-- `RECALL_THRESHOLD`: >0.0-1.0 (default: 0.1)
 - `SESSION_TTL`: Session timeout in seconds (default: 3600)
 - `SESSION_AUTO_EXTEND`: Auto-extend TTL on access (default: true)
+- `ENABLE_FILTER_METRICS`: Log per-stage filter timing and candidate counts (default: true)
+
+Server variables are operational only. How a session learns and predicts is set per session, and what a node stores per node. KATO refuses to start when one of those is set as a variable (for example `RECALL_THRESHOLD`, `STM_MODE`, `SORT_SYMBOLS`, `PERSISTENCE`, `INDEXER_TYPE`), and the error says where each is set.
 
 ### Session Configuration
 Update configuration per session via API:
@@ -215,13 +215,26 @@ POST /sessions/{session_id}/config
 }
 ```
 
+### Node Configuration
+Set what a node stores, shared by every session of its node_id (only the fields sent change; null resets one to its default):
+```bash
+POST /sessions/{session_id}/node-config
+{
+  "max_persistence": 5,
+  "sort_symbols": true,
+  "vector_event_mode": "neighbors_plus_self",
+  "vector_search_limit": 3
+}
+```
+A session config that sends `sort_symbols`, `vector_event_mode`, `vector_search_limit`, `indexer_type` or `enable_filter_metrics` gets a 400 naming the key.
+
 **Complete Configuration**: See [docs/reference/configuration-vars.md](docs/reference/configuration-vars.md)
 
 ## Key Behavioral Properties (Quick Reference)
 
 ### Critical Rules
 1. **Minimum Sequence Length**: 1+ strings in STM required for predictions. A single symbol uses the fast path `_single_symbol_candidates`, which skips the filter pipeline and selects every pattern containing the symbol, in any event. `potential` scores a pattern higher the less of it lies before the match (its `evidence_to_end` term), so for a one-symbol STM patterns that start with the symbol rank first, other things equal; `onset_alignment` reports the position and is not a term of `potential`.
-2. **Alphanumeric Sorting**: Symbols are sorted within each event when the session's `sort_symbols` is true (the default). `sort_symbols` is per session, set directly or derived from `use_token_matching` (character-level sessions get `false` and keep the observed order). It is resolved per request in `ObservationProcessor.process_observation` and passed to the symbol processing as an argument, never stored on the processor, which every session of a node shares. Event order is part of a pattern's SHA1, so the same events learned with and without sorting are different patterns.
+2. **Alphanumeric Sorting**: Symbols are sorted within each event when the node's `sort_symbols` is true (the default). `sort_symbols` is per node, set with `POST /sessions/{session_id}/node-config` and stored in ClickHouse `kato.node_config`; a node used with character-level matching sets it `false` to keep the observed order. It is read per request in `ObservationProcessor.process_observation` from the node configuration and passed to the symbol processing as an argument, never stored on the processor, which every session of a node shares. Event order is part of a pattern's SHA1, so the same events learned with and without sorting are different patterns.
 3. **Deterministic**: Same inputs → same outputs (always)
 4. **Session Isolation**: Each session has isolated STM, shared LTM per node_id
 5. **Config-as-Parameter**: Configuration passed as parameters (not mutated)

@@ -86,7 +86,7 @@ DEFAULT = 5
 def test_node_config_reports_the_default_until_set(live_stack):
     session = live_stack.session(new_node("test_persnode"))
     config = _node_config(session)
-    expect_fixed("PERS-NODE", (config["max_persistence"], config["source"]) == (DEFAULT, "default"),
+    expect_fixed("PERS-NODE", (config["max_persistence"], config["sources"]["max_persistence"]) == (DEFAULT, "default"),
                  f"a node that set nothing reported {config}")
 
 
@@ -115,7 +115,7 @@ def test_a_session_value_does_not_trim_the_stored_window(live_stack, persistence
 def test_a_learn_keeps_the_nodes_own_maximum(live_stack):
     node = new_node("test_persnode")
     session = live_stack.session(node)
-    assert _set_node_max(session, 8)["source"] == "node"
+    assert _set_node_max(session, 8)["sources"]["max_persistence"] == "node"
     pattern = _learn(session, "p", range(10))
     assert _window(live_stack, node, pattern) == _entries(range(10))[-8:]
 
@@ -169,14 +169,14 @@ def test_null_returns_the_node_to_the_default(live_stack):
     session = live_stack.session(new_node("test_persnode"))
     _set_node_max(session, 9)
     config = _set_node_max(session, None)
-    assert (config["max_persistence"], config["source"]) == (DEFAULT, "default")
+    assert (config["max_persistence"], config["sources"]["max_persistence"]) == (DEFAULT, "default")
 
 
 def test_the_maximum_is_shared_by_every_session_of_the_node(live_stack):
     node = new_node("test_persnode")
     _set_node_max(live_stack.session(node), 7)
     assert _node_config(live_stack.session(node))["max_persistence"] == 7
-    assert _node_config(live_stack.session(new_node("test_persnode")))["source"] == "default"
+    assert _node_config(live_stack.session(new_node("test_persnode")))["sources"]["max_persistence"] == "default"
 
 
 @pytest.mark.parametrize("value", [0, 101, "five"])
@@ -214,7 +214,7 @@ def test_clear_all_keeps_the_nodes_value(live_stack):
     resp = session.stack.http.post(session.url("/clear-all"), timeout=60)
     assert resp.status_code == 200, resp.text
     config = _node_config(session)
-    expect_fixed("PERS-NODE", (config["max_persistence"], config["source"]) == (9, "node"),
+    expect_fixed("PERS-NODE", (config["max_persistence"], config["sources"]["max_persistence"]) == (9, "node"),
                  f"clear-all changed the node's value: {config}")
 
 

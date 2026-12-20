@@ -11,6 +11,7 @@ from itertools import chain
 from os import environ
 from typing import Any, Dict, List, Set
 
+from kato.config.settings import get_settings
 from kato.exceptions import StorageError
 from kato.filters.base import PatternFilter
 from kato.filters.recall_bounds import build_pattern_query, compute_recall_bound
@@ -323,7 +324,7 @@ class FilterPipelineExecutor:
             })
 
             # Log metrics if enabled
-            if self.config.enable_filter_metrics:
+            if get_settings().processing.enable_filter_metrics:
                 logger.debug(
                     f"Filter '{filter_name}': {candidate_count} candidates ({stage_time:.1f}ms)"
                 )

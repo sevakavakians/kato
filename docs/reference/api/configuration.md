@@ -30,7 +30,6 @@ POST /sessions/{session_id}/config
     "recall_threshold": 0.5,
     "max_predictions": 100,
     "use_token_matching": true,
-    "sort_symbols": true,
     "max_pattern_length": 10,
     "stm_mode": "CLEAR",
     "persistence": 5
@@ -58,7 +57,14 @@ identity field such as `node_id`, anything else) is ignored and listed in
 **Errors**:
 
 - `404 Not Found`: Session not found
-- `400 Bad Request`: a configuration value outside its permitted range
+- `400 Bad Request`: a configuration value outside its permitted range, or a
+  key that is not a session setting: `sort_symbols`, `sort`, `vector_event_mode`
+  and `vector_search_limit` (node values, set with
+  [node-config](../../users/api-reference.md#node-configuration)), `indexer_type`
+  (not a setting: a node stores its vectors in its Qdrant collection and matches
+  them by nearest-neighbour search) and `enable_filter_metrics` (a server
+  setting, `ENABLE_FILTER_METRICS`). `validation_errors` names each key and
+  where it is set.
 - `503 Service Unavailable`: the session could not be saved; retry
 
 **Example**:
@@ -94,12 +100,8 @@ GET /sessions/{session_id}/config
     "persistence": 5,
     "recall_threshold": 0.6,
     "stm_mode": "CLEAR",
-    "indexer_type": "VI",
-    "vector_event_mode": "neighbors_plus_self",
-    "vector_search_limit": 3,
     "return_vector_search_results": false,
     "max_predictions": 100,
-    "sort_symbols": true,
     "process_predictions": true,
     "use_token_matching": true,
     "fuzzy_token_threshold": 0.0,
@@ -112,11 +114,13 @@ GET /sessions/{session_id}/config
     "minhash_rows": 5,
     "minhash_num_hashes": 100,
     "bloom_false_positive_rate": 0.01,
-    "max_candidates_per_stage": 100000,
-    "enable_filter_metrics": true
+    "max_candidates_per_stage": 100000
   }
 }
 ```
+
+`persistence` is the session's own value when it set one, otherwise its node's
+`max_persistence`.
 
 **Errors**:
 
@@ -153,13 +157,9 @@ curl http://localhost:8000/sessions/$SESSION_ID/config
 
 | Parameter | Type | Range | Default | Description |
 |-----------|------|-------|---------|-------------|
-| `indexer_type` | string | VI | VI | Vector indexer. `VI` (the only one) stores the node's vectors in Qdrant and matches them by nearest-neighbour search; any other value is refused with a 400 |
-| `vector_event_mode` | string | neighbors_plus_self\|self_only | neighbors_plus_self | Symbols a vector observation emits (see [Vector modes](../../users/vector-modes.md)) |
-| `vector_search_limit` | integer | 1-100 | 3 | Nearest-neighbour IDs retrieved per vector; changes learned pattern identities |
 | `return_vector_search_results` | boolean | true\|false | false | Include vector search diagnostics in observation responses |
 | `max_predictions` | integer | 1-10000 | 100 | Maximum predictions to return |
-| `sort_symbols` | boolean | true\|false | true | Sort symbols alphanumerically |
-| `use_token_matching` | boolean | true\|false | true | Token-level (true) vs character-level (false) |
+| `use_token_matching` | boolean | true\|false | true | Token-level (true) vs character-level (false). Selects the algorithm only; character-level matching belongs on a node with `sort_symbols` false |
 | `fuzzy_token_threshold` | float | 0.0-1.0 | 0.0 | Fuzzy token matching threshold (0.0=disabled) |
 | `process_predictions` | boolean | true\|false | true | Whether to process predictions |
 | `rank_sort_algo` | string | See [Session Config](../session-configuration.md#prediction-ranking) | potential | Prediction ranking metric |
@@ -177,7 +177,16 @@ curl http://localhost:8000/sessions/$SESSION_ID/config
 | `minhash_num_hashes` | integer | 100 | Total MinHash signature size |
 | `bloom_false_positive_rate` | float | 0.01 | Bloom filter FPR |
 | `max_candidates_per_stage` | integer | 100000 | Safety limit per filter stage |
-| `enable_filter_metrics` | boolean | true | Log filter timing/counts |
+
+Filter timing and counts are logged when the server setting `ENABLE_FILTER_METRICS` is true (the default).
+
+### Node Configuration
+
+`max_persistence`, `sort_symbols`, `vector_event_mode` and `vector_search_limit`
+shape what a node stores, so they are set per node with
+`POST /sessions/{session_id}/node-config` and every session of the node uses
+them. See [Node Configuration](../../users/api-reference.md#node-configuration)
+and [Vector modes](../../users/vector-modes.md).
 
 **See**: [../session-configuration.md](../session-configuration.md) for complete reference.
 
@@ -212,9 +221,7 @@ curl -X POST http://localhost:8000/sessions \
     "persistence": 5,
     "recall_threshold": 0.5,
     "stm_mode": "CLEAR",
-    "indexer_type": "VI",
     "max_predictions": 100,
-    "sort_symbols": true,
     "process_predictions": true,
     "use_token_matching": true,
     "fuzzy_token_threshold": 0.0,
@@ -227,41 +234,29 @@ curl -X POST http://localhost:8000/sessions \
     "minhash_rows": 5,
     "minhash_num_hashes": 100,
     "bloom_false_positive_rate": 0.01,
-    "max_candidates_per_stage": 100000,
-    "enable_filter_metrics": true
+    "max_candidates_per_stage": 100000
   }
 }
 ```
 
-**Note**: Response now includes all configuration parameters with effective values (session overrides + defaults).
+**Note**: The response includes all configuration parameters with effective values (session overrides + defaults).
 
 ---
 
-## Auto-Toggling: sort_symbols and use_token_matching
+## Matching Mode and Symbol Order
 
-KATO automatically syncs `sort_symbols` with `use_token_matching` for correct behavior:
+`use_token_matching` is a session setting and selects the matching algorithm
+only. Symbol order is the node's `sort_symbols`:
 
-**Token-level matching** requires sorted symbols:
-```json
-{
-  "use_token_matching": true  // Auto-sets sort_symbols=true
-}
-```
+- **Token-level matching** (`use_token_matching: true`, the default) compares
+  sorted symbols: use it on a node with `sort_symbols` true, the default.
+- **Character-level matching** (`use_token_matching: false`) compares events as
+  observed: use it on a node that sets `sort_symbols` false.
 
-**Character-level matching** requires unsorted symbols:
-```json
-{
-  "use_token_matching": false  // Auto-sets sort_symbols=false
-}
-```
-
-**Warning**: If you manually set conflicting values, KATO logs a warning but uses your values:
-
-```json
-{
-  "use_token_matching": true,
-  "sort_symbols": false  // ⚠️ MISMATCH WARNING
-}
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"sort_symbols": false}'
 ```
 
 ---
@@ -333,13 +328,13 @@ For continuous learning from streaming data:
 
 ### Document Analysis Mode
 
-For character-level similarity on text chunks:
+For character-level similarity on text chunks, on a node that sets
+`sort_symbols` false:
 
 ```json
 {
   "config": {
     "use_token_matching": false,
-    "sort_symbols": false,
     "recall_threshold": 0.5,
     "max_predictions": 100,
     "rank_sort_algo": "potential"
@@ -482,17 +477,11 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
 ### 1. Choose Matching Mode Appropriately
 
 ```python
-# Token-level: Discrete events, exact matching
-{
-  "use_token_matching": True,
-  "sort_symbols": True
-}
+# Token-level: Discrete events, exact matching (node sort_symbols: True, the default)
+{"use_token_matching": True}
 
-# Character-level: Text similarity, fuzzy matching
-{
-  "use_token_matching": False,
-  "sort_symbols": False
-}
+# Character-level: Text similarity, fuzzy matching (node sort_symbols: False)
+{"use_token_matching": False}
 ```
 
 ### 2. Tune recall_threshold for Use Case

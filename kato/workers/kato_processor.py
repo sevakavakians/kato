@@ -5,7 +5,17 @@ from multiprocessing import cpu_count
 from typing import TYPE_CHECKING
 
 from kato import resolve_log_level
-from kato.config.session_config import SessionConfiguration
+from kato.config.session_config import (
+    DEFAULT_MAX_PATTERN_LENGTH,
+    DEFAULT_MAX_PREDICTIONS,
+    DEFAULT_PROCESS_PREDICTIONS,
+    DEFAULT_RANK_SORT_ALGO,
+    DEFAULT_RECALL_THRESHOLD,
+    DEFAULT_STM_MODE,
+    DEFAULT_USE_TOKEN_MATCHING,
+    NODE_DEFAULT_SORT_SYMBOLS,
+    SessionConfiguration,
+)
 from kato.config.settings import get_settings
 from kato.storage.vector_staging import VectorStaging
 from kato.workers.memory_manager import MemoryManager
@@ -51,16 +61,15 @@ class KatoProcessor:
         minimal_manifest = {
             'name': self.name,
             'kb_id': self.id,
-            # Use settings defaults for processor initialization
-            'indexer_type': settings.processing.indexer_type,
-            'sort': settings.processing.sort_symbols,
-            'process_predictions': settings.processing.process_predictions,
-            'max_pattern_length': settings.learning.max_pattern_length,
-            'recall_threshold': settings.learning.recall_threshold,
-            'max_predictions': settings.processing.max_predictions,
-            'use_token_matching': settings.processing.use_token_matching,
-            'stm_mode': settings.learning.stm_mode,
-            'rank_sort_algo': settings.processing.rank_sort_algo
+            # The session and node defaults; each request passes its own.
+            'sort': NODE_DEFAULT_SORT_SYMBOLS,
+            'process_predictions': DEFAULT_PROCESS_PREDICTIONS,
+            'max_pattern_length': DEFAULT_MAX_PATTERN_LENGTH,
+            'recall_threshold': DEFAULT_RECALL_THRESHOLD,
+            'max_predictions': DEFAULT_MAX_PREDICTIONS,
+            'use_token_matching': DEFAULT_USE_TOKEN_MATCHING,
+            'stm_mode': DEFAULT_STM_MODE,
+            'rank_sort_algo': DEFAULT_RANK_SORT_ALGO
         }
 
         self.vector_processor = VectorProcessor(self.procs_for_searches, **minimal_manifest)
@@ -88,7 +97,7 @@ class KatoProcessor:
             self.vector_processor, self.pattern_processor,
             self.memory_manager, self.pattern_operations,
             self.pattern_processor.sort, self.pattern_processor.max_pattern_length,
-            settings.processing.process_predictions
+            DEFAULT_PROCESS_PREDICTIONS
         )
 
         logger.info(f" {self.name}-{self.id} kato processor, ready!")

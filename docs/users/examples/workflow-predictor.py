@@ -37,13 +37,18 @@ class WorkflowPredictor:
                 "config": {
                     "recall_threshold": 0.5,  # Strict matching
                     "max_predictions": 5,
-                    "sort_symbols": False  # Preserve order
                 }
             }
         )
         response.raise_for_status()
         data = response.json()
         self.session_id = data['session_id']
+        # Keep each step's observed order: sort_symbols is a node setting,
+        # shared by every session of the node.
+        requests.post(
+            f"{self.base_url}/sessions/{self.session_id}/node-config",
+            json={"sort_symbols": False},
+        ).raise_for_status()
         print(f"✓ Session created for workflow: {workflow_name}")
         return self.session_id
 

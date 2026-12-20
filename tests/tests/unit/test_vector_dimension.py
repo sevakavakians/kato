@@ -41,7 +41,6 @@ DIMENSION_KEY = 'node:vector_dimension'
 def make_processor(redis=None, collection_dimension=None):
     """A VectorProcessor as one uvicorn worker holds it, over shared Redis."""
     processor = VectorProcessor.__new__(VectorProcessor)
-    processor.indexer_type = 'VI'
     processor.vector_indexer = Mock()
     processor.vector_indexer.expected_dimension.return_value = collection_dimension
     processor.vector_indexer.findNearestPoints.return_value = []

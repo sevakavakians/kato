@@ -471,8 +471,8 @@ def _learn_vectors(session_id, *vectors):
 def test_purge_deletes_only_vectors_no_remaining_pattern_uses():
     """A purged pattern's vectors leave Qdrant unless another pattern names them."""
     session_id, node_id = _create_session()
-    requests.post(f"{_base_url()}/sessions/{session_id}/config",
-                  json={"config": {"vector_event_mode": "self_only"}},
+    requests.post(f"{_base_url()}/sessions/{session_id}/node-config",
+                  json={"vector_event_mode": "self_only"},
                   timeout=15).raise_for_status()
 
     shared = [1.0, 0.0, 0.0, 0.0]

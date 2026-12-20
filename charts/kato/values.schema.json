@@ -98,8 +98,7 @@
         "limitConcurrency": {"type": "integer", "minimum": 1},
         "logLevel": {"type": "string", "enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]},
         "logFormat": {"type": "string", "enum": ["json", "human"]},
-        "stmMode": {"type": "string", "enum": ["CLEAR", "ROLLING"]},
-        "recallThreshold": {"type": "number", "minimum": 0.0, "maximum": 1.0}
+        "enableFilterMetrics": {"type": "boolean"}
       }
     }
   }

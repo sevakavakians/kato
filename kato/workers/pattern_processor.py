@@ -263,7 +263,6 @@ class PatternProcessor:
             jaccard_min_overlap=2,
             recall_threshold=self.recall_threshold,
             use_token_matching=self.use_token_matching,
-            enable_filter_metrics=True
         )
 
         # Add hybrid params to searcher

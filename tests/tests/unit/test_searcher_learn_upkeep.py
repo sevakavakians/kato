@@ -22,7 +22,7 @@ def searcher(monkeypatch):
         kb_id='test_learn_upkeep',
         max_predictions=10,
         recall_threshold=0.1,
-        session_config=SimpleNamespace(filter_pipeline=[], enable_filter_metrics=False),
+        session_config=SimpleNamespace(filter_pipeline=[]),
         clickhouse_client=object(),
         redis_client=None,
     )

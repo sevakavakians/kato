@@ -83,7 +83,6 @@ curl -X POST http://localhost:8000/sessions \
     "persistence": 5,
     "recall_threshold": 0.1,
     "max_predictions": 50,
-    "sort_symbols": true,
     "use_token_matching": true,
     "stm_mode": "CLEAR",
     "rank_sort_algo": "potential"
@@ -136,7 +135,7 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/observe \
 `stm_length` is the number of events now in short-term memory. `unique_id`
 names this observation.
 
-**Note**: Strings are sorted alphabetically within each event (the session's
+**Note**: Strings are sorted alphabetically within each event (the node's
 `sort_symbols`, on by default). Step 4 shows it: `["shower", "get_dressed"]` is
 stored as `["get_dressed", "shower"]`.
 

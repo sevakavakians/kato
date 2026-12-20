@@ -284,7 +284,7 @@ Direct string observations (most common):
 ```
 
 **Behavior**:
-- Sorted alphanumerically if `sort_symbols=true` (default with token matching)
+- Sorted alphanumerically when the node's `sort_symbols` is true (the default)
 - Exact string matching in pattern recognition
 
 ### Vector Embeddings
@@ -385,14 +385,17 @@ If `max_pattern_length > 0`, KATO automatically learns when STM reaches that len
 ## Symbol Sorting
 
 KATO can sort symbols within each event for deterministic pattern matching.
+Sorting is the node's `sort_symbols` (default true), set with
+`POST /sessions/{session_id}/node-config` and shared by every session of the
+node; matching is the session's `use_token_matching`.
 
 **Token-Level Matching** (`use_token_matching=true`):
-- Requires `sort_symbols=true`
+- Use on a node with `sort_symbols=true`
 - Symbols sorted alphanumerically
 - Fast exact matching (9x faster than character-level)
 
 **Character-Level Matching** (`use_token_matching=false`):
-- Requires `sort_symbols=false`
+- Use on a node with `sort_symbols=false`
 - Symbols unsorted (preserves order)
 - Fuzzy string matching (for document chunks)
 

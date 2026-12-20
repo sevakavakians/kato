@@ -167,44 +167,35 @@ def _config_from_update(base_url, config):
 @pytest.mark.parametrize("config", [
     {"use_token_matching": False},
     {"use_token_matching": True},
-    {"sort_symbols": False},
-    {"sort_symbols": True},
-    {"use_token_matching": False, "sort_symbols": True},
-    {"use_token_matching": True, "sort_symbols": False},
 ])
-def test_create_and_update_agree_on_matching_pair(config):
-    """The same request body must configure a session identically either way.
-
-    `use_token_matching` and `sort_symbols` are linked: supplying one derives the
-    other. That derivation lived only in the config-update endpoint, so
-    `{"use_token_matching": false}` produced sort_symbols=false via
-    POST /sessions/{id}/config and sort_symbols=true via POST /sessions -- the
-    latter being character-level matching over sorted symbols, which is not a
-    combination anyone asks for on purpose.
-
-    Parametrised over every combination of the pair rather than just the broken
-    one, so a future change cannot fix this case by diverging on another.
-    """
+def test_create_and_update_agree_on_use_token_matching(config):
+    """The same request body configures a session identically either way, and
+    use_token_matching changes no other field (event order is the node's)."""
     base_url = _get_base_url()
     created = _config_from_create(base_url, config)
     updated = _config_from_update(base_url, config)
-
-    pair = ("use_token_matching", "sort_symbols")
-    assert {k: created[k] for k in pair} == {k: updated[k] for k in pair}, (
-        f"create and update disagree for {config}: "
-        f"create={ {k: created[k] for k in pair} } update={ {k: updated[k] for k in pair} }"
-    )
+    assert created == updated, f"create and update disagree for {config}: {created} vs {updated}"
+    assert created["use_token_matching"] is config["use_token_matching"]
+    assert "sort_symbols" not in created
 
 
-def test_explicit_pair_survives_both_endpoints():
-    """A deliberately mismatched pair is kept, not silently corrected.
-
-    The combination is occasionally intentional, and rewriting it would make the
-    configuration a session reports differ from what the caller asked for.
-    """
+@pytest.mark.parametrize("key, value", [
+    ("sort_symbols", False), ("sort", True), ("vector_event_mode", "self_only"),
+    ("vector_search_limit", 10), ("indexer_type", "VI"), ("enable_filter_metrics", False),
+])
+def test_create_and_update_refuse_node_and_server_values(key, value):
+    """A node value (or a field that is not a session setting) is refused with a
+    400 naming it, by both endpoints."""
     base_url = _get_base_url()
-    config = {"use_token_matching": False, "sort_symbols": True}
-    for source in (_config_from_create, _config_from_update):
-        got = source(base_url, config)
-        assert got["use_token_matching"] is False
-        assert got["sort_symbols"] is True
+    created = requests.post(f"{base_url}/sessions", json={
+        "node_id": f"test_{uuid.uuid4().hex[:8]}", "config": {key: value}, "ttl_seconds": 60})
+    assert created.status_code == 400, created.text
+    assert key in created.json()["detail"]["validation_errors"]
+
+    session_id = _create_session(base_url)
+    try:
+        updated = requests.post(f"{base_url}/sessions/{session_id}/config", json={"config": {key: value}})
+        assert updated.status_code == 400, updated.text
+        assert key in updated.json()["detail"]["validation_errors"]
+    finally:
+        requests.delete(f"{base_url}/sessions/{session_id}")

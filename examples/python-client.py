@@ -73,8 +73,9 @@ class KATOClient:
             - 0 = manual learning only
             - N > 0 = auto-learn after N observations
 
-        persistence: int (1-100, default=5)
-            - Rolling window size for emotive values per pattern
+        persistence: int (1-100, default=the node maximum)
+            - How many of each pattern's newest emotive entries predictions
+              average, capped at the node maximum (update_node_config)
 
         recall_threshold: float (0.0-1.0, default=0.1)
             - Pattern matching threshold (0.1=permissive, 0.9=strict)
@@ -83,30 +84,18 @@ class KATOClient:
             - 'CLEAR': STM cleared after auto-learn
             - 'ROLLING': STM maintained as sliding window
 
-        indexer_type: str ('VI', the only indexer; default='VI')
-            - Vector indexer: Qdrant nearest-neighbour search. Other values get a 400
-
-        vector_search_limit: int (1-100, default=3)
-            - Nearest vector neighbours retrieved per observed vector
-            - The neighbour IDs become STM symbols, so this changes the
-              identity of patterns learned from vector input
-
-        vector_event_mode: str ('neighbors_plus_self' or 'self_only',
-                                default='neighbors_plus_self')
-            - Whether a vector's event holds its neighbours plus itself,
-              or only itself
-
         return_vector_search_results: bool (default=False)
             - Include request-local vector search diagnostics in responses
 
         max_predictions: int (1-10000, default=100)
             - Maximum number of predictions to return
 
-        sort_symbols: bool (default=True)
-            - Whether to sort symbols alphabetically within events
-
         process_predictions: bool (default=True)
             - Whether to process predictions
+
+        Node values (sort_symbols, vector_event_mode, vector_search_limit,
+        max_persistence) are shared by every session of the node: set them
+        with update_node_config().
 
         auto_recreate_session: bool (default=True)
             - Automatically recreate session on 404 errors
@@ -199,15 +188,11 @@ class KATOClient:
         ttl_seconds: int | None = None,
         # Configuration parameters with defaults from KATO settings
         max_pattern_length: int = 0,
-        persistence: int = 5,
+        persistence: int | None = None,
         recall_threshold: float = 0.1,
         stm_mode: str = 'CLEAR',
-        indexer_type: str = 'VI',
-        vector_search_limit: int = 3,
-        vector_event_mode: str = 'neighbors_plus_self',
         return_vector_search_results: bool = False,
         max_predictions: int = 100,
-        sort_symbols: bool = True,
         process_predictions: bool = True,
         # Retry configuration
         auto_recreate_session: bool = True,
@@ -225,17 +210,12 @@ class KATOClient:
             metadata: Optional session metadata
             ttl_seconds: Session TTL in seconds (default: 3600)
             max_pattern_length: Auto-learn after N observations (0=manual, default: 0)
-            persistence: Rolling window size for emotives (1-100, default: 5)
+            persistence: Emotive entries predictions average (1-100, default: the node maximum)
             recall_threshold: Pattern matching threshold (0.0-1.0, default: 0.1)
             stm_mode: STM mode 'CLEAR' or 'ROLLING' (default: 'CLEAR')
-            indexer_type: Vector indexer type (default: 'VI')
-            vector_search_limit: Nearest vector neighbours per vector (1-100, default: 3)
-            vector_event_mode: 'neighbors_plus_self' or 'self_only'
-                    (default: 'neighbors_plus_self')
             return_vector_search_results: Include vector search diagnostics
                     in responses (default: False)
             max_predictions: Max predictions to return (1-10000, default: 100)
-            sort_symbols: Sort symbols alphabetically (default: True)
             process_predictions: Enable prediction processing (default: True)
             auto_recreate_session: Auto-recreate the session when KATO answers that
                     it is not found or expired (default: True). Other 404s are
@@ -277,24 +257,16 @@ class KATOClient:
         config = {}
         if max_pattern_length != 0:
             config['max_pattern_length'] = max_pattern_length
-        if persistence != 5:
+        if persistence is not None:
             config['persistence'] = persistence
         if recall_threshold != 0.1:
             config['recall_threshold'] = recall_threshold
         if stm_mode != 'CLEAR':
             config['stm_mode'] = stm_mode
-        if indexer_type != 'VI':
-            config['indexer_type'] = indexer_type
-        if vector_search_limit != 3:
-            config['vector_search_limit'] = vector_search_limit
-        if vector_event_mode != 'neighbors_plus_self':
-            config['vector_event_mode'] = vector_event_mode
         if return_vector_search_results is not False:
             config['return_vector_search_results'] = return_vector_search_results
         if max_predictions != 100:
             config['max_predictions'] = max_predictions
-        if sort_symbols is not True:
-            config['sort_symbols'] = sort_symbols
         if process_predictions is not True:
             config['process_predictions'] = process_predictions
 
@@ -850,15 +822,11 @@ class KATOClient:
 
         Available configuration parameters:
             - max_pattern_length: int (0+) - Auto-learn after N observations
-            - persistence: int (1-100) - Rolling window size for emotives
+            - persistence: int (1-100) - Emotive entries predictions average (capped at the node maximum)
             - recall_threshold: float (0.0-1.0) - Pattern matching threshold
             - stm_mode: str - STM mode 'CLEAR' or 'ROLLING'
-            - indexer_type: str - Vector indexer type
-            - vector_search_limit: int (1-100) - Nearest vector neighbours per vector
-            - vector_event_mode: str - 'neighbors_plus_self' or 'self_only'
             - return_vector_search_results: bool - Include vector search diagnostics
             - max_predictions: int (1-10000) - Max predictions to return
-            - sort_symbols: bool - Sort symbols alphabetically
             - process_predictions: bool - Enable prediction processing
             - use_token_matching: bool - Token-level vs character-level matching
 
@@ -891,6 +859,33 @@ class KATOClient:
         # recreation re-applies it instead of reverting to constructor values.
         self._session_config = {**self._session_config, **config}
         return result
+
+    def get_node_config(self) -> Dict[str, Any]:
+        """The configuration of this session's node, shared by all its sessions.
+
+        Returns max_persistence, sort_symbols, vector_event_mode and
+        vector_search_limit as in effect, and `sources`: per field, 'node'
+        when the node set it and 'default' when it uses the default.
+        """
+        return self._request('GET', f'/sessions/{self._session_id}/node-config')
+
+    def update_node_config(self, config: Dict[str, Any]) -> Dict[str, Any]:
+        """Set fields of the node's configuration; the fields not sent keep their value.
+
+        These values shape what the node stores, so they apply to every session
+        of the node and outlive this one. None resets a field to its default.
+
+            - max_persistence: int (1-100, default 5) - Emotive entries each pattern keeps
+            - sort_symbols: bool (default True) - Sort the symbols within each event.
+              Event order is part of a pattern's name; character-level matching
+              needs the observed order (False)
+            - vector_event_mode: 'neighbors_plus_self' (default) or 'self_only'
+            - vector_search_limit: int (1-100, default 3) - Nearest vectors per vector event
+
+        Example:
+            >>> client.update_node_config({'sort_symbols': False})
+        """
+        return self._request('POST', f'/sessions/{self._session_id}/node-config', data=config)
 
     def get_pattern(
         self,

@@ -20,10 +20,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   abbreviates vectors over 1000 values, so distinct vectors shared a name and
   one Qdrant point, while the int and float forms of one vector did not. Names
   now hash the vector's shape and exact float64 values.
-- **A session's `sort_symbols` takes effect.** It was stored but never read:
-  every session's events were sorted. Sessions with `sort_symbols: false`
-  (including character-level sessions, `use_token_matching: false`) now keep
-  the observed order.
+- **Configuration has three scopes: server, session and node.** Server
+  settings are only operational (connections, workers, timeouts, logging,
+  `SESSION_TTL`, `SESSION_AUTO_EXTEND`, `KATO_USE_FAST_MATCHING`) plus the new
+  `ENABLE_FILTER_METRICS` (default true: log the filter pipeline's per-stage
+  timing and candidate counts). How a session learns and predicts is set per
+  session, and what a node stores per node.
+  - **KATO refuses to start** when any of these is set as an environment
+    variable or in a `KATO_CONFIG_FILE` `learning` or `processing` section:
+    `MAX_PATTERN_LENGTH`, `STM_MODE`, `RECALL_THRESHOLD`, `MAX_PREDICTIONS`,
+    `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO`, `KATO_USE_TOKEN_MATCHING` (or
+    `USE_TOKEN_MATCHING`), `KATO_FUZZY_TOKEN_THRESHOLD` (or
+    `FUZZY_TOKEN_THRESHOLD`) (session values), `PERSISTENCE` and
+    `SORT_SYMBOLS` (node values) and `INDEXER_TYPE` (not a setting). The error,
+    "These are not server settings. Unset them to start KATO: ...", names each
+    one and where it is set. The session defaults are fixed: `max_pattern_length`
+    0, `stm_mode` CLEAR, `recall_threshold` 0.1, `max_predictions` 100,
+    `process_predictions` true, `rank_sort_algo` potential,
+    `use_token_matching` true, `fuzzy_token_threshold` 0.0.
+  - **Node configuration** (`GET`/`POST /sessions/{id}/node-config`) holds
+    `max_persistence` (1-100, default 5), `sort_symbols` (default true),
+    `vector_event_mode` (`neighbors_plus_self`, the default, or `self_only`)
+    and `vector_search_limit` (1-100, default 3). They decide what the node
+    stores (event order and vector symbols are part of a pattern's name), so
+    every session of the node uses them. A POST changes only the fields sent
+    (unknown fields are a 422) and `null` resets a field to its default. The
+    response gives the four values and `sources` (per field, `"node"` or
+    `"default"`). The values are stored in ClickHouse `kato.node_config`
+    (new columns `sort_symbols`, `vector_event_mode`, `vector_search_limit`;
+    KATO adds them to an existing table at startup), and clear-all keeps them.
+    The node's `sort_symbols` takes effect on every observation: a node with
+    `sort_symbols` false keeps the observed order.
+  - **A session config refuses node and server keys.** Session create and
+    config update answer 400, with `validation_errors` naming the key and where
+    it is set, for `sort_symbols`, `sort`, `vector_event_mode`,
+    `vector_search_limit` (node values), `indexer_type` (not a setting: a node
+    stores its vectors in its Qdrant collection and matches them by
+    nearest-neighbour search) and `enable_filter_metrics` (a server setting).
+    Stored sessions holding those keys still load, without them.
+  - **`use_token_matching` selects the matching algorithm only.** It no longer
+    sets `sort_symbols`; a node used with character-level matching sets
+    `sort_symbols` false.
+  - **The compose files, `deployment/.env.example` and the Helm chart** no
+    longer pass or list the moved variables. The chart drops the values
+    `kato.maxPatternLength`, `kato.recallThreshold`, `kato.stmMode`,
+    `kato.maxPredictions`, `kato.useTokenMatching` and `kato.rankSortAlgo`,
+    and sets `ENABLE_FILTER_METRICS` from the new `kato.enableFilterMetrics`
+    (default true); both compose files pass `ENABLE_FILTER_METRICS`.
 - **The root `GET /percept-data` and `GET /cognition-data` are removed**, and
   so is `GET /sessions/test/{id}`. The root routes returned hard-coded empty
   data: the node-level state they once read was shared by every session on
@@ -45,12 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   INFO keeps startup, lifecycle, operations and errors. Without `REDIS_URL`,
   KATO logs one WARNING that sessions are per worker instead of an ERROR with
   a stack trace.
-- **`sort_symbols` must be a boolean**, on session create and config update.
-- **`indexer_type` accepts only `VI`**, the one vector indexer KATO has
-  (Qdrant nearest-neighbour search). `LSH`, `ANNOY` and `FAISS` were accepted
-  and ignored: the session went on using `VI`. They now get a 400 naming
-  `indexer_type`, on session create and config update. The setting stays,
-  so other indexers can be added.
+- **`indexer_type` and `INDEXER_TYPE` are removed.** KATO has one vector
+  indexer (Qdrant nearest-neighbour search); `LSH`, `ANNOY` and `FAISS` were
+  accepted and ignored. A session config that sends `indexer_type` gets a 400
+  naming it, and `INDEXER_TYPE` stops KATO at startup.
 
 - **Monitoring responses changed shape** (the fields kato-dashboard reads keep
   their names and units):
@@ -80,9 +121,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Vectors**: patterns learned before 9.0 keep their old vector names.
   Matching through nearest neighbours still finds them; a self-only match
   does not, and re-learning such a pattern creates a new one.
-- **`sort_symbols: false` sessions**: the same events now learn under a new
-  pattern name (unsorted), so frequencies of patterns those sessions learned
-  before the upgrade do not continue.
+- **Moved settings**: unset `MAX_PATTERN_LENGTH`, `STM_MODE`,
+  `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`,
+  `RANK_SORT_ALGO`, `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD`,
+  `SORT_SYMBOLS` and `INDEXER_TYPE` (and their `learning`/`processing` keys in
+  a config file) before starting 9.0, or KATO refuses to start. Clients that
+  relied on a server value send it in their session config instead. Helm
+  users drop the removed `kato.*` values; the chart ignores them.
+- **Node values**: set them once per node with
+  `POST /sessions/{session_id}/node-config` where the defaults do not fit. In
+  particular, a node whose patterns were learned unsorted, or that is used
+  with character-level matching (`use_token_matching: false`), sets
+  `sort_symbols` false; a node learned with another `vector_search_limit` or
+  `vector_event_mode` sets that value. Until then the node uses the defaults,
+  and the same events learn under a new pattern name, so frequencies of
+  patterns learned before do not continue.
+- **Session configs**: clients stop sending `sort_symbols`, `sort`,
+  `vector_event_mode`, `vector_search_limit`, `indexer_type` and
+  `enable_filter_metrics`, which a session config refuses with a 400.
 - **`PERSISTENCE`**: unset it (environment, `.env`, compose file or
   `learning.persistence` in a config file) before starting 9.0, or KATO
   refuses to start. A deployment that ran with a value other than 5 sets it
@@ -140,12 +196,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CONNECTION_POOL_SIZE`, `KATO_USE_FAST_MATCHING`, `LOG_FORMAT`, `LOG_OUTPUT`
   and `ENVIRONMENT`, and hard-coded `LOG_LEVEL`, `SESSION_TTL`,
   `SESSION_AUTO_EXTEND` and `REQUEST_TIMEOUT`, so setting any of them in `.env`
-  did nothing. Both files now pass them. One not set in `.env` stays as before:
-  the compose file's value, or KATO's own default. `SERVICE_NAME` and the store
-  addresses stay fixed in the compose files. `deployment/.env.example` now
-  names `SORT_SYMBOLS` (the server's setting; it ignores `SORT`), drops
-  `KATO_BATCH_SIZE` (nothing reads it), and no longer lists the store
-  addresses as settings.
+  did nothing. Both files now pass the server settings among them (the others
+  are session and node values, which are not passed and stop startup when
+  set). One not set in `.env` stays as before: the compose file's value, or
+  KATO's own default. `SERVICE_NAME` and the store addresses stay fixed in the
+  compose files. `deployment/.env.example` drops `KATO_BATCH_SIZE` (nothing
+  reads it), and no longer lists the store addresses as settings.
 - **The example Python client recreates its session only when KATO says the
   session is gone.** `examples/python-client.py` treated every `404` as an
   expired session, so `get_pattern()` for an unknown ID, or
@@ -218,8 +274,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     stored window to it, whatever the learning session's `persistence`. It is
     5 unless the node sets its own with the new
     `POST /sessions/{id}/node-config` `{"max_persistence": N}` (1-100; `null`
-    resets it to 5); `GET /sessions/{id}/node-config` reports it and its
-    `source` (`"node"` when the node set it, `"default"` when it uses 5). It
+    resets it to 5); `GET /sessions/{id}/node-config` reports it, and its
+    entry in `sources` is `"node"` when the node set it and `"default"` when
+    it uses 5. It
     applies to every session of the node_id and outlives sessions.
   - The node value is stored in ClickHouse, in the new `kato.node_config`
     table (`ReplacingMergeTree(version)` ordered by `kb_id`; the newest
@@ -243,10 +300,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     lower keeps its older entries.
   - Nodes and sessions that set neither keep the window of 5 they had with
     the default `PERSISTENCE`.
-- **An unsupported `INDEXER_TYPE` stops KATO at startup** with an error naming
-  the setting. Any value but `VI` (a typo like `vi` included) was accepted
-  and switched vector handling off: vectors were no longer indexed, clear-all
-  left them in Qdrant, and every observe with a vector failed.
+- **`INDEXER_TYPE` stops KATO at startup**, whatever its value, with an error
+  naming the setting. Any value but `VI` (a typo like `vi` included) was
+  accepted and switched vector handling off: vectors were no longer indexed,
+  clear-all left them in Qdrant, and every observe with a vector failed.
 - **The monitoring routes report real numbers, the same from every worker.**
   - Before:
     - the per-store sections of `/metrics` and `/stats` were never recorded;

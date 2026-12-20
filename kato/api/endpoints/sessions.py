@@ -45,7 +45,7 @@ from kato.api.schemas.session_extra import (
     SessionExtendResponse,
     STMClearedResponse,
 )
-from kato.config.session_config import NODE_DEFAULT_PERSISTENCE, SessionConfiguration
+from kato.config.session_config import SessionConfiguration
 from kato.config.settings import SESSION_TTL_MAX
 from kato.exceptions import (
     DataConsistencyError,
@@ -211,11 +211,6 @@ async def create_session(request: CreateSessionRequest):
                     "validation_errors": validation_errors
                 }
             )
-
-        # Same normalization the config-update endpoint applies. Without it,
-        # creating a session with use_token_matching=false left sort_symbols
-        # true, so the two endpoints disagreed about an identical request body.
-        session_config = config_service.normalize_session_config(session_config)
 
     logger.debug(f"Creating session with manager id: {id(app_state.session_manager)}")
     logger.debug(f"Calling session_manager.create_session for node: {request.node_id}")
@@ -421,18 +416,6 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
                 "validation_errors": validation_errors
             }
         )
-
-    # Derive sort_symbols from use_token_matching where only one was supplied,
-    # and warn on a conflicting pair. Shared with the create endpoint so an
-    # identical request body produces identical configuration either way. The
-    # mismatch check runs against the session's effective config, so setting
-    # sort_symbols alone against an opposing stored value is caught too.
-    config = config_service.normalize_session_config(
-        config,
-        current=session.session_config.get_effective_config(
-            config_service.get_default_configuration()
-        ),
-    )
 
     # Update through SessionConfiguration.update(), which validates every field
     # and rolls back atomically on failure. The previous setattr loop bypassed
@@ -764,22 +747,22 @@ async def retire_session_patterns(session_id: str, data: PatternBatchRequest):
 
 async def _node_config_response(session_id: str, session, processor) -> NodeConfigResponse:
     superkb = processor.pattern_processor.superkb
-    own = await asyncio.to_thread(superkb.clickhouse_writer.get_node_max_persistence)
+    config = await asyncio.to_thread(superkb.node_config)
     return NodeConfigResponse(
         status="okay",
         session_id=session_id,
         node_id=session.node_id,
-        max_persistence=NODE_DEFAULT_PERSISTENCE if own is None else own,
-        source="default" if own is None else "node",
+        **config['values'],
+        sources={key: "node" if own else "default" for key, own in config['own'].items()},
     )
 
 
 @router.get("/{session_id}/node-config", response_model=NodeConfigResponse)
 async def get_node_config(session_id: str):
-    """The maximum emotives window of this session's node.
+    """The configuration of this session's node, shared by all its sessions.
 
-    `source` is "node" when the node set its own maximum and "default" when it
-    uses the default, 5.
+    `sources` says, per field, "node" when the node set its own value and
+    "default" when it uses the default.
     """
     from kato.services.kato_fastapi import app_state
 
@@ -792,21 +775,22 @@ async def get_node_config(session_id: str):
 
 @router.post("/{session_id}/node-config", response_model=NodeConfigResponse)
 async def set_node_config(session_id: str, data: NodeConfigRequest):
-    """Set the maximum emotives window of this session's node.
+    """Set the configuration of this session's node: only the fields sent change.
 
     Node-scoped, like retirement: it applies to every session sharing the
-    node_id, and it outlives the session that set it. It can be raised or
-    lowered at any time, with no need to clear the node:
+    node_id, and it outlives the session that set it. null resets a field to
+    its default. clear-all keeps the node's configuration: it is not memory.
 
-    - reads follow it at once: predictions average the newest
-      min(session persistence, node maximum) entries;
-    - each later learn of a pattern trims that pattern's stored window to it;
-    - stored windows are not rewritten when it changes, so after a lower and a
-      raise, a pattern not learned in between still holds its older entries.
+    `max_persistence` can be raised or lowered at any time, with no need to
+    clear the node: reads follow it at once (predictions average the newest
+    min(session persistence, node maximum) entries); each later learn of a
+    pattern trims that pattern's stored window to it; stored windows are not
+    rewritten when it changes.
 
-    `max_persistence: null` removes the node's own value (back to the default,
-    5). clear-all keeps it: the maximum is the node's configuration, not its
-    memory.
+    `sort_symbols`, `vector_event_mode` and `vector_search_limit` decide the
+    symbols of each observed event, which are part of a learned pattern's
+    name. A change applies to later observations: the same events learned
+    after it become a new pattern, and patterns learned before it keep theirs.
     """
     from kato.services.kato_fastapi import app_state
 
@@ -815,7 +799,11 @@ async def set_node_config(session_id: str, data: NodeConfigRequest):
         raise HTTPException(404, detail=f"Session {session_id} not found or expired")
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
     clickhouse_writer = processor.pattern_processor.superkb.clickhouse_writer
-    await asyncio.to_thread(clickhouse_writer.set_node_max_persistence, data.max_persistence)
+    changes = {key: getattr(data, key) for key in data.model_fields_set}
+    if changes:
+        # The row holds every field, so the fields not sent keep their value.
+        current = await asyncio.to_thread(clickhouse_writer.get_node_config)
+        await asyncio.to_thread(clickhouse_writer.set_node_config, {**current, **changes})
     return await _node_config_response(session_id, session, processor)
 
 

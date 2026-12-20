@@ -101,10 +101,9 @@ QDRANT_HOST=localhost
 QDRANT_PORT=6333
 REDIS_URL=redis://localhost:6379/0
 
-# Learning Configuration
-MAX_PATTERN_LENGTH=0
-RECALL_THRESHOLD=0.1
-STM_MODE=CLEAR
+# Learning settings (max_pattern_length, recall_threshold, stm_mode) are
+# set per session through the API, not here: KATO refuses to start when
+# MAX_PATTERN_LENGTH, RECALL_THRESHOLD or STM_MODE is set.
 
 # Session Configuration
 SESSION_TTL=3600

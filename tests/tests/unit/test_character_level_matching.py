@@ -4,7 +4,7 @@ Tests for character-level matching (use_token_matching=False).
 Verifies that:
 1. Character-level matching produces correct predictions
 2. Similarity scores differ from token-level by ~0.03 (expected variance)
-3. Auto-toggle behavior works (use_token_matching=False → sort_symbols=False)
+3. Character-level matching works on a node that keeps the observed order
 4. Threshold filtering works correctly
 5. Edge cases are handled properly
 6. Integration with filter pipeline works
@@ -24,8 +24,8 @@ TestBasicCharacterLevelFunctionality (3 tests):
     - test_character_level_vs_token_level_similarity: Score differences are acceptable
 
 TestAutoToggleBehavior (2 tests):
-    - test_auto_toggle_sort_symbols_false: Auto-toggle works correctly
-    - test_explicit_sort_symbols_with_character_level: Explicit setting works
+    - test_character_level_on_a_default_node: works on a node that sorts
+    - test_character_level_on_a_node_that_keeps_the_order: node sort_symbols false
 
 TestThresholdFiltering (3 tests):
     - test_character_level_respects_recall_threshold: High threshold filters correctly
@@ -73,6 +73,8 @@ class TestBasicCharacterLevelFunctionality:
         kato.clear_all_memory()
 
         # Set character-level matching
+        # Character-level matching compares events as observed: the node keeps the order.
+        kato.update_node_config({'sort_symbols': False})
         result = kato.update_config({'use_token_matching': False})
         assert result.get('status') == 'okay'
 
@@ -96,6 +98,8 @@ class TestBasicCharacterLevelFunctionality:
         kato.clear_all_memory()
 
         # Set character-level matching
+        # Character-level matching compares events as observed: the node keeps the order.
+        kato.update_node_config({'sort_symbols': False})
         kato.update_config({'use_token_matching': False})
 
         # Learn a pattern
@@ -133,6 +137,8 @@ class TestBasicCharacterLevelFunctionality:
 
         # Same query with character-level
         kato.clear_stm()
+        # Character-level matching compares events as observed: the node keeps the order.
+        kato.update_node_config({'sort_symbols': False})
         kato.update_config({'use_token_matching': False})
         kato.observe({'strings': query})
         char_level_predictions = kato.get_predictions()
@@ -155,20 +161,19 @@ class TestBasicCharacterLevelFunctionality:
             f"Token-level ({token_sim}) and character-level ({char_sim}) differ by more than 0.1"
 
 
-class TestAutoToggleBehavior:
-    """Test auto-toggle behavior between use_token_matching and sort_symbols."""
+class TestCharacterLevelNodes:
+    """Character-level matching compares events as observed, so the node it runs
+    on keeps the observed order (node sort_symbols false). use_token_matching
+    is a session setting and leaves the order to the node."""
 
-    def test_auto_toggle_sort_symbols_false(self, kato_fixture):
-        """Test that use_token_matching=False auto-toggles sort_symbols=False."""
+    def test_character_level_on_a_default_node(self, kato_fixture):
+        """use_token_matching=False alone works on a node that sorts."""
         kato = kato_fixture
         kato.clear_all_memory()
 
-        # Set character-level without explicitly setting sort_symbols
         result = kato.update_config({'use_token_matching': False})
         assert result.get('status') == 'okay'
 
-        # Verify it works (auto-toggle should have set sort_symbols=False)
-        # We can't directly check internal state, but we can verify it works
         kato.observe({'strings': ['z', 'y', 'x']})
         kato.learn()
 
@@ -179,16 +184,13 @@ class TestAutoToggleBehavior:
         # Should work correctly
         assert len(predictions) > 0
 
-    def test_explicit_sort_symbols_with_character_level(self, kato_fixture):
-        """Test explicitly setting both use_token_matching and sort_symbols."""
+    def test_character_level_on_a_node_that_keeps_the_order(self, kato_fixture):
+        """The recommended setup: the node keeps the observed order."""
         kato = kato_fixture
         kato.clear_all_memory()
 
-        # Explicitly set both (recommended approach)
-        result = kato.update_config({
-            'use_token_matching': False,
-            'sort_symbols': False
-        })
+        assert kato.update_node_config({'sort_symbols': False})['sort_symbols'] is False
+        result = kato.update_config({'use_token_matching': False})
         assert result.get('status') == 'okay'
 
         # Verify it works

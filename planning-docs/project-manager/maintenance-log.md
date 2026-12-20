@@ -4474,3 +4474,17 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SESSION_STATE.md: no active work; checkout on main; remaining owner decisions and open items listed.
 **Notes**: No release (deferred 9.0.0). Branch fix/101-redis-scripts awaits the owner's approval to delete. Nothing committed by this agent.
 **Human Alert**: Owner approval needed to delete the merged branch.
+
+## 2026-12-20 - PRs #77-#81 merged (DECISION-086), work from another session
+**Trigger**: Milestone completion plus architectural decision (PR merges, owner approved #80 and #81; #77-#79 merged earlier the same day).
+**Actions**:
+- DECISIONS.md: DECISION-086 added, COMPLETE (setting-scope design of #80/#81; records #77-#79 as related work with no backlog item); header updated.
+- SPRINT_BACKLOG.md: items 83 (superseded by #81), 96 (superseded by #80), 97 (partly reversed by #81) annotated; item 93 checked, unchanged (vectordb_config.py and qdrant_store.py untouched since 6e4b09b); header updated.
+- SESSION_STATE.md: Current Task set to no task in progress; #77-#81 merged, main 40957b8, branches deleted, no open PRs; remaining backlog listed; sibling-repo flag added.
+**Notes**: No release (deferred 9.0.0). None of the PRs touched planning-docs/. Possible flake logged: test_cluster_status_61 concurrency test (live_workers 3 vs 4, one run). Nothing committed by this agent.
+**Human Alert**: kato-dashboard and kato-lm may send settings KATO now refuses (BREAKING, PR #81); check before they are next used against 9.0.0.
+
+## 2026-12-20 - Release-time task: raise the Helm chart version
+**Trigger**: New task (owner statement).
+**Actions**: SPRINT_BACKLOG.md: release-time task added beside the deferred 9.0.0 release plan (facts, number undecided, docs follow-up for releasing.md); header updated. SESSION_STATE.md: one line in Current Task.
+**Notes**: Not done; waits for the release. Nothing committed by this agent.

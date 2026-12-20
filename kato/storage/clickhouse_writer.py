@@ -150,82 +150,109 @@ class ClickHouseWriter:
         except Exception as e:
             logger.warning(f"Could not ensure kato.patterns_metadata table: {e}")
 
+    # The node's own configuration fields, in kato.node_config column order.
+    # NULL (None) in a field means its default.
+    NODE_CONFIG_FIELDS = ('max_persistence', 'sort_symbols', 'vector_event_mode', 'vector_search_limit')
+
     def _ensure_node_config_table(self) -> None:
-        """Create the node_config table if it doesn't exist (as init.sql does).
+        """Create the node_config table if it doesn't exist (as init.sql does),
+        and add any of its columns a table created earlier lacks.
 
         Same contract as _ensure_patterns_metadata_table: idempotent, and a
         failure is logged, not raised; reads and writes of the table surface it.
         """
-        ddl = """
+        statements = [
+            """
             CREATE TABLE IF NOT EXISTS kato.node_config (
-                kb_id           String,
-                max_persistence Nullable(UInt8),
-                version         UInt64,
-                updated_at      DateTime64(3) DEFAULT now64(3)
+                kb_id               String,
+                max_persistence     Nullable(UInt8),
+                sort_symbols        Nullable(Bool),
+                vector_event_mode   Nullable(String),
+                vector_search_limit Nullable(UInt8),
+                version             UInt64,
+                updated_at          DateTime64(3) DEFAULT now64(3)
             )
             ENGINE = ReplacingMergeTree(version)
             ORDER BY kb_id
-        """
+            """,
+            "ALTER TABLE kato.node_config ADD COLUMN IF NOT EXISTS sort_symbols Nullable(Bool) AFTER max_persistence",
+            "ALTER TABLE kato.node_config ADD COLUMN IF NOT EXISTS vector_event_mode Nullable(String) AFTER sort_symbols",
+            "ALTER TABLE kato.node_config ADD COLUMN IF NOT EXISTS vector_search_limit Nullable(UInt8) AFTER vector_event_mode",
+        ]
         try:
-            self.client.command(ddl)
+            for statement in statements:
+                self.client.command(statement)
             logger.debug("Ensured kato.node_config table exists")
         except Exception as e:
             logger.warning(f"Could not ensure kato.node_config table: {e}")
 
-    def get_node_max_persistence(self) -> int | None:
-        """The node's own maximum emotives window, or None when it has none.
+    def get_node_config(self) -> dict[str, Any]:
+        """The node's own configuration: field -> value, None where it uses the default.
 
         The newest row for the kb_id wins (argMax on version), so no FINAL is
-        needed. A NULL value is a reset to the default; it is read through a
-        tuple because argMax skips NULL values, which would bring back the
-        value the reset replaced.
+        needed. The fields are read through a tuple because argMax skips NULL
+        values, which would bring back a value that a reset to the default
+        replaced.
 
         Raises:
             StorageError: ClickHouse could not answer. Never read as "not set":
-                a learn would trim stored windows to the default instead.
+                a learn would trim stored windows, or order symbols, by the
+                defaults instead.
         """
+        columns = ", ".join(self.NODE_CONFIG_FIELDS)
         try:
             result = self.client.query(
-                "SELECT count(), tupleElement(argMax(tuple(max_persistence), version), 1) "
+                f"SELECT count(), argMax(tuple({columns}), version) "
                 "FROM kato.node_config WHERE kb_id = %(kb_id)s",
                 parameters={'kb_id': self.kb_id},
             )
         except Exception as e:
             from kato.exceptions import StorageError
 
-            logger.error(f"Failed to read the max persistence of {self.kb_id}: {e}")
+            logger.error(f"Failed to read the node configuration of {self.kb_id}: {e}")
             raise StorageError(
-                storage_type="clickhouse", operation="read node max persistence",
+                storage_type="clickhouse", operation="read node configuration",
                 resource_id=self.kb_id,
-                message=f"Could not read the max persistence of {self.kb_id}: {e}",
+                message=f"Could not read the node configuration of {self.kb_id}: {e}",
             ) from e
-        rows, value = result.result_rows[0] if result.result_rows else (0, None)
-        if not rows or value is None:
-            return None
-        return int(value)
+        rows, values = result.result_rows[0] if result.result_rows else (0, None)
+        if not rows or values is None:
+            return dict.fromkeys(self.NODE_CONFIG_FIELDS)
+        config = dict(zip(self.NODE_CONFIG_FIELDS, values, strict=True))
+        for key in ('max_persistence', 'vector_search_limit'):
+            if config[key] is not None:
+                config[key] = int(config[key])
+        if config['sort_symbols'] is not None:
+            config['sort_symbols'] = bool(config['sort_symbols'])
+        return config
 
-    def set_node_max_persistence(self, value: int | None) -> None:
-        """Set the node's maximum emotives window, or reset it to the default with None.
+    def get_node_max_persistence(self) -> int | None:
+        """The node's own maximum emotives window, or None when it uses the default."""
+        return self.get_node_config()['max_persistence']
+
+    def set_node_config(self, config: dict[str, Any]) -> None:
+        """Write the node's whole configuration (every field; None = default).
 
         A synchronous insert, so the next read on any worker sees it. clear-all
         drops the node's pattern partitions and leaves this table alone: the
-        maximum is the node's configuration, not its memory.
+        configuration is the node's, not its memory.
         """
+        row = [self.kb_id] + [config.get(key) for key in self.NODE_CONFIG_FIELDS] + [time.time_ns(), datetime.now()]
         try:
             self.client.insert(
                 'kato.node_config',
-                [[self.kb_id, None if value is None else int(value), time.time_ns(), datetime.now()]],
-                column_names=['kb_id', 'max_persistence', 'version', 'updated_at'],
+                [row],
+                column_names=['kb_id', *self.NODE_CONFIG_FIELDS, 'version', 'updated_at'],
                 settings={'async_insert': 0},
             )
         except Exception as e:
             from kato.exceptions import StorageError
 
-            logger.error(f"Failed to write the max persistence of {self.kb_id}: {e}")
+            logger.error(f"Failed to write the node configuration of {self.kb_id}: {e}")
             raise StorageError(
-                storage_type="clickhouse", operation="write node max persistence",
+                storage_type="clickhouse", operation="write node configuration",
                 resource_id=self.kb_id,
-                message=f"Could not write the max persistence of {self.kb_id}: {e}",
+                message=f"Could not write the node configuration of {self.kb_id}: {e}",
             ) from e
 
     @property

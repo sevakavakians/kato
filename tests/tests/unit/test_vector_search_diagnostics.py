@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import numpy as np
 from fixtures.fake_redis import FakeRedis
+from fixtures.node_config import node_config
 
 from kato.api.schemas.observation import ObservationResult
 from kato.config.configuration_service import ConfigurationService
@@ -13,6 +14,7 @@ from kato.config.session_config import (
     MAX_VECTOR_SEARCH_LIMIT,
     VECTOR_EVENT_MODE_SELF_ONLY,
     SessionConfiguration,
+    config_value_errors,
 )
 from kato.representations.vector_object import VectorObject
 from kato.searches.vector_search_engine import VectorIndexer
@@ -23,28 +25,8 @@ from kato.workers.observation_processor import ObservationProcessor
 from kato.workers.vector_processor import VectorProcessor
 
 
-def make_settings():
-    return SimpleNamespace(
-        learning=SimpleNamespace(
-            max_pattern_length=0,
-            recall_threshold=0.1,
-            stm_mode='CLEAR',
-        ),
-        processing=SimpleNamespace(
-            indexer_type='VI',
-            max_predictions=100,
-            sort_symbols=True,
-            process_predictions=True,
-            use_token_matching=True,
-            rank_sort_algo='potential',
-            fuzzy_token_threshold=0.0,
-        ),
-    )
-
-
 def make_vector_processor(search_results=None):
     processor = VectorProcessor.__new__(VectorProcessor)
-    processor.indexer_type = 'VI'
     processor.vector_indexer = Mock()
     # A node without vectors yet: no dimension to check against (B13).
     processor.vector_indexer.expected_dimension.return_value = None
@@ -175,29 +157,19 @@ def test_self_only_diagnostics_do_not_run_neighbor_search():
     processor.vector_indexer.findNearestPoints.assert_not_called()
 
 
-def test_session_vector_search_settings_are_opt_in_and_validated():
-    service = ConfigurationService(make_settings())
+def test_vector_search_limit_is_a_node_value_and_diagnostics_a_session_option():
+    service = ConfigurationService(SimpleNamespace())
     defaults = service.get_default_configuration()
-    config = SessionConfiguration(
-        vector_search_limit=100,
-        return_vector_search_results=True,
-    )
+    config = SessionConfiguration(return_vector_search_results=True)
 
-    assert defaults['vector_search_limit'] == DEFAULT_VECTOR_SEARCH_LIMIT
+    assert 'vector_search_limit' not in defaults
+    assert node_config()['values']['vector_search_limit'] == DEFAULT_VECTOR_SEARCH_LIMIT
     assert defaults['return_vector_search_results'] is DEFAULT_RETURN_VECTOR_SEARCH_RESULTS
     assert config.validate()
-    assert SessionConfiguration.from_dict(config.to_dict()).vector_search_limit == 100
-    resolved = service.resolve_configuration(config)
-    assert resolved.vector_search_limit == 100
-    assert resolved.return_vector_search_results is True
-    assert service.validate_configuration_update({
-        'vector_search_limit': 100,
-        'return_vector_search_results': True,
-    }) == {}
-    for invalid in (0, MAX_VECTOR_SEARCH_LIMIT + 1, True, 1.5):
-        assert 'vector_search_limit' in service.validate_configuration_update({
-            'vector_search_limit': invalid,
-        })
+    assert service.resolve_configuration(config).return_vector_search_results is True
+    assert service.validate_configuration_update({'return_vector_search_results': True}) == {}
+    for value in (100, 0, MAX_VECTOR_SEARCH_LIMIT + 1):
+        assert 'node-config' in config_value_errors({'vector_search_limit': value})['vector_search_limit']
     assert 'return_vector_search_results' in service.validate_configuration_update({
         'return_vector_search_results': 1,
     })
@@ -227,6 +199,7 @@ def test_observation_returns_diagnostics_but_stm_event_contains_only_ids():
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
     pattern_processor.predict_from = AsyncMock(return_value=[])
+    pattern_processor.superkb.node_config.return_value = node_config(vector_search_limit=100)
     observation_processor = ObservationProcessor(
         vector_processor=vector_processor,
         pattern_processor=pattern_processor,
@@ -244,7 +217,6 @@ def test_observation_returns_diagnostics_but_stm_event_contains_only_ids():
         },
         stm=[],
         config=SessionConfiguration(
-            vector_search_limit=100,
             return_vector_search_results=True,
             process_predictions=False,
         ),
@@ -263,6 +235,7 @@ def test_observation_diagnostics_are_absent_by_default():
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
     pattern_processor.predict_from = AsyncMock(return_value=[])
+    pattern_processor.superkb.node_config.return_value = node_config()
     observation_processor = ObservationProcessor(
         vector_processor=vector_processor,
         pattern_processor=pattern_processor,
@@ -379,7 +352,7 @@ def test_emitted_symbols_are_deterministically_ordered():
     These IDs become symbols in the STM event and so feed the learned pattern's
     SHA1. list(set(...)) ordered them by string hash, which is randomised per
     process, and the downstream sort that masked it is conditional on
-    sort_symbols -- which character-level matching turns off.
+    sort_symbols -- which a node can turn off.
     """
     query = VectorObject(np.array([1.0, 0.0, 0.0]))
     neighbours = ['VCTR|ddd', 'VCTR|aaa', 'VCTR|ccc', 'VCTR|bbb']

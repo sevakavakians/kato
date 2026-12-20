@@ -161,29 +161,19 @@ def test_max_predictions_limits_output(kato_fixture):
         f"max_predictions=3 should limit output, got {len(predictions)}"
 
 
-def test_enable_filter_metrics_flag(kato_fixture):
-    """Test that enable_filter_metrics doesn't break prediction flow."""
+def test_enable_filter_metrics_is_a_server_setting(kato_fixture):
+    """enable_filter_metrics (logging only) is the server's ENABLE_FILTER_METRICS:
+    a session that sends it is refused, and its pipeline is unchanged."""
     _learn_test_patterns(kato_fixture, count=3)
 
-    # Enable metrics
-    kato_fixture.update_config({
-        'filter_pipeline': ['minhash'],
-        'enable_filter_metrics': True,
-        'recall_threshold': 0.1,
-    })
-    with_metrics = _get_predictions_for(kato_fixture, ['filter_0_a', 'filter_0_b'])
+    kato_fixture.update_config({'filter_pipeline': ['minhash'], 'recall_threshold': 0.1})
+    before = _get_predictions_for(kato_fixture, ['filter_0_a', 'filter_0_b'])
 
-    # Disable metrics
-    kato_fixture.update_config({
-        'filter_pipeline': ['minhash'],
-        'enable_filter_metrics': False,
-        'recall_threshold': 0.1,
-    })
-    without_metrics = _get_predictions_for(kato_fixture, ['filter_0_a', 'filter_0_b'])
+    refused = kato_fixture.update_config({'enable_filter_metrics': False})
+    assert refused.get('status') == 'error', refused
+    after = _get_predictions_for(kato_fixture, ['filter_0_a', 'filter_0_b'])
 
-    # Results should be the same regardless of metrics flag
-    assert len(with_metrics) == len(without_metrics), \
-        "enable_filter_metrics should not change prediction results"
+    assert len(before) == len(after), "a refused config update changed the predictions"
 
 
 def test_fuzzy_token_threshold_affects_matching(kato_fixture):

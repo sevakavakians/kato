@@ -250,11 +250,12 @@ See [Configuration Guide](configuration.md).
 # .env
 LOG_LEVEL=INFO
 LOG_FORMAT=json
-RECALL_THRESHOLD=0.3
 SESSION_TTL=7200
 SESSION_AUTO_EXTEND=true
 KATO_USE_FAST_MATCHING=true
 ```
+
+Matching settings such as `recall_threshold` are set per session, for example `{"recall_threshold": 0.3}` in the session's config.
 
 See [Configuration Guide](configuration.md#production-configuration).
 
@@ -404,12 +405,13 @@ See [Hybrid Architecture](../developers/hybrid-architecture.md) for details.
 
 ### Can I use KATO for streaming data?
 
-**Yes!** Enable auto-learning:
+**Yes!** Enable auto-learning in the session's configuration:
 
 ```bash
-# .env
-MAX_PATTERN_LENGTH=50  # Auto-learn every 50 events
-STM_MODE=ROLLING       # Sliding window
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"max_pattern_length": 50, "stm_mode": "ROLLING"}}'
+# max_pattern_length 50: auto-learn every 50 events; ROLLING: sliding window
 ```
 
 ### How do emotives work?

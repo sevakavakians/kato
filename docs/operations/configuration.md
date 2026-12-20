@@ -6,8 +6,10 @@ Complete reference for all KATO configuration options and environment variables.
 - [Environment Variables Overview](#environment-variables-overview)
 - [Core Configuration](#core-configuration)
 - [Database Configuration](#database-configuration)
+- [Session and Node Values](#session-and-node-values)
 - [Learning Configuration](#learning-configuration)
 - [Processing Configuration](#processing-configuration)
+- [Node Configuration](#node-configuration)
 - [Performance Configuration](#performance-configuration)
 - [API Configuration](#api-configuration)
 - [Logging Configuration](#logging-configuration)
@@ -109,17 +111,38 @@ request; database isolation follows from that, not from configuration.
 - **Example**: `redis://redis:6379`, `redis://localhost:6379/0`
 - **Notes**: Used in docker compose for session management
 
+## Session and Node Values
+
+The settings in the next three sections are not environment variables. How a
+session learns and predicts is set per session, at creation
+(`POST /sessions` with `config`) or with `POST /sessions/{session_id}/config`;
+the defaults below apply to a session that sets nothing. What a node stores is
+set per node with `POST /sessions/{session_id}/node-config` and shared by every
+session of the node. KATO refuses to start when one of these variables is set,
+as an environment variable or in a `KATO_CONFIG_FILE` `learning` or
+`processing` section: `MAX_PATTERN_LENGTH`, `STM_MODE`, `RECALL_THRESHOLD`,
+`MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO`,
+`KATO_USE_TOKEN_MATCHING` (or `USE_TOKEN_MATCHING`),
+`KATO_FUZZY_TOKEN_THRESHOLD` (or `FUZZY_TOKEN_THRESHOLD`), `PERSISTENCE`,
+`SORT_SYMBOLS` and `INDEXER_TYPE`. The error names each one and where it is set:
+
+```
+These are not server settings. Unset them to start KATO: RECALL_THRESHOLD (set per session: recall_threshold in POST /sessions or POST /sessions/{session_id}/config); ...
+```
+
 ## Learning Configuration
 
-### MAX_PATTERN_LENGTH
+Session settings.
+
+### max_pattern_length
 - **Type**: Integer
 - **Default**: `0`
 - **Range**: `0` to unlimited
 - **Description**: Auto-learn after N observations (0 = manual learning only)
 - **Example**: `0` (manual), `10` (auto-learn after 10), `50`
-- **Notes**: When reached, triggers automatic pattern learning. STM behavior depends on STM_MODE
+- **Notes**: When reached, triggers automatic pattern learning. STM behavior depends on `stm_mode`
 
-### STM_MODE
+### stm_mode
 - **Type**: String (Literal)
 - **Default**: `CLEAR`
 - **Options**: `CLEAR`, `ROLLING`
@@ -129,18 +152,13 @@ request; database isolation follows from that, not from configuration.
   - `CLEAR`: Traditional behavior - STM completely cleared after auto-learn
   - `ROLLING`: STM maintained as sliding window for continuous learning
 
-**STM_MODE Behavior Details:**
-- **CLEAR Mode**: When MAX_PATTERN_LENGTH is reached, the pattern is learned and STM is emptied
-- **ROLLING Mode**: When MAX_PATTERN_LENGTH is reached, the pattern is learned but STM is maintained as a sliding window of size (MAX_PATTERN_LENGTH - 1), enabling continuous learning of overlapping patterns
+**`stm_mode` Behavior Details:**
+- **CLEAR Mode**: When `max_pattern_length` is reached, the pattern is learned and STM is emptied
+- **ROLLING Mode**: When `max_pattern_length` is reached, the pattern is learned but STM is maintained as a sliding window of size (`max_pattern_length` - 1), enabling continuous learning of overlapping patterns
 
-### PERSISTENCE (not a setting)
-`PERSISTENCE` is not a configuration variable. When it is set in KATO's
-environment, or `learning.persistence` is set in a `KATO_CONFIG_FILE`, KATO
-refuses to start with:
-
-```
-PERSISTENCE is set. The emotives window is set per node: each node keeps its own maximum (1-100, default 5), set with POST /sessions/{session_id}/node-config. Unset PERSISTENCE to start KATO.
-```
+### persistence
+A session's read window for emotives. The window each pattern stores is the
+node's `max_persistence` (see [Node Configuration](#node-configuration)).
 
 **How the emotives window works:**
 - Each pattern keeps a window of emotive entries, one per observation that carried emotives
@@ -161,7 +179,7 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
 - **High values (10-20)**: Longer memory, slower adaptation to changes
 - **Very high (20+)**: Extended historical context, resistant to change
 
-### RECALL_THRESHOLD
+### recall_threshold
 - **Type**: Float
 - **Default**: `0.1`
 - **Range**: `0.0` to `1.0`
@@ -183,14 +201,10 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
 
 ## Processing Configuration
 
-### INDEXER_TYPE
-- **Type**: String
-- **Default**: `VI`
-- **Description**: The vector indexer
-- **Options**: `VI`, the only indexer: vectors are stored in each node's Qdrant collection and matched by nearest-neighbour search
-- **Notes**: Any other value stops KATO at startup with an error naming `INDEXER_TYPE`. The setting exists so other indexers can be added
+Session settings. The vector indexer is not configurable: a node stores its
+vectors in its Qdrant collection and matches them by nearest-neighbour search.
 
-### MAX_PREDICTIONS
+### max_predictions
 - **Type**: Integer
 - **Default**: `100`
 - **Range**: `1` to `10000`
@@ -198,22 +212,14 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
 - **Example**: `10`, `50`, `100`, `1000`
 - **Notes**: Limits response payload size
 
-### SORT_SYMBOLS
-- **Type**: Boolean
-- **Default**: `true`
-- **Description**: Sort symbols alphabetically within events
-- **Options**: `true`, `false`
-- **Notes**: Enable for deterministic pattern matching. The variable is named
-  `SORT_SYMBOLS`; a bare `SORT` is not accepted.
-
-### PROCESS_PREDICTIONS
+### process_predictions
 - **Type**: Boolean
 - **Default**: `true`
 - **Description**: Enable prediction processing
 - **Options**: `true`, `false`
 - **Notes**: Can be disabled for observation-only mode
 
-### USE_TOKEN_MATCHING / KATO_USE_TOKEN_MATCHING
+### use_token_matching
 - **Type**: Boolean
 - **Default**: `true`
 - **Description**: Use token-level (vs character-level) pattern matching
@@ -224,18 +230,16 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
   - Token-level: correct for tokenized text, exact similarity requirements
   - Character-level: document chunks only, where fuzzy matching is acceptable
 - **Notes**:
-  - Both spellings are accepted; prefer `KATO_USE_TOKEN_MATCHING`, which the
-    pattern search hot path reads directly from the environment
-  - `sort_symbols` is auto-toggled to match when set per session
+  - It selects the matching algorithm only. Character-level matching compares
+    events as observed, so it belongs on a node that sets `sort_symbols` false
 
-### FUZZY_TOKEN_THRESHOLD / KATO_FUZZY_TOKEN_THRESHOLD
+### fuzzy_token_threshold
 - **Type**: Float
 - **Default**: `0.0`
 - **Range**: `0.0` to `1.0`
 - **Description**: Fuzzy token matching threshold (`0.0` disables fuzzy matching)
-- **Notes**: Both spellings are accepted
 
-### RANK_SORT_ALGO
+### rank_sort_algo
 - **Type**: String
 - **Default**: `potential`
 - **Description**: Metric to use for ranking predictions
@@ -262,7 +266,40 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
   - Different metrics optimize for different use cases (match quality vs predictive power vs frequency)
   - What each metric measures and how it performs as a ranking key: [Prediction Object Reference](../reference/prediction-object.md#metrics-at-a-glance)
 
+## Node Configuration
+
+What a node stores, set through any of its sessions with
+`POST /sessions/{session_id}/node-config` and read with
+`GET /sessions/{session_id}/node-config`. Every session of the node uses these
+values. Only the fields sent change, and `null` resets a field to its default.
+The response gives the four values and `sources` (per field, `"node"` or
+`"default"`). They are stored in ClickHouse `kato.node_config`, and `clear-all`
+keeps them.
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `max_persistence` | `5` | 1-100. How many emotive entries each pattern keeps |
+| `sort_symbols` | `true` | Sort symbols alphabetically within each event. A node used with character-level matching sets `false` |
+| `vector_event_mode` | `neighbors_plus_self` | Or `self_only`: the symbols of a vector event |
+| `vector_search_limit` | `3` | 1-100. Nearest stored vectors per vector event |
+
+`sort_symbols`, `vector_event_mode` and `vector_search_limit` decide the
+symbols of each event, which are part of a learned pattern's name. A change
+applies to later observations: the same events learned afterwards become a new
+pattern, and patterns learned before keep theirs.
+
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"sort_symbols": false}'
+```
+
 ## Performance Configuration
+
+### ENABLE_FILTER_METRICS
+- **Type**: Boolean
+- **Default**: `true`
+- **Description**: Log the filter pipeline's per-stage timing and candidate counts (debug log)
 
 ### USE_FAST_MATCHING / KATO_USE_FAST_MATCHING
 - **Type**: Boolean
@@ -428,8 +465,6 @@ environment:
   - QDRANT_PORT=6333
   - REDIS_URL=redis://redis:6379
   - SESSION_TTL=3600
-  - MAX_PATTERN_LENGTH=0  # Manual learning only
-  - RECALL_THRESHOLD=0.1
   - LOG_LEVEL=INFO
 ```
 
@@ -444,8 +479,6 @@ environment:
   - QDRANT_PORT=6333
   - REDIS_URL=redis://redis:6379
   - SESSION_TTL=1800
-  - MAX_PATTERN_LENGTH=10  # Auto-learn after 10
-  - RECALL_THRESHOLD=0.1
   - LOG_LEVEL=DEBUG
 ```
 
@@ -460,13 +493,13 @@ environment:
   - QDRANT_PORT=6333
   - REDIS_URL=redis://redis:6379
   - SESSION_TTL=7200
-  - MAX_PATTERN_LENGTH=50  # Auto-learn after 50
-  - RECALL_THRESHOLD=0.5
   - LOG_LEVEL=INFO
-  - MAX_PREDICTIONS=200
 ```
 
-A longer emotives window is set on each node, through any of its sessions:
+The learning settings of each instance's clients go in their session configs,
+for example `{"max_pattern_length": 50, "recall_threshold": 0.5, "max_predictions": 200}`
+for the analytics instance's sessions. A longer emotives window is set on each
+node, through any of its sessions:
 ```bash
 curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
   -H "Content-Type: application/json" \
@@ -481,8 +514,6 @@ export SERVICE_NAME=kato-dev
 export ENVIRONMENT=development
 export LOG_LEVEL=DEBUG
 export LOG_FORMAT=human
-export MAX_PATTERN_LENGTH=5
-export RECALL_THRESHOLD=0.1
 ```
 
 ### Production Profile
@@ -491,9 +522,6 @@ export SERVICE_NAME=kato-prod
 export ENVIRONMENT=production
 export LOG_LEVEL=WARNING
 export LOG_FORMAT=json
-export MAX_PATTERN_LENGTH=0
-export RECALL_THRESHOLD=0.3
-export MAX_PREDICTIONS=50
 export REDIS_ENABLED=true
 ```
 
@@ -502,8 +530,6 @@ export REDIS_ENABLED=true
 export SERVICE_NAME=kato-test
 export ENVIRONMENT=testing
 export LOG_LEVEL=INFO
-export MAX_PATTERN_LENGTH=10
-export RECALL_THRESHOLD=0.1
 export KATO_USE_FAST_MATCHING=true
 ```
 
@@ -519,7 +545,6 @@ Configuration can be updated at runtime using session-based endpoints:
 - `process_predictions` - Enable/disable prediction processing
 - `rank_sort_algo` - Prediction ranking metric
 - `use_token_matching` - Pattern matching mode (token vs character level)
-- `sort_symbols` - Sort symbols alphabetically within events
 - `fuzzy_token_threshold` - Fuzzy token matching threshold
 - `affinity_emotive` - Emotive used for affinity-weighted matching (session-only; there is no `AFFINITY_EMOTIVE` environment variable)
 
@@ -537,7 +562,7 @@ curl -X POST http://localhost:8000/sessions/{session_id}/config \
   }'
 ```
 
-**Note**: Configuration changes only affect the specific session. Each session maintains independent configuration.
+**Note**: Configuration changes only affect the specific session. Each session maintains independent configuration. Node values (`max_persistence`, `sort_symbols`, `vector_event_mode`, `vector_search_limit`) are set with `POST /sessions/{session_id}/node-config` and apply to every session of the node; a session config that sends one gets a 400.
 
 ### Ranking Algorithm Selection
 
@@ -583,18 +608,16 @@ Adjust configuration based on deployment environment:
 **Development**:
 - LOG_LEVEL=DEBUG
 - LOG_FORMAT=human
-- MAX_PATTERN_LENGTH=5-10 (quick learning)
-- RECALL_THRESHOLD=0.1 (see all matches)
+- Sessions: `max_pattern_length` 5-10 (quick learning), `recall_threshold` 0.1 (see all matches)
 
 **Production**:
 - LOG_LEVEL=WARNING or ERROR
 - LOG_FORMAT=json
-- MAX_PATTERN_LENGTH=0 or high value
-- RECALL_THRESHOLD=0.3-0.5 (filter noise)
+- Sessions: `max_pattern_length` 0 or a high value, `recall_threshold` 0.3-0.5 (filter noise)
 
 ### 3. Performance Tuning
 For high-throughput scenarios:
-- MAX_PREDICTIONS=20-50 (limit response size)
+- Session `max_predictions` 20-50 (limit response size)
 - KATO_WORKERS / KATO_LIMIT_CONCURRENCY sized to the host
 - CONNECTION_POOL_SIZE tuned against Redis `maxclients` (per worker)
 - `filter_pipeline` per session (e.g. `['minhash', 'bloom']`) to prune candidates on large nodes
@@ -602,9 +625,9 @@ For high-throughput scenarios:
 
 ### 4. Memory Management
 For long-running instances:
-- MAX_PATTERN_LENGTH > 0 (prevent unbounded STM growth)
+- Session `max_pattern_length` > 0 (prevent unbounded STM growth)
 - Node `max_persistence` 5-10 (limit emotives history; `POST /sessions/{session_id}/node-config`)
-- MAX_PREDICTIONS sized to the response payload you can afford
+- Session `max_predictions` sized to the response payload you can afford
 
 ## Troubleshooting Configuration Issues
 
@@ -615,27 +638,27 @@ For long-running instances:
 ### Issue: No Predictions Generated
 **Symptom**: Empty prediction lists
 **Causes**:
-- RECALL_THRESHOLD too high (try 0.1)
-- PROCESS_PREDICTIONS=false
+- Session `recall_threshold` too high (try 0.1)
+- Session `process_predictions` false
 - STM has < 2 strings
 
 ### Issue: Too Many Predictions
 **Symptom**: Large response payloads, slow API
 **Solution**: 
-- Reduce MAX_PREDICTIONS
-- Increase RECALL_THRESHOLD
+- Reduce the session's `max_predictions`
+- Increase the session's `recall_threshold`
 - Tighten the session's filter pipeline thresholds
 
 ### Issue: Auto-Learning Not Triggering
 **Symptom**: STM grows unbounded
 **Solution**: 
-- Set MAX_PATTERN_LENGTH > 0 — it is the only auto-learn trigger
+- Set the session's `max_pattern_length` above 0; it is the only auto-learn trigger
 
 ### Issue: Patterns Not Matching
 **Symptom**: Known patterns not found
 **Causes**:
-- SORT_SYMBOLS differs between learning and matching
-- RECALL_THRESHOLD too high
+- The node's `sort_symbols` changed between learning and matching
+- Session `recall_threshold` too high
 - Different `node_id` (different knowledge base)
 
 ### Issue: Poor Performance
@@ -648,10 +671,10 @@ For long-running instances:
 
 ## Validation Rules
 
-1. **RECALL_THRESHOLD**: Must be greater than 0.0 and at most 1.0
-2. **MAX_PATTERN_LENGTH**: Must be >= 0
-3. **PERSISTENCE**: Must not be set; KATO refuses to start when it is. A node's `max_persistence` must be between 1 and 100
-4. **MAX_PREDICTIONS**: Must be between 1 and 10000
+1. **Session and node values as environment variables** (`RECALL_THRESHOLD`, `MAX_PATTERN_LENGTH`, `PERSISTENCE`, `SORT_SYMBOLS`, `INDEXER_TYPE` and the others in [Session and Node Values](#session-and-node-values)): must not be set; KATO refuses to start when one is
+2. **Session `recall_threshold`**: Must be greater than 0.0 and at most 1.0
+3. **Session `max_pattern_length`**: Must be >= 0
+4. **Session `max_predictions`**: Must be between 1 and 10000. Node `max_persistence` and `vector_search_limit`: between 1 and 100
 5. **SESSION_TTL**: Must be between 60 and 86400
 6. **CONNECTION_POOL_SIZE**: Must be between 1 and 1000
 7. **REQUEST_TIMEOUT**: Must be between 1.0 and 300.0

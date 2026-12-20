@@ -11,10 +11,10 @@ When you run the test suite, a single KATO container is automatically started vi
 ### **kato** (Port 8000)
 - **Purpose**: All testing and development
 - **Configuration**:
-  - `MAX_PATTERN_LENGTH=0`: Manual learning only (no auto-learn)
-  - `PERSISTENCE=5`: Standard memory persistence
-  - `RECALL_THRESHOLD=0.1`: Low threshold (permissive matching)
   - `LOG_LEVEL=INFO`: Standard logging
+  - Session values (max_pattern_length 0, recall_threshold 0.1, ...) and node
+    values (max_persistence 5, sort_symbols true, ...) take their defaults;
+    tests set them per session or per node through the API
 - **Use Case**: Interactive development, automated testing, API testing
 
 ### Test Isolation

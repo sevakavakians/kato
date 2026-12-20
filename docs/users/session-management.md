@@ -51,8 +51,7 @@ curl -X POST http://localhost:8000/sessions \
   "ttl": 3600,
   "config": {
     "recall_threshold": 0.1,
-    "max_predictions": 100,
-    "sort_symbols": true
+    "max_predictions": 100
   }
 }
 ```

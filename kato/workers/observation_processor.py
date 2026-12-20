@@ -421,24 +421,26 @@ class ObservationProcessor:
             max_pattern_length = config.max_pattern_length if config and config.max_pattern_length is not None else self.max_pattern_length
             process_predictions = config.process_predictions if config and config.process_predictions is not None else self.process_predictions
             stm_mode = config.stm_mode if config and config.stm_mode is not None else getattr(self.pattern_processor, 'stm_mode', 'CLEAR')
-            # The session's sort_symbols (set directly, or derived from
-            # use_token_matching), else the processor's default. Passed to the
-            # symbol processing below as an argument: one processor serves every
-            # session of a node, so it must not be stored on the processor.
-            sort_symbols = config.sort_symbols if config and config.sort_symbols is not None else self.sort_symbols
+            unique_id = data['unique_id']
+            string_data = data.get('strings', [])
+            vector_data = data.get('vectors', [])
+            emotives_data = data.get('emotives', {})
+            metadata_data = data.get('metadata', {})
 
-            configured_vector_event_mode = getattr(config, 'vector_event_mode', None)
-            vector_event_mode = (
-                configured_vector_event_mode
-                if configured_vector_event_mode is not None
-                else DEFAULT_VECTOR_EVENT_MODE
-            )
-            configured_vector_search_limit = getattr(config, 'vector_search_limit', None)
-            vector_search_limit = (
-                configured_vector_search_limit
-                if configured_vector_search_limit is not None
-                else DEFAULT_VECTOR_SEARCH_LIMIT
-            )
+            # The node's sort_symbols, vector_event_mode and vector_search_limit
+            # decide the symbols of the event, which are part of a learned
+            # pattern's name, so every session of the node uses the node's
+            # values. Read only when there are symbols to make, and passed to
+            # the symbol processing below as arguments: one processor serves
+            # every node session, so they must not be stored on the processor.
+            sort_symbols = self.sort_symbols
+            vector_event_mode = DEFAULT_VECTOR_EVENT_MODE
+            vector_search_limit = DEFAULT_VECTOR_SEARCH_LIMIT
+            if string_data or vector_data:
+                node = self.pattern_processor.superkb.node_config()['values']
+                sort_symbols = node['sort_symbols']
+                vector_event_mode = node['vector_event_mode']
+                vector_search_limit = node['vector_search_limit']
             configured_return_vector_search_results = getattr(
                 config,
                 'return_vector_search_results',
@@ -449,12 +451,6 @@ class ObservationProcessor:
                 if configured_return_vector_search_results is not None
                 else DEFAULT_RETURN_VECTOR_SEARCH_RESULTS
             )
-
-            unique_id = data['unique_id']
-            string_data = data.get('strings', [])
-            vector_data = data.get('vectors', [])
-            emotives_data = data.get('emotives', {})
-            metadata_data = data.get('metadata', {})
 
             # Add processing path
             if 'path' not in data:

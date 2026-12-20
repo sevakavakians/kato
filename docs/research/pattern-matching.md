@@ -100,16 +100,16 @@ fast matching, difflib's SequenceMatcher scores each candidate.
 
 **Matching Modes: Token-Level vs Character-Level**
 
-KATO supports two pattern matching modes via the `KATO_USE_TOKEN_MATCHING` environment variable:
+KATO supports two pattern matching modes, chosen per session with `use_token_matching`:
 
-**Character-Level Mode** (`KATO_USE_TOKEN_MATCHING=false`):
+**Character-Level Mode** (`use_token_matching: false`):
 - Joins lists to strings: `'m1 m2 m3'` vs `'m1 m2 m3 m4 m5 m6 m7'`
 - Uses Levenshtein distance on joined strings
 - **Performance**: 75x faster than difflib baseline
 - **Accuracy**: ~0.03 score difference from difflib
 - **Use case**: Production environments, high throughput
 
-**Token-Level Mode** (`KATO_USE_TOKEN_MATCHING=true`, default):
+**Token-Level Mode** (`use_token_matching: true`, default):
 - Compares lists directly: `['m1', 'm2', 'm3']` vs `['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']`
 - Prefilters candidates with RapidFuzz LCSseq (longest common subsequence), then scores the survivors with difflib's matching blocks; the LCS score is never below difflib's, so the prefilter drops nothing difflib would keep
 - **Performance**: 9x faster than difflib baseline
@@ -126,14 +126,11 @@ Token mode:             0.6000 (EXACT match)
 Character mode (fuzz):  0.5714 (~0.03 difference)
 ```
 
-**Configuration**:
-```bash
-# Character-level (fastest)
-export KATO_USE_TOKEN_MATCHING=false
-
-# Token-level (default, exact difflib compatibility)
-export KATO_USE_TOKEN_MATCHING=true
+**Configuration** (session config, at creation or with `POST /sessions/{session_id}/config`):
+```json
+{"use_token_matching": false}
 ```
+selects character-level (fastest); `{"use_token_matching": true}` is token-level (the default, exact difflib compatibility). `use_token_matching` selects the algorithm only: character-level matching compares events as observed, so it belongs on a node that sets `sort_symbols` false (`POST /sessions/{session_id}/node-config`).
 
 **Recommendation**: Keep token-level (the default) for tokenized symbols. Use character-level only for document chunks, where fuzzy string similarity is wanted.
 
@@ -308,33 +305,39 @@ stages (MinHash/LSH, Jaccard, RapidFuzz) trade recall for speed. See the
 
 ## Configuration
 
-### Environment Variables
+### Server Setting
 
 | Variable | Default | Description | Impact |
 |----------|---------|-------------|--------|
 | `KATO_USE_FAST_MATCHING` | `true` | Enable fast matching algorithms | ~10x performance improvement |
-| `RECALL_THRESHOLD` | `0.1` | Minimum similarity for matches (>0.0-1.0) | Lower = more results, Higher = stricter |
-| `MAX_PREDICTIONS` | `100` | Maximum predictions to return | Limits result set size |
+
+### Session Settings
+
+| Setting | Default | Description | Impact |
+|---------|---------|-------------|--------|
+| `recall_threshold` | `0.1` | Minimum similarity for matches (>0.0-1.0) | Lower = more results, Higher = stricter |
+| `max_predictions` | `100` | Maximum predictions to return | Limits result set size |
+
+These are set per session (at creation or with `POST /sessions/{session_id}/config`); KATO refuses to start when `RECALL_THRESHOLD` or `MAX_PREDICTIONS` is set as an environment variable.
 
 ### Configuration Examples
 
 #### Default
 ```bash
 export KATO_USE_FAST_MATCHING=true
-export RECALL_THRESHOLD=0.1
+# session config: {"recall_threshold": 0.1}
 ```
 
 #### difflib Scoring (Slower)
 ```bash
 export KATO_USE_FAST_MATCHING=false  # Use only SequenceMatcher
-export RECALL_THRESHOLD=0.1
 ```
 
 #### Stricter Matching
-```bash
-export KATO_USE_FAST_MATCHING=true
-export RECALL_THRESHOLD=0.5          # Fewer, closer matches
+```json
+{"recall_threshold": 0.5}
 ```
+Session config: fewer, closer matches.
 
 ## Performance
 
@@ -366,7 +369,7 @@ async def causalBeliefAsync(state):
             # Token mode: LCS score >= difflib's, so this drops nothing
             # difflib would keep. It is NOT the similarity.
             survivors = rapidfuzz.process.extract(state, batch,
-                                                  score_cutoff=RECALL_THRESHOLD)
+                                                  score_cutoff=recall_threshold)
         else:
             survivors = batch
 
@@ -375,7 +378,7 @@ async def causalBeliefAsync(state):
         for pattern in survivors:
             blocks = SequenceMatcher(pattern, state).get_matching_blocks()
             similarity = 2 * sum(b.size for b in blocks) / (len(pattern) + len(state))
-            if similarity >= RECALL_THRESHOLD:
+            if similarity >= recall_threshold:
                 past, present, future, missing, extras = extract(pattern, blocks)
                 results.append(Prediction(...))
 
@@ -434,8 +437,8 @@ KATO_USE_FAST_MATCHING=true
 KATO_USE_FAST_MATCHING=false
 # Result: the same candidates, scored more slowly
 
-# Configuration 3: Stricter threshold
-RECALL_THRESHOLD=0.8
+# Configuration 3: Stricter threshold (session config)
+{"recall_threshold": 0.8}
 # Result: 3 matches in 8ms (fewer results to process)
 ```
 
@@ -445,9 +448,9 @@ RECALL_THRESHOLD=0.8
 
 **Symptom**: Receiving hundreds of low-quality predictions
 
-**Solution**: Increase `RECALL_THRESHOLD`
-```bash
-export RECALL_THRESHOLD=0.5  # Default is 0.1
+**Solution**: Increase the session's `recall_threshold` (default 0.1)
+```json
+{"config": {"recall_threshold": 0.5}}
 ```
 
 ### Issue: Missing Expected Matches
@@ -455,7 +458,7 @@ export RECALL_THRESHOLD=0.5  # Default is 0.1
 **Symptom**: Known patterns not appearing in predictions
 
 **Possible Causes**:
-1. Threshold too high - reduce `RECALL_THRESHOLD`
+1. Threshold too high - reduce the session's `recall_threshold`
 2. Pattern not learned - check with `/patterns` endpoint
 3. Insufficient STM content - need at least 1 string
 
@@ -474,7 +477,7 @@ export RECALL_THRESHOLD=0.5  # Default is 0.1
    pip install rapidfuzz
    ```
 
-3. Reduce `MAX_PREDICTIONS` to limit result processing
+3. Reduce the session's `max_predictions` to limit result processing
 
 ### Issue: High Memory Usage
 

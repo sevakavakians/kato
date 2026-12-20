@@ -71,14 +71,10 @@ kubectl logs -f deployment/kato -n kato | grep -E "duration_ms|latency"
 
 **Solution**:
 ```bash
-# Increase recall threshold
-RECALL_THRESHOLD=0.5  # from 0.1
-
-# Limit predictions
-MAX_PREDICTIONS=50  # from 500
-
-# Restart KATO
-docker compose restart kato
+# Increase the recall threshold and limit predictions (session settings)
+curl -X POST http://localhost:8000/sessions/{session_id}/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"recall_threshold": 0.5, "max_predictions": 50}}'
 ```
 
 **Verify**:
@@ -214,8 +210,7 @@ p.strip_dirs().sort_stats('cumulative').print_stats(20)
 
 **Solution**:
 ```bash
-# Increase recall threshold
-RECALL_THRESHOLD=0.5
+# Increase recall threshold (session config): {"recall_threshold": 0.5}
 
 # Add pattern frequency filtering
 MIN_PATTERN_FREQUENCY=3  # Only match patterns seen 3+ times
@@ -247,8 +242,8 @@ def search_patterns(self, stm: List[str], threshold: float, min_frequency: int =
 # Enable fast matching (if not already)
 KATO_USE_FAST_MATCHING=true
 
-# Use token-level matching (not character-level)
-KATO_USE_TOKEN_MATCHING=true
+# Use token-level matching (not character-level): session config
+# {"use_token_matching": true}, the default
 
 # Restart KATO
 docker compose restart kato
@@ -358,11 +353,10 @@ async def cleanup_sessions():
 
 **Solution**:
 ```bash
-# Use CLEAR mode
-STM_MODE=CLEAR
-
-# Trigger learning more frequently
-MAX_PATTERN_LENGTH=25  # from 100
+# Use CLEAR mode and trigger learning more frequently (session settings)
+curl -X POST http://localhost:8000/sessions/{session_id}/config \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"stm_mode": "CLEAR", "max_pattern_length": 25}}'
 
 # Manually clear STM periodically
 curl -X POST http://localhost:8000/sessions/{session_id}/clear-stm
@@ -543,8 +537,7 @@ iftop -i eth0
 
 **Solution**:
 ```bash
-# Limit predictions
-MAX_PREDICTIONS=20  # from 100
+# Limit predictions (session config): {"max_predictions": 20}
 
 # Enable compression
 # nginx.conf
@@ -773,8 +766,8 @@ fi
 - [ ] Check database performance
 
 ### Short-Term Fixes
-- [ ] Increase `RECALL_THRESHOLD` (0.5+)
-- [ ] Limit `MAX_PREDICTIONS` (20-50)
+- [ ] Increase the session's `recall_threshold` (0.5+)
+- [ ] Limit the session's `max_predictions` (20-50)
 - [ ] Clear unnecessary sessions
 - [ ] Restart services if needed
 - [ ] Scale horizontally (add instances)

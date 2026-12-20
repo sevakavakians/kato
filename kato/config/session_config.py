@@ -61,33 +61,66 @@ VALID_VECTOR_EVENT_MODES = frozenset({
 # (tests/tests/unit/test_config_keys.py checks it).
 CONFIG_KEYS = (
     'max_pattern_length', 'persistence', 'recall_threshold',
-    'indexer_type', 'vector_event_mode', 'vector_search_limit',
     'return_vector_search_results', 'max_predictions',
-    'sort_symbols', 'process_predictions',
+    'process_predictions',
     'use_token_matching', 'fuzzy_token_threshold', 'stm_mode', 'rank_sort_algo', 'affinity_emotive',
     # Filter pipeline fields
     'filter_pipeline',
     'jaccard_threshold', 'jaccard_min_overlap',
     'minhash_threshold', 'minhash_bands', 'minhash_rows', 'minhash_num_hashes',
-    'bloom_false_positive_rate', 'max_candidates_per_stage', 'enable_filter_metrics',
+    'bloom_false_positive_rate', 'max_candidates_per_stage',
 )
 CONFIG_FIELDS = frozenset(CONFIG_KEYS)
+
+# Keys a session configuration refuses, with where each is set. A node value
+# shapes what the node stores (event order and vector symbols are part of a
+# pattern's name), so every session of the node has to agree on it; a session
+# cannot set it for the others. Session create and config update answer 400
+# naming the key.
+NODE_CONFIG_PATH = "POST /sessions/{session_id}/node-config"
+REFUSED_SESSION_KEYS = {
+    'sort_symbols': f'Set per node, not per session: {NODE_CONFIG_PATH}',
+    'sort': f'Set per node as sort_symbols, not per session: {NODE_CONFIG_PATH}',
+    'vector_event_mode': f'Set per node, not per session: {NODE_CONFIG_PATH}',
+    'vector_search_limit': f'Set per node, not per session: {NODE_CONFIG_PATH}',
+    'indexer_type': ('Not a setting: a node stores its vectors in its Qdrant collection '
+                     'and matches them by nearest-neighbour search'),
+    'enable_filter_metrics': 'Set on the server: ENABLE_FILTER_METRICS',
+}
 
 # Identity and bookkeeping fields of a SessionConfiguration.
 IDENTITY_FIELDS = ('session_id', 'node_id', 'created_at', 'updated_at', 'version')
 
 
-# The vector indexers KATO has: 'VI' stores a node's vectors in its Qdrant
-# collection and matches them by nearest-neighbour search. The session field
-# and INDEXER_TYPE both accept only these names, so a value never names an
-# indexer that does not exist. Add a name here when its indexer exists.
-VALID_INDEXERS = ('VI',)
 VALID_STM_MODES = ['CLEAR', 'ROLLING']
+
+# Session defaults: the value a session uses for a field it has not set.
+DEFAULT_MAX_PATTERN_LENGTH = 0          # manual learning only
+DEFAULT_RECALL_THRESHOLD = 0.1
+DEFAULT_STM_MODE = 'CLEAR'
+DEFAULT_MAX_PREDICTIONS = 100
+DEFAULT_PROCESS_PREDICTIONS = True
+DEFAULT_USE_TOKEN_MATCHING = True
+DEFAULT_FUZZY_TOKEN_THRESHOLD = 0.0     # fuzzy token matching off
+DEFAULT_RANK_SORT_ALGO = 'potential'
+
+# Node defaults: the value a node uses until it sets its own (POST
+# /sessions/{session_id}/node-config).
+NODE_DEFAULT_SORT_SYMBOLS = True
 
 # A node's maximum emotives window until it sets its own (POST
 # /sessions/{session_id}/node-config). A session without its own `persistence`
 # reads this many of the newest entries.
 NODE_DEFAULT_PERSISTENCE = 5
+
+# Every node configuration field with its default (POST
+# /sessions/{session_id}/node-config sets the node's own).
+NODE_DEFAULTS = {
+    'max_persistence': NODE_DEFAULT_PERSISTENCE,
+    'sort_symbols': NODE_DEFAULT_SORT_SYMBOLS,
+    'vector_event_mode': DEFAULT_VECTOR_EVENT_MODE,
+    'vector_search_limit': DEFAULT_VECTOR_SEARCH_LIMIT,
+}
 
 
 def _is_number(value: Any) -> bool:
@@ -122,14 +155,10 @@ def config_value_errors(values: dict[str, Any]) -> dict[str, str]:
     check('max_pattern_length', lambda v: isinstance(v, int) and v >= 0, 'Must be a non-negative integer')
     check('max_predictions', lambda v: isinstance(v, int) and 1 <= v <= 10000, 'Must be an integer between 1 and 10000')
     check('fuzzy_token_threshold', lambda v: _in_range(v, 0.0, 1.0), 'Must be a number between 0.0 and 1.0')
-    check('indexer_type', lambda v: isinstance(v, str) and v in VALID_INDEXERS,
-          f'Must be one of: {", ".join(VALID_INDEXERS)}')
-    check('vector_event_mode', lambda v: isinstance(v, str) and v in VALID_VECTOR_EVENT_MODES,
-          f'Must be one of: {", ".join(sorted(VALID_VECTOR_EVENT_MODES))}')
-    check('vector_search_limit',
-          lambda v: not isinstance(v, bool) and isinstance(v, int) and 1 <= v <= MAX_VECTOR_SEARCH_LIMIT,
-          f'Must be an integer between 1 and {MAX_VECTOR_SEARCH_LIMIT}')
-    for key in ('sort', 'sort_symbols', 'process_predictions', 'use_token_matching', 'return_vector_search_results'):
+    for key, message in REFUSED_SESSION_KEYS.items():
+        if key in values:
+            errors[key] = message
+    for key in ('process_predictions', 'use_token_matching', 'return_vector_search_results'):
         check(key, lambda v: isinstance(v, bool), 'Must be a boolean (true/false)')
     check('rank_sort_algo', lambda v: isinstance(v, str) and v in VALID_RANK_SORT_ALGORITHMS,
           f'Must be one of: {", ".join(VALID_RANK_SORT_ALGORITHMS)}')
@@ -183,12 +212,8 @@ class SessionConfiguration:
     stm_mode: str | None = None  # STM mode after auto-learning ('CLEAR' or 'ROLLING')
 
     # Processing Configuration
-    indexer_type: str | None = None  # Vector indexer type (e.g., 'VI')
-    vector_event_mode: str | None = None  # 'neighbors_plus_self' or 'self_only'
-    vector_search_limit: int | None = None  # 1-100 nearest vector candidates
     return_vector_search_results: bool | None = None  # Include request-local search diagnostics
     max_predictions: int | None = None  # 1-10000 (prediction limit)
-    sort_symbols: bool | None = None  # Whether to sort symbols alphabetically
     process_predictions: bool | None = None  # Whether to process predictions
     use_token_matching: bool | None = None  # Token-level vs character-level matching
     fuzzy_token_threshold: float | None = None  # 0.0-1.0 (fuzzy token matching threshold, 0=disabled)
@@ -213,7 +238,6 @@ class SessionConfiguration:
 
     # Pipeline Control Parameters
     max_candidates_per_stage: int | None = None  # Safety limit per stage (default: 100000)
-    enable_filter_metrics: bool | None = None  # Log timing and counts (default: True)
 
     # Metadata
     session_id: str = field(default="")

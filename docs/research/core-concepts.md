@@ -127,7 +127,7 @@ stm = deque([
 **Properties**:
 - Events added sequentially
 - FIFO (First In, First Out) structure
-- Can be cleared manually or automatically (STM_MODE)
+- Can be cleared manually or automatically (the session's `stm_mode`)
 - Minimum 1+ strings required for predictions (single-symbol fast path since v3.2; vectors contribute strings)
 
 **STM Modes**:
@@ -449,14 +449,14 @@ chance_posterior = 0.110
 
 **Recall Threshold**:
 ```python
-RECALL_THRESHOLD = 0.3  # Minimum similarity
+recall_threshold = 0.3  # Session setting: minimum similarity
 
 # Only patterns with similarity ≥ 0.3 returned
 ```
 
 **Max Predictions**:
 ```python
-MAX_PREDICTIONS = 100  # Limit result set
+max_predictions = 100  # Session setting: limit result set
 
 # Return top 100 by potential.
 # Every candidate above the recall threshold is scored first, so

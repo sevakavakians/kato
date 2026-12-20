@@ -14,6 +14,7 @@ from typing import Any
 
 # Import original components for compatibility
 from kato import resolve_log_level
+from kato.config.settings import get_settings
 from kato.informatics import extractor as difflib
 from kato.representations.prediction import Prediction
 from kato.storage.identifiers import PATTERN_NAMES_PER_STATEMENT
@@ -687,7 +688,7 @@ class PatternSearcher:
         candidates = self.filter_executor.execute_pipeline()
 
         # Log metrics if enabled
-        if self.session_config and getattr(self.session_config, 'enable_filter_metrics', True):
+        if get_settings().processing.enable_filter_metrics:
             metrics = self.filter_executor.get_metrics()
             logger.debug(f"Filter pipeline complete: {metrics['final_candidates']} candidates "
                        f"after {metrics['total_stages']} stages")

@@ -3,7 +3,7 @@ from collections import Counter
 from itertools import chain
 
 from kato import resolve_log_level
-from kato.config.session_config import NODE_DEFAULT_PERSISTENCE
+from kato.config.session_config import NODE_DEFAULT_PERSISTENCE, NODE_DEFAULTS
 from kato.config.settings import get_settings
 from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
@@ -101,6 +101,21 @@ class SuperKnowledgeBase:
 
     def __repr__(self):
         return f"<SuperKnowledgeBase {self.id}>"
+
+    def node_config(self) -> dict:
+        """The node's configuration in effect: its own values, defaults elsewhere.
+
+        Returns {'values': field -> value in effect, 'own': field -> bool}.
+        The fields shape what the node stores, so every session of the node
+        uses them: max_persistence (emotives window), sort_symbols (event
+        order, part of a pattern's name), vector_event_mode and
+        vector_search_limit (the vector symbols of an event). Read from
+        ClickHouse on every call rather than cached, so every worker sees a
+        change at once.
+        """
+        own = self.clickhouse_writer.get_node_config()
+        values = {key: NODE_DEFAULTS[key] if own.get(key) is None else own[key] for key in NODE_DEFAULTS}
+        return {'values': values, 'own': {key: own.get(key) is not None for key in NODE_DEFAULTS}}
 
     def node_max_persistence(self) -> int:
         """The node's maximum emotives window: how many entries a pattern keeps.

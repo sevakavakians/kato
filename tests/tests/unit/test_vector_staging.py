@@ -27,7 +27,6 @@ from kato.workers.vector_processor import VectorProcessor  # noqa: E402
 def make_processor(redis=None, indexed=()):
     """A VectorProcessor as one uvicorn worker would hold it, over shared Redis."""
     processor = VectorProcessor.__new__(VectorProcessor)
-    processor.indexer_type = 'VI'
     processor.vector_indexer = Mock()
     # A node without vectors yet: no dimension to check against (B13).
     processor.vector_indexer.expected_dimension.return_value = None

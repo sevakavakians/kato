@@ -13,16 +13,45 @@ from typing import Literal
 from pydantic import AliasChoices, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
-from kato.config.session_config import VALID_INDEXERS
+# Settings that belong to a session or a node, not to the server: variable ->
+# where it is set. KATO refuses to start while one is set (in the environment,
+# .env, or a KATO_CONFIG_FILE), so no deployment runs on a value it believes is
+# in force and is not.
+_SESSION = "set per session: {field} in POST /sessions or POST /sessions/{{session_id}}/config"
+_NODE = "set per node: {field} in POST /sessions/{{session_id}}/node-config"
+MOVED_SETTINGS = {
+    'PERSISTENCE': _NODE.format(field='max_persistence') + ', 1-100, default 5',
+    'SORT_SYMBOLS': _NODE.format(field='sort_symbols') + ', default true',
+    'MAX_PATTERN_LENGTH': _SESSION.format(field='max_pattern_length'),
+    'STM_MODE': _SESSION.format(field='stm_mode'),
+    'RECALL_THRESHOLD': _SESSION.format(field='recall_threshold'),
+    'MAX_PREDICTIONS': _SESSION.format(field='max_predictions'),
+    'PROCESS_PREDICTIONS': _SESSION.format(field='process_predictions'),
+    'RANK_SORT_ALGO': _SESSION.format(field='rank_sort_algo'),
+    'KATO_USE_TOKEN_MATCHING': _SESSION.format(field='use_token_matching'),
+    'USE_TOKEN_MATCHING': _SESSION.format(field='use_token_matching'),
+    'KATO_FUZZY_TOKEN_THRESHOLD': _SESSION.format(field='fuzzy_token_threshold'),
+    'FUZZY_TOKEN_THRESHOLD': _SESSION.format(field='fuzzy_token_threshold'),
+    'INDEXER_TYPE': ("not a setting: a node stores its vectors in its Qdrant collection "
+                     "and matches them by nearest-neighbour search"),
+}
 
-# Why a start with PERSISTENCE set (or `learning.persistence` in a config file)
-# fails: what to do instead.
-PERSISTENCE_SETTING_REFUSED = (
-    "PERSISTENCE is set. The emotives window is set per node: each node keeps "
-    "its own maximum (1-100, default 5), set with POST "
-    "/sessions/{session_id}/node-config. Unset PERSISTENCE to start KATO."
-)
 
+def moved_settings_refusal(names) -> str:
+    """The startup error for moved settings that are set: each with where it is set."""
+    listed = "; ".join(f"{name} ({MOVED_SETTINGS[name]})" for name in names)
+    return f"These are not server settings. Unset them to start KATO: {listed}."
+
+
+def _refuse_moved_settings(data):
+    """Raise when a moved setting is in the environment or in `data` (a config
+    file section): see MOVED_SETTINGS."""
+    named = {k.upper() for k in os.environ if k.upper() in MOVED_SETTINGS}
+    if isinstance(data, dict):
+        named |= {k.upper() for k in data if k.upper() in MOVED_SETTINGS}
+    if named:
+        raise ValueError(moved_settings_refusal(sorted(named)))
+    return data
 
 class ServiceConfig(BaseSettings):
     """Service-level configuration."""
@@ -223,113 +252,39 @@ class DatabaseConfig(BaseSettings):
 
 
 class LearningConfig(BaseSettings):
-    """Learning and pattern processing configuration."""
+    """Learning settings of the server: none.
 
-    max_pattern_length: int = Field(
-        0,
-        json_schema_extra={'env': 'MAX_PATTERN_LENGTH'},
-        ge=0,
-        description="Maximum pattern length (0 = unlimited)"
-    )
-    recall_threshold: float = Field(
-        0.1,
-        json_schema_extra={'env': 'RECALL_THRESHOLD'},
-        gt=0.0,
-        le=1.0,
-        description=(
-            "Minimum similarity threshold for pattern matching. Must be > 0: a "
-            "threshold of 0 accepts every pattern regardless of similarity, which "
-            "is never a useful setting and defeats candidate bounding."
-        )
-    )
-    stm_mode: Literal['CLEAR', 'ROLLING'] = Field(
-        'CLEAR',
-        json_schema_extra={'env': 'STM_MODE'},
-        description="Short-term memory mode: CLEAR (reset after auto-learn) or ROLLING (sliding window)"
-    )
+    How a session learns (max_pattern_length, stm_mode, recall_threshold) is
+    set per session and the emotives window per node. The section stays so a
+    config file or environment that names one of them gets an error saying
+    where it is set (MOVED_SETTINGS).
+    """
 
     @model_validator(mode='before')
     @classmethod
-    def _no_server_persistence(cls, data):
-        """Refuse a server-wide PERSISTENCE.
-
-        The emotives window is a property of each node, not of the server: a
-        node keeps its own maximum (default 5). A PERSISTENCE setting would
-        otherwise be ignored without a word, and a deployment that set it would
-        keep a different window from the one it asked for.
-        """
-        named = [k for k in os.environ if k.upper() == 'PERSISTENCE']
-        if named or (isinstance(data, dict) and 'persistence' in data):
-            raise ValueError(PERSISTENCE_SETTING_REFUSED)
-        return data
-
-    @field_validator('max_pattern_length')
-    @classmethod
-    def validate_pattern_length(cls, v):
-        """Validate pattern length configuration."""
-        if v < 0:
-            raise ValueError("max_pattern_length must be non-negative")
-        return v
+    def _no_moved_settings(cls, data):
+        return _refuse_moved_settings(data)
 
     model_config = ConfigDict(env_prefix='')
 
 
 class ProcessingConfig(BaseSettings):
-    """Processing and prediction configuration."""
+    """Processing settings of the server.
 
-    indexer_type: str = Field(
-        'VI',
-        json_schema_extra={'env': 'INDEXER_TYPE'},
-        description=(
-            "Vector indexer. 'VI' (the only one) stores a node's vectors in its "
-            "Qdrant collection and matches them by nearest-neighbour search."
-        )
+    How a session predicts is set per session, and how a node orders symbols
+    and builds vector events per node (MOVED_SETTINGS).
+    """
+
+    enable_filter_metrics: bool = Field(
+        True,
+        json_schema_extra={'env': 'ENABLE_FILTER_METRICS'},
+        description="Log the filter pipeline's per-stage timing and candidate counts",
     )
 
-    @field_validator('indexer_type')
+    @model_validator(mode='before')
     @classmethod
-    def _indexer_exists(cls, value):
-        """Refuse an indexer KATO does not have.
-
-        Any other name used to be accepted and switched vector handling off:
-        vectors were no longer indexed and every observe with a vector failed.
-        """
-        if value not in VALID_INDEXERS:
-            raise ValueError(
-                f"INDEXER_TYPE names {value!r}; supported: {', '.join(VALID_INDEXERS)}")
-        return value
-
-    max_predictions: int = Field(
-        100,
-        json_schema_extra={'env': 'MAX_PREDICTIONS'},
-        ge=1,
-        le=10000,
-        description="Maximum number of predictions to return"
-    )
-    sort_symbols: bool = Field(
-        True,
-        description="Sort symbols alphabetically within events"
-    )
-    process_predictions: bool = Field(
-        True,
-        json_schema_extra={'env': 'PROCESS_PREDICTIONS'},
-        description="Enable prediction processing"
-    )
-    use_token_matching: bool = Field(
-        True,
-        validation_alias=AliasChoices('use_token_matching', 'KATO_USE_TOKEN_MATCHING'),
-        description="Use token-level matching (True) vs character-level matching (False)"
-    )
-    fuzzy_token_threshold: float = Field(
-        0.0,
-        validation_alias=AliasChoices('fuzzy_token_threshold', 'KATO_FUZZY_TOKEN_THRESHOLD'),
-        description="Fuzzy token matching threshold (0.0-1.0, 0.0=disabled). Tokens above threshold are fuzzy matched."
-    )
-    rank_sort_algo: str = Field(
-        'potential',
-        json_schema_extra={'env': 'RANK_SORT_ALGO'},
-        description="Metric to use for ranking predictions (potential, similarity, evidence, confidence, snr, etc.)"
-    )
+    def _no_moved_settings(cls, data):
+        return _refuse_moved_settings(data)
 
     model_config = ConfigDict(env_prefix='')
 

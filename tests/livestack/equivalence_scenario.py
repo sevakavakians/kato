@@ -38,12 +38,21 @@ class Step:
 PROFILES: dict[str, dict[str, Any]] = {
     "tok": {},
     "chr": {"use_token_matching": False, "recall_threshold": 0.6},
-    "uns": {"sort_symbols": False, "filter_pipeline": ["minhash", "bloom", "rapidfuzz"]},
+    "uns": {"filter_pipeline": ["minhash", "bloom", "rapidfuzz"]},
     "aff": {"affinity_emotive": "utility", "rank_sort_algo": "potential", "max_predictions": 5},
     "atr": {"max_pattern_length": 3, "stm_mode": "ROLLING"},
     "atc": {"max_pattern_length": 3, "stm_mode": "CLEAR"},
     "vec": {"return_vector_search_results": True},
     "clr": {},
+}
+
+
+# logical node -> node config (POST /sessions/{id}/node-config), set by every
+# session created on the node before it observes. Event order is the node's:
+# the character-level node and the unsorted node keep the observed order.
+NODE_PROFILES: dict[str, dict[str, Any]] = {
+    "chr": {"sort_symbols": False},
+    "uns": {"sort_symbols": False},
 }
 
 
@@ -79,6 +88,9 @@ class _Builder:
         self.add(f"create-{s}", "POST", "/sessions",
                  {"node_id": f"{{NODE:{node}}}", "config": PROFILES[node]},
                  capture={f"S:{s}": "/session_id"})
+        if node in NODE_PROFILES:
+            self.add(f"node-config-{s}", "POST", f"/sessions/{{S:{s}}}/node-config",
+                     NODE_PROFILES[node])
 
     def observe(self, s: str, strings: list[str], *, vectors: list | None = None,
                 emotives: dict | None = None, metadata: dict | None = None, uid: str | None = None) -> None:

@@ -1,49 +1,39 @@
-"""indexer_type names only vector indexers KATO has (backlog item 83).
+"""indexer_type is not a setting (backlog item 83, then the scope decision).
 
-KATO has one vector indexer, 'VI' (the node's Qdrant collection, searched by
-nearest neighbour). The session field accepted LSH/ANNOY/FAISS and ignored them;
-INDEXER_TYPE accepted any name and then switched vector handling off. Both now
-accept only VALID_INDEXERS, which grows when another indexer exists.
+KATO has one way to store and match vectors: the node's Qdrant collection,
+searched by nearest neighbour. The session field indexer_type and the server
+variable INDEXER_TYPE named a choice with nothing to choose, so a session that
+sends indexer_type is refused (400 naming it) and KATO refuses to start with
+INDEXER_TYPE set.
 """
 
 import pytest
 from pydantic import ValidationError
 
-from kato.config.session_config import VALID_INDEXERS, config_value_errors
+from kato.config.session_config import CONFIG_FIELDS, SessionConfiguration, config_value_errors
 from kato.config.settings import ProcessingConfig
-from kato.workers.vector_processor import VectorProcessor
 
 
-def test_vi_is_the_only_indexer():
-    assert VALID_INDEXERS == ('VI',)
+def test_indexer_type_is_not_a_session_field():
+    assert 'indexer_type' not in CONFIG_FIELDS
+    assert not hasattr(SessionConfiguration(), 'indexer_type')
 
 
-@pytest.mark.parametrize("value", ["VI", None])
-def test_session_accepts_vi_and_the_default(value):
-    assert 'indexer_type' not in config_value_errors({'indexer_type': value})
-
-
-@pytest.mark.parametrize("value", ["LSH", "ANNOY", "FAISS", "vi", "", 1])
-def test_session_refuses_any_other_indexer(value):
+@pytest.mark.parametrize("value", ["VI", "LSH", None])
+def test_session_refuses_indexer_type_with_any_value(value):
     errors = config_value_errors({'indexer_type': value})
-    assert 'VI' in errors.get('indexer_type', ''), errors
+    assert 'Not a setting' in errors.get('indexer_type', ''), errors
 
 
-def test_indexer_type_defaults_to_vi(monkeypatch):
-    monkeypatch.delenv('INDEXER_TYPE', raising=False)
-    assert ProcessingConfig().indexer_type == 'VI'
+def test_a_stored_session_with_indexer_type_still_loads():
+    config = SessionConfiguration.from_dict({'session_id': 's', 'node_id': 'n', 'indexer_type': 'VI'})
+    assert not hasattr(config, 'indexer_type')
 
 
-@pytest.mark.parametrize("value", ["LSH", "FAISS", "vi"])
-def test_an_unsupported_indexer_type_is_refused(monkeypatch, value):
+@pytest.mark.parametrize("value", ["VI", "LSH", "vi"])
+def test_indexer_type_in_the_environment_stops_settings(monkeypatch, value):
     monkeypatch.setenv('INDEXER_TYPE', value)
     with pytest.raises(ValidationError) as refused:
         ProcessingConfig()
     assert 'INDEXER_TYPE' in str(refused.value)
-    assert repr(value) in str(refused.value)
-
-
-def test_vector_processor_refuses_an_unsupported_indexer():
-    # Refused before any vector searcher (or Qdrant connection) is made.
-    with pytest.raises(ValueError, match="'LSH'"):
-        VectorProcessor(1, kb_id='test_indexer_type_unit', indexer_type='LSH')
+    assert 'not a setting' in str(refused.value)

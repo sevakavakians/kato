@@ -56,7 +56,7 @@ ROWS = [('p1', [['alpha'], ['beta']], 2), ('p2', [['alpha'], ['gamma']], 2)]
 
 
 def executor(clickhouse, pipeline=()):
-    config = SimpleNamespace(filter_pipeline=list(pipeline), enable_filter_metrics=False,
+    config = SimpleNamespace(filter_pipeline=list(pipeline),
                              max_candidates_per_stage=100000)
     return FilterPipelineExecutor(
         config=config, state=['alpha', 'beta'], clickhouse_client=clickhouse,

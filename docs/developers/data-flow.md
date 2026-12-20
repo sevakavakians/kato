@@ -142,8 +142,8 @@ def process_observation(self, observation: dict) -> dict:
     # Step 3: Combine strings and vector names
     combined_event = strings + vector_names
 
-    # Step 4: Sort alphabetically (if configured)
-    if self.sort_symbols:
+    # Step 4: Sort alphabetically (the node's sort_symbols, read per request)
+    if sort_symbols:
         combined_event = sorted(combined_event)
 
     # Step 5: Add to STM

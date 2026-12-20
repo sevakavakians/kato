@@ -54,7 +54,7 @@ class StubClickHouse:
 
 def make_executor(rows, *, threshold=0.3, token_matching=True, fail_on_bounded=False,
                   audit=False, enabled=True):
-    config = SimpleNamespace(filter_pipeline=[], enable_filter_metrics=False)
+    config = SimpleNamespace(filter_pipeline=[])
     ch = StubClickHouse(rows, fail_on_bounded=fail_on_bounded)
     ex = FilterPipelineExecutor(
         config=config,
@@ -137,7 +137,7 @@ class TestFailOpen:
             def query(self, *a, **k):
                 raise RuntimeError("clickhouse is down")
 
-        config = SimpleNamespace(filter_pipeline=[], enable_filter_metrics=False)
+        config = SimpleNamespace(filter_pipeline=[])
         ex = FilterPipelineExecutor(
             config=config, state=['alpha'], clickhouse_client=AlwaysFails(),
             redis_client=None, kb_id='k', recall_threshold=0.3, use_token_matching=True,
@@ -182,7 +182,7 @@ class TestAuditHasTeeth:
                     return StubResult([])  # the broken bound drops all of them
                 return StubResult(self.rows)
 
-        config = SimpleNamespace(filter_pipeline=[], enable_filter_metrics=False)
+        config = SimpleNamespace(filter_pipeline=[])
         ch = DropEverything(ROWS)
         ex = FilterPipelineExecutor(
             config=config, state=['alpha', 'beta'], clickhouse_client=ch,

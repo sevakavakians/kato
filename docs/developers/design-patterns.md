@@ -49,7 +49,7 @@ class KatoProcessor:
 def test_processor_with_custom_settings():
     """Test processor with injected settings."""
     mock_settings = Mock(spec=Settings)
-    mock_settings.learning.recall_threshold = 0.5
+    mock_settings.processing.enable_filter_metrics = False
 
     processor = KatoProcessor(
         name="test",
@@ -57,7 +57,7 @@ def test_processor_with_custom_settings():
         settings=mock_settings
     )
 
-    assert processor.settings.learning.recall_threshold == 0.5
+    assert processor.settings.processing.enable_filter_metrics is False
 ```
 
 ### 2. Adapter Pattern
@@ -414,7 +414,7 @@ class KatoProcessor:
     def get_predictions(self, threshold: float = None) -> list[dict]:
         """Simplified prediction API."""
         stm = self.memory_manager.get_stm()
-        threshold = threshold or self.settings.learning.recall_threshold
+        threshold = threshold or DEFAULT_RECALL_THRESHOLD  # session default
         return self.pattern_processor.search_patterns(stm, threshold)
 ```
 

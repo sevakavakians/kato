@@ -481,7 +481,7 @@ from kato.config import get_settings
 
 settings = get_settings()
 print(settings.database.clickhouse_host)  # localhost
-print(settings.learning.recall_threshold)  # 0.1
+print(settings.processing.enable_filter_metrics)  # True
 ```
 
 ## Data Flow

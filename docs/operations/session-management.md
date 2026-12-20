@@ -136,19 +136,15 @@ the resolved defaults a session reports when you set nothing.
 
 | Parameter | Default | Notes |
 |---|---|---|
-| `recall_threshold` | `0.1` | Must be **> 0**. Zero accepted every pattern regardless of similarity and is rejected as of 6.0.0. |
+| `recall_threshold` | `0.1` | Must be **> 0**: zero would accept every pattern regardless of similarity. |
 | `max_predictions` | `100` | 1–10000. |
 | `max_pattern_length` | `0` | `0` means manual learning only; above zero auto-learns at that length. |
 | `persistence` | `5` | 1–100. How many of each pattern's newest emotive entries the session's predictions average, capped at the node maximum (`POST /sessions/{id}/node-config`, default 5). Does not change what is stored. Unset, the session reports and reads the node maximum. |
 | `stm_mode` | `CLEAR` | `CLEAR` or `ROLLING`, applied after auto-learn. |
-| `indexer_type` | `VI` | The vector indexer; `VI` is the only one. |
-| `use_token_matching` | `True` | Token-level (exact difflib parity) vs character-level. See the note below about `sort_symbols`. |
-| `sort_symbols` | `True` | |
+| `use_token_matching` | `True` | Token-level (exact difflib parity) vs character-level. It selects the algorithm only; character-level matching belongs on a node with `sort_symbols` false. |
 | `fuzzy_token_threshold` | `0.0` | `0.0` disables fuzzy token matching. |
 | `rank_sort_algo` | `'potential'` | Prediction ranking metric. |
 | `process_predictions` | `True` | |
-| `vector_event_mode` | `'neighbors_plus_self'` | Or `self_only`, which skips the neighbour search. |
-| `vector_search_limit` | `3` | 1–100. See the warning below before changing it. |
 | `return_vector_search_results` | `False` | Adds request-local vector search diagnostics to an observation's response. |
 | `filter_pipeline` | `[]` | Ordered filter names from `minhash`, `jaccard`, `bloom`, `rapidfuzz`. |
 | `jaccard_threshold` | `0.3` | |
@@ -159,28 +155,45 @@ the resolved defaults a session reports when you set nothing.
 | `minhash_num_hashes` | `100` | |
 | `bloom_false_positive_rate` | `0.01` | |
 | `max_candidates_per_stage` | `100000` | |
-| `enable_filter_metrics` | `True` | |
 
-> **`sort_symbols` currently has no effect on sorting.** Both endpoints store it
-> correctly, and supplying `use_token_matching` alone derives it, so the
-> configuration a session reports is accurate. But the observation path reads the
-> processor's construction-time default rather than the session's value, and a
-> processor is shared by every session on a node — so whichever setting the first
-> session on that node established is what all of them get. Selecting
-> character-level matching per session does not work yet. Tracked as a P2 in
-> `planning-docs/SPRINT_BACKLOG.md`; the fix changes pattern hashes for anyone
-> relying on the current shared default, so it needs migration consideration
-> rather than a drive-by patch. Until then, set the node's default through
-> configuration rather than expecting a session override to take hold.
+A session config that sends `sort_symbols`, `vector_event_mode`,
+`vector_search_limit`, `indexer_type` or `enable_filter_metrics` gets `400`
+with `validation_errors` naming the key and where it is set.
 
-> **`vector_search_limit` is not a free tuning knob.** The vector IDs it
-> retrieves become symbols in the STM event, so they feed the learned pattern's
-> SHA1. Change it and patterns learned afterwards have different identities from
-> those learned before — a corpus built at one limit is not comparable with one
-> built at another. Pick a value before you start training, not during.
+### Node configuration
 
-See [configuration-vars.md](../reference/configuration-vars.md) for the
-service-wide environment variables behind these defaults.
+What a node stores is set once per node, through any of its sessions, and every
+session of the node uses it:
+
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"sort_symbols": false}'
+curl http://localhost:8000/sessions/$SESSION/node-config
+```
+
+| Field | Default | Notes |
+|---|---|---|
+| `max_persistence` | `5` | 1–100. How many emotive entries each pattern keeps; a session's `persistence` reads at most this many. |
+| `sort_symbols` | `true` | Sort symbols within each event. A node used with character-level matching sets `false`. |
+| `vector_event_mode` | `neighbors_plus_self` | Or `self_only`, which skips the neighbour search. |
+| `vector_search_limit` | `3` | 1–100. See the warning below before changing it. |
+
+Only the fields sent change, and `null` resets a field to its default. The
+response gives the four values and `sources` (per field, `"node"` or
+`"default"`). The configuration is stored in ClickHouse `kato.node_config`, and
+`clear-all` keeps it.
+
+> **`sort_symbols`, `vector_event_mode` and `vector_search_limit` are not free
+> tuning knobs.** They decide the symbols of each event, which feed the learned
+> pattern's SHA1. Change one and patterns learned afterwards have different
+> identities from those learned before; a corpus built with one value is not
+> comparable with one built with another. Pick the values before you start
+> training, not during.
+
+The defaults are KATO's own; no environment variable changes them. See
+[configuration-vars.md](../reference/configuration-vars.md) for the server's
+environment variables.
 
 ## Isolation Model
 
@@ -188,6 +201,7 @@ service-wide environment variables behind these defaults.
 |---|---|---|
 | Short-term memory | session | No |
 | Session configuration | session | No |
+| Node configuration | `node_id` | **Yes** |
 | Learned patterns | `node_id` | **Yes** |
 | Symbol statistics, metadata | `node_id` | **Yes** |
 

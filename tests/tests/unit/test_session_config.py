@@ -84,8 +84,6 @@ def test_config_validation_valid_values(kato_fixture):
         {'stm_mode': 'ROLLING'},
         {'use_token_matching': True},
         {'use_token_matching': False},
-        {'sort_symbols': True},
-        {'sort_symbols': False},
     ]
 
     for config_update in valid_configs:
@@ -110,8 +108,10 @@ def test_config_validation_invalid_values(kato_fixture):
         {'persistence': 101},  # Above max
         {'max_predictions': 0},  # Below min
         {'max_predictions': 10001},  # Above max
-        {'indexer_type': 'INVALID_TYPE'},  # Invalid indexer
-        {'indexer_type': 'LSH'},  # Named but never existed: only VI does
+        {'indexer_type': 'VI'},  # Not a setting
+        {'sort_symbols': False},  # A node value, not a session one
+        {'vector_search_limit': 10},  # A node value, not a session one
+        {'enable_filter_metrics': False},  # A server setting
         {'rank_sort_algo': 'invalid_algorithm'},  # Invalid algorithm
     ]
 
@@ -152,32 +152,14 @@ def test_config_persistence_across_observations(kato_fixture):
     assert config_after_learn['max_pattern_length'] == 5
 
 
-def test_config_auto_toggle_sort_symbols(kato_fixture):
-    """Test auto-toggle behavior for sort_symbols based on use_token_matching."""
+def test_use_token_matching_is_its_own_setting(kato_fixture):
+    """use_token_matching changes no other field: event order is the node's."""
     kato = kato_fixture
     kato.clear_all_memory()
-
-    # When use_token_matching is set without sort_symbols,
-    # sort_symbols should auto-toggle to match
-
-    # Test 1: Set use_token_matching=True
-    result = kato.update_config({'use_token_matching': True})
-    assert result.get('status') == 'okay'
-    # The important thing is the config update succeeds
-    # The server-side auto-toggle logic may or may not return the value
-    # in get_config() depending on whether it matches the system default
-
-    # Test 2: Set use_token_matching=False
-    result = kato.update_config({'use_token_matching': False})
-    assert result.get('status') == 'okay'
-    # Again, just verify the update succeeds
-
-    # Test 3: Verify both can be set explicitly
-    result = kato.update_config({
-        'use_token_matching': True,
-        'sort_symbols': True
-    })
-    assert result.get('status') == 'okay'
+    for value in (True, False):
+        result = kato.update_config({'use_token_matching': value})
+        assert result.get('status') == 'okay'
+    assert kato.update_config({'use_token_matching': True, 'sort_symbols': True}).get('status') == 'error'
 
 
 def test_config_unknown_keys_ignored(kato_fixture):

@@ -122,16 +122,8 @@ services:
       - REQUEST_TIMEOUT=${REQUEST_TIMEOUT:-120.0}
       - CONNECTION_POOL_SIZE
       - KATO_USE_FAST_MATCHING
-      # Server-wide defaults, from .env or the shell. Unset, KATO uses its own
-      # defaults (docs/reference/configuration-vars.md); a session can override
-      # them through POST /sessions/{session_id}/config.
-      - MAX_PATTERN_LENGTH
-      - STM_MODE
-      - RECALL_THRESHOLD
-      - MAX_PREDICTIONS
-      - SORT_SYMBOLS
-      - PROCESS_PREDICTIONS
-      - INDEXER_TYPE
+      # Log the filter pipeline's per-stage timing and candidate counts.
+      - ENABLE_FILTER_METRICS
       # Recall-safe candidate bound: pushes a provable upper bound on the
       # similarity score into ClickHouse so patterns that cannot reach
       # recall_threshold are never loaded. Lossless -- set ENABLED=false to

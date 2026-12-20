@@ -42,13 +42,9 @@ data:
   SESSION_TTL: {{ .Values.kato.sessionTtl | quote }}
   SESSION_AUTO_EXTEND: {{ .Values.kato.sessionAutoExtend | quote }}
 
-  # Pattern processing
-  MAX_PATTERN_LENGTH: {{ .Values.kato.maxPatternLength | quote }}
-  RECALL_THRESHOLD: {{ .Values.kato.recallThreshold | quote }}
-  STM_MODE: {{ .Values.kato.stmMode | quote }}
-  MAX_PREDICTIONS: {{ .Values.kato.maxPredictions | quote }}
-  KATO_USE_TOKEN_MATCHING: {{ .Values.kato.useTokenMatching | quote }}
-  RANK_SORT_ALGO: {{ .Values.kato.rankSortAlgo | quote }}
+  # Filter pipeline logging. How a session learns and predicts is set per
+  # session, and how a node stores what it learns per node, through the API.
+  ENABLE_FILTER_METRICS: {{ .Values.kato.enableFilterMetrics | quote }}
 
   # Filesystem (readOnlyRootFilesystem requires a writable TMPDIR)
   TMPDIR: "/tmp"

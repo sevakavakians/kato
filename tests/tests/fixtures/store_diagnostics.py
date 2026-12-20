@@ -111,7 +111,7 @@ def describe_prediction_miss(kato_fixture, expected_symbols: list[str] | None = 
         interesting = {
             k: cfg[k] for k in
             ('recall_threshold', 'use_token_matching', 'filter_pipeline',
-             'max_predictions', 'sort_symbols', 'fuzzy_token_threshold')
+             'max_predictions', 'fuzzy_token_threshold')
             if k in cfg
         }
         add(f"  session config overrides: {interesting or '<none set; system defaults apply>'}")

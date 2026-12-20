@@ -199,7 +199,7 @@ See [values.yaml](./values.yaml) for the complete, commented reference. Below is
 |------------------------------------|----------------------|
 | `kato.workers`                     | `4`                  |
 | `kato.limitConcurrency`            | `100`                |
-| `kato.recallThreshold`             | `0.1`                |
+| `kato.enableFilterMetrics`         | `true`               |
 | `kato.logLevel`                    | `INFO`               |
 | `kato.logFormat`                   | `json`               |
 | `kato.sessionTtl`                  | `3600`               |

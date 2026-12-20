@@ -72,7 +72,7 @@ pattern_name = f"PTRN|{hash_value}"
 **Rules**:
 - Outer array: Temporal sequence of events
 - Inner arrays: Symbols within each event
-- Symbols may be sorted if `sort_symbols=true`
+- Symbols are sorted within each event when the node's `sort_symbols` is true (the default)
 - Minimum pattern length: 1 event with 2+ total symbols
 
 ### length (integer)

@@ -25,6 +25,8 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+from fixtures.node_config import node_config
+
 from kato.config.session_config import SessionConfiguration
 from kato.sessions.session_manager import SessionState
 from kato.workers.kato_processor import KatoProcessor
@@ -144,6 +146,7 @@ def _observation_processor(learned_name='PTRN|x'):
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
     pattern_processor.predict_from = AsyncMock(return_value=[])
+    pattern_processor.superkb.node_config.return_value = node_config()
     processor = ObservationProcessor(
         vector_processor=Mock(),
         pattern_processor=pattern_processor,

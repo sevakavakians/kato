@@ -274,18 +274,8 @@ kato:
   sessionTtl: 3600
   # -- Auto-extend session TTL on each access
   sessionAutoExtend: true
-  # -- Max pattern length before auto-learn triggers (0 = manual learning only)
-  maxPatternLength: 0
-  # -- Pattern matching sensitivity (0.0-1.0; lower = more matches)
-  recallThreshold: 0.1
-  # -- STM mode after auto-learn: CLEAR or ROLLING
-  stmMode: CLEAR
-  # -- Max predictions returned per query
-  maxPredictions: 100
-  # -- Token-level (true) vs character-level (false) matching
-  useTokenMatching: false
-  # -- Ranking algorithm for predictions
-  rankSortAlgo: default
+  # -- Log the filter pipeline's per-stage timing and candidate counts
+  enableFilterMetrics: true
   # -- Service identifier used in logs and metrics
   serviceName: kato
   # -- Environment label (production, staging, development)

@@ -423,6 +423,22 @@ class KATOFastAPIFixture:
         print(f"Warning: Failed to update config: {response.status_code} - {response.text if hasattr(response, 'text') else ''}")
         return {'status': 'error', 'message': 'config-update-failed'}
 
+    def update_node_config(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Set fields of the node configuration (sort_symbols, vector_event_mode,
+        vector_search_limit, max_persistence), shared by every session of the
+        node. Raises on a refusal: node values are not optional for the tests
+        that set them."""
+        if not self.services_available:
+            pytest.skip("KATO services not available")
+        self._ensure_session()
+        response = self.requests_session.post(
+            f"{self.base_url}/sessions/{self.session_id}/node-config",
+            json=config,
+            timeout=5
+        )
+        response.raise_for_status()
+        return response.json()
+
     def update_genes(self, genes: dict[str, Any]) -> str:
         """DEPRECATED: Alias for update_config for backward compatibility."""
         return self.update_config(genes)
@@ -479,7 +495,6 @@ class KATOFastAPIFixture:
             'recall_threshold': self.session_config.get('recall_threshold', 0.1),
             'persistence': self.session_config.get('persistence', 5),
             'max_predictions': self.session_config.get('max_predictions', 100),
-            'sort': self.session_config.get('sort_symbols', True),
         }
 
         return config

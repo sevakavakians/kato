@@ -16,9 +16,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from kato.config.session_config import (
+    DEFAULT_FUZZY_TOKEN_THRESHOLD,
+    DEFAULT_MAX_PATTERN_LENGTH,
+    DEFAULT_MAX_PREDICTIONS,
+    DEFAULT_PROCESS_PREDICTIONS,
+    DEFAULT_RANK_SORT_ALGO,
+    DEFAULT_RECALL_THRESHOLD,
     DEFAULT_RETURN_VECTOR_SEARCH_RESULTS,
-    DEFAULT_VECTOR_EVENT_MODE,
-    DEFAULT_VECTOR_SEARCH_LIMIT,
+    DEFAULT_STM_MODE,
+    DEFAULT_USE_TOKEN_MATCHING,
     SessionConfiguration,
     config_value_errors,
 )
@@ -42,12 +48,8 @@ class ResolvedConfiguration:
     stm_mode: str
 
     # Processing Configuration
-    indexer_type: str
-    vector_event_mode: str
-    vector_search_limit: int
     return_vector_search_results: bool
     max_predictions: int
-    sort_symbols: bool
     process_predictions: bool
     use_token_matching: bool
     rank_sort_algo: str
@@ -81,7 +83,7 @@ class ConfigurationService:
 
     def get_default_configuration(self) -> dict[str, Any]:
         """
-        Extract default configuration from settings.
+        The session defaults: the value a session uses for a field it has not set.
 
         This is the single source of truth for default values,
         eliminating duplication across components.
@@ -91,22 +93,17 @@ class ConfigurationService:
         """
         return {
             # Learning Configuration
-            'max_pattern_length': self.settings.learning.max_pattern_length,
-            'recall_threshold': self.settings.learning.recall_threshold,
-            'stm_mode': self.settings.learning.stm_mode,
+            'max_pattern_length': DEFAULT_MAX_PATTERN_LENGTH,
+            'recall_threshold': DEFAULT_RECALL_THRESHOLD,
+            'stm_mode': DEFAULT_STM_MODE,
 
             # Processing Configuration
-            'indexer_type': self.settings.processing.indexer_type,
-            'vector_event_mode': DEFAULT_VECTOR_EVENT_MODE,
-            'vector_search_limit': DEFAULT_VECTOR_SEARCH_LIMIT,
             'return_vector_search_results': DEFAULT_RETURN_VECTOR_SEARCH_RESULTS,
-            'max_predictions': self.settings.processing.max_predictions,
-            'sort_symbols': self.settings.processing.sort_symbols,
-            'sort': self.settings.processing.sort_symbols,  # Alias for backward compatibility
-            'process_predictions': self.settings.processing.process_predictions,
-            'use_token_matching': self.settings.processing.use_token_matching,
-            'fuzzy_token_threshold': self.settings.processing.fuzzy_token_threshold,
-            'rank_sort_algo': self.settings.processing.rank_sort_algo,
+            'max_predictions': DEFAULT_MAX_PREDICTIONS,
+            'process_predictions': DEFAULT_PROCESS_PREDICTIONS,
+            'use_token_matching': DEFAULT_USE_TOKEN_MATCHING,
+            'fuzzy_token_threshold': DEFAULT_FUZZY_TOKEN_THRESHOLD,
+            'rank_sort_algo': DEFAULT_RANK_SORT_ALGO,
 
             # Filter Pipeline Configuration (defaults based on documentation)
             'filter_pipeline': [],
@@ -118,7 +115,6 @@ class ConfigurationService:
             'minhash_num_hashes': 100,
             'bloom_false_positive_rate': 0.01,
             'max_candidates_per_stage': 100000,
-            'enable_filter_metrics': True
         }
 
     def resolve_configuration(
@@ -165,12 +161,8 @@ class ConfigurationService:
             persistence=merged.get('persistence'),
             recall_threshold=merged['recall_threshold'],
             stm_mode=merged['stm_mode'],
-            indexer_type=merged['indexer_type'],
-            vector_event_mode=merged['vector_event_mode'],
-            vector_search_limit=merged['vector_search_limit'],
             return_vector_search_results=merged['return_vector_search_results'],
             max_predictions=merged['max_predictions'],
-            sort_symbols=merged['sort'],
             process_predictions=merged['process_predictions'],
             use_token_matching=merged['use_token_matching'],
             rank_sort_algo=merged['rank_sort_algo'],
@@ -186,70 +178,6 @@ class ConfigurationService:
             )
 
         return resolved
-
-    def normalize_session_config(
-        self,
-        updates: dict[str, Any],
-        current: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Derive `sort_symbols` from `use_token_matching`, and warn on a mismatch.
-
-        The two settings are not independent. Token-level matching compares
-        sorted symbols; character-level matching compares the event as written,
-        so sorting it corrupts the comparison. Callers overwhelmingly think in
-        terms of which matching mode they want, so supplying `use_token_matching`
-        alone derives the sorting to match it.
-
-        This used to live inline in the config-update endpoint only, so
-        `POST /sessions/{id}/config` with `use_token_matching: false` set
-        `sort_symbols` false, while `POST /sessions` with the same body left it
-        true -- character-level matching over sorted symbols, which is nobody's
-        intent. Both paths now call this, so the two agree.
-
-        The pairing is one-directional on purpose. `use_token_matching` selects
-        the algorithm and `sort_symbols` follows from it; deriving the algorithm
-        from a sorting flag would be a surprising thing for that flag to do.
-
-        A caller that sets both to conflicting values keeps what it asked for and
-        gets a warning -- the combination is occasionally deliberate in tests, and
-        rejecting it would break them. The warning is raised against the
-        *effective* pair, not just the supplied one, so setting `sort_symbols`
-        alone against an opposing stored value is caught too.
-
-        Args:
-            updates: the fields supplied in this call.
-            current: configuration already in force, for an update. Omit on
-                create, where system defaults are the baseline.
-
-        Returns:
-            A new dict; `updates` is not mutated.
-        """
-        normalized = dict(updates)
-
-        if 'use_token_matching' in normalized and 'sort_symbols' not in normalized:
-            normalized['sort_symbols'] = normalized['use_token_matching']
-            logger.info(
-                "Derived sort_symbols=%s from use_token_matching=%s",
-                normalized['sort_symbols'], normalized['use_token_matching'],
-            )
-
-        baseline = current if current is not None else self.get_default_configuration()
-        token_matching = normalized.get(
-            'use_token_matching', baseline.get('use_token_matching')
-        )
-        sort_symbols = normalized.get('sort_symbols', baseline.get('sort_symbols'))
-
-        if (token_matching is not None and sort_symbols is not None
-                and bool(token_matching) != bool(sort_symbols)):
-            logger.warning(
-                "Configuration mismatch: use_token_matching=%s with sort_symbols=%s. "
-                "Token-level matching compares sorted symbols and character-level "
-                "matching compares them as written, so this pairing will match "
-                "differently than either mode alone. Keeping the requested values.",
-                token_matching, sort_symbols,
-            )
-
-        return normalized
 
     def validate_configuration_update(self, updates: dict[str, Any]) -> dict[str, str]:
         """

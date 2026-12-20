@@ -134,7 +134,6 @@ def _make_searcher(mode, threshold, matcher, monkeypatch, real_process_pool=Fals
         monkeypatch.setattr(concurrent.futures, 'ProcessPoolExecutor', _InProcessPool)
     config = SimpleNamespace(
         filter_pipeline=[],
-        enable_filter_metrics=False,
         fuzzy_token_threshold=0.0,
     )
     return PatternSearcher(

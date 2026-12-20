@@ -394,8 +394,7 @@ pipe.execute()
 
 **Use Token-Level Matching** (9x faster):
 ```python
-# config/settings.py
-USE_TOKEN_MATCHING=true  # Default: token-level (faster)
+# Session config: {"use_token_matching": true}  (the default: token-level, faster)
 
 # Token-level: O(n) set operations
 def token_similarity(pattern_event, query_event):
@@ -576,9 +575,8 @@ for stat in top_stats[:10]:
 ### STM Management
 
 ```python
-# config/settings.py
-STM_MODE=CLEAR  # Clear STM after learning (reduce memory)
-# STM_MODE=ROLLING  # Keep rolling window (constant memory)
+# Session config: {"stm_mode": "CLEAR"}  clears STM after auto-learn (reduce memory)
+# Session config: {"stm_mode": "ROLLING"}  keeps a rolling window (constant memory)
 
 # workers/memory_manager.py
 class MemoryManager:

@@ -22,6 +22,8 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+from fixtures.node_config import node_config
+
 from kato.config.session_config import NODE_DEFAULT_PERSISTENCE, SessionConfiguration
 from kato.informatics.knowledge_base import SuperKnowledgeBase
 from kato.workers.kato_processor import KatoProcessor
@@ -100,6 +102,7 @@ async def test_auto_learn_never_passes_the_session_persistence(session_value):
     pattern_operations.learn_pattern_from.return_value = 'PTRN|x'
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
+    pattern_processor.superkb.node_config.return_value = node_config()
     processor = ObservationProcessor(
         vector_processor=Mock(),
         pattern_processor=pattern_processor,

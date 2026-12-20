@@ -4,18 +4,25 @@ User guide for configuring KATO behavior and performance.
 
 ## Configuration Levels
 
-KATO supports configuration at three levels:
+KATO has three scopes of configuration:
 
-1. **Global (Environment Variables)**: Affects all sessions. With docker compose,
-   set them in `.env`; see [which `.env` settings reach KATO](../operations/docker-deployment.md#which-env-settings-reach-kato)
-2. **Session (Per-Session Config)**: Overrides global for specific session
-3. **Runtime (API Parameters)**: Overrides session for specific operations
+1. **Server (Environment Variables)**: operational settings only, such as
+   connections, workers, timeouts, logging and the session lifecycle. With
+   docker compose, set them in `.env`; see
+   [which `.env` settings reach KATO](../operations/docker-deployment.md#which-env-settings-reach-kato)
+2. **Session (Per-Session Config)**: how a session learns and predicts. A field
+   the session does not set uses KATO's default
+3. **Node (Node Config)**: what a node stores, shared by every session of its
+   `node_id`: `max_persistence`, `sort_symbols`, `vector_event_mode` and
+   `vector_search_limit`
 
-### Priority Order
+Runtime API parameters override the session config for one operation.
 
-```
-Runtime Parameters > Session Config > Environment Variables > Defaults
-```
+Session and node values are not environment variables: KATO refuses to start
+when one of them is set as a variable (for example `RECALL_THRESHOLD`,
+`STM_MODE`, `SORT_SYMBOLS`, `PERSISTENCE` or `INDEXER_TYPE`), and the error says
+where each is set. A session config that sends a node value, `indexer_type` or
+`enable_filter_metrics` gets a 400 naming the key.
 
 ## Session Configuration
 
@@ -29,7 +36,6 @@ curl -X POST http://localhost:8000/sessions \
     "config": {
       "recall_threshold": 0.3,
       "max_predictions": 50,
-      "sort_symbols": true,
       "use_token_matching": true,
       "rank_sort_algo": "potential"
     }
@@ -193,6 +199,10 @@ curl -X POST http://localhost:8000/sessions \
 ```
 
 **Recommendation**: Always use `true` (token-level) unless matching raw document text.
+
+`use_token_matching` selects the algorithm only. Character-level matching
+compares events as observed, so use it on a node that sets
+[`sort_symbols`](#sort_symbols) false.
 
 #### fuzzy_token_threshold
 
@@ -394,17 +404,26 @@ curl -X POST http://localhost:8000/sessions \
   }'
 ```
 
-### Symbol Processing
+### Node Configuration
+
+These shape what a node stores, so they are set per node and every session of
+the node uses them. Set them through any session of the node; only the fields
+sent change, and `null` resets a field to its default:
+
+```bash
+curl -X POST http://localhost:8000/sessions/$SESSION_ID/node-config \
+  -H "Content-Type: application/json" \
+  -d '{"sort_symbols": false}'
+
+# Read them; sources says, per field, "node" or "default"
+curl http://localhost:8000/sessions/$SESSION_ID/node-config
+```
+
+They are stored in ClickHouse, and `clear-all` keeps them.
 
 #### sort_symbols
 
-Sort symbols alphabetically within events.
-
-```json
-{
-  "sort_symbols": true
-}
-```
+Sort symbols alphabetically within each event (default `true`).
 
 **true (Default)**:
 - `["zebra", "apple"]` → stored as `["apple", "zebra"]`
@@ -414,66 +433,49 @@ Sort symbols alphabetically within events.
 **false**:
 - `["zebra", "apple"]` → stored as `["zebra", "apple"]`
 - Position matters
-- Use for: sequences, ordered lists
+- Use for: sequences, ordered lists, and any node used with character-level
+  matching
 
-**Example - Preserve Order**:
-```bash
-# Don't sort - order matters
-curl -X POST http://localhost:8000/sessions \
-  -d '{
-    "node_id": "sequence_data",
-    "config": {"sort_symbols": false}
-  }'
-```
+**Important**: Event order is part of a pattern's name, so the same events
+learned sorted and unsorted are two different patterns. A change applies to
+later observations; patterns learned before keep their names. Choose the value
+when the node is new.
 
-**Important**: Changing this mid-session causes inconsistent matching! Event
-order is part of a pattern's name, so the same events learned sorted and
-unsorted are two different patterns. Before 9.0 this setting had no effect
-(every session's events were sorted), so patterns a `sort_symbols: false`
-session learned before the upgrade are stored sorted.
+#### max_persistence
 
-### Vector Indexing
+How many emotive entries each pattern keeps (1-100, default `5`). A session's
+`persistence` reads at most this many. See
+[Emotives Processing](../research/emotives-processing.md).
 
-#### indexer_type
-
-The vector indexer: how a node stores its vectors and finds the ones nearest
-to an observed vector.
-
-```json
-{
-  "indexer_type": "VI"
-}
-```
-
-**Options**:
-- **VI** (default, and the only indexer): the node's vectors are stored in its
-  Qdrant collection and matched by nearest-neighbour search. Qdrant uses an HNSW
-  index (approximate search) for large collections and scans small ones exactly.
-
-The setting exists so that other indexers can be added. Any other value is
-refused: a session or config update answers 400 naming `indexer_type`, and an
-`INDEXER_TYPE` server setting other than `VI` stops KATO at startup.
-
-#### vector_search_limit, vector_event_mode, return_vector_search_results
+#### vector_search_limit, vector_event_mode
 
 Control what a vector observation adds to STM.
 
 ```json
 {
   "vector_search_limit": 10,
-  "vector_event_mode": "neighbors_plus_self",
-  "return_vector_search_results": true
+  "vector_event_mode": "neighbors_plus_self"
 }
 ```
 
 - **vector_search_limit** (1-100, default `3`): nearest-neighbour IDs retrieved per vector.
 - **vector_event_mode** (default `neighbors_plus_self`): emit the neighbour IDs plus the vector's own ID; `self_only` emits only the own ID and skips the search.
-- **return_vector_search_results** (default `false`): include the ranked matches and scores in the observation response.
 
 **Important**: The retrieved IDs become symbols in the STM event, so they feed the
 learned pattern's SHA1. Patterns learned at one `vector_search_limit` or
 `vector_event_mode` are not comparable with patterns learned at another. Pick the
 values before learning a corpus and keep them fixed for it.
+
+The vector indexer is not configurable: a node's vectors are stored in its
+Qdrant collection and matched by nearest-neighbour search. Qdrant uses an HNSW
+index (approximate search) for large collections and scans small ones exactly.
+
+### Vector Search Diagnostics
+
+#### return_vector_search_results
+
+A session setting (default `false`): include the ranked matches and scores in
+the observation response.
 
 See [Vector event modes](vector-modes.md) for the diagnostics format.
 
@@ -530,12 +532,10 @@ curl -X POST http://localhost:8000/sessions \
 
 ### max_pattern_length
 
-Auto-learn when STM reaches this length (0 = manual).
+Auto-learn when STM reaches this length (0 = manual). A session setting:
 
-**Global Configuration**:
-```bash
-# .env file
-MAX_PATTERN_LENGTH=10
+```json
+{"max_pattern_length": 10}
 ```
 
 **Values**:
@@ -545,20 +545,17 @@ MAX_PATTERN_LENGTH=10
 
 **Example - Auto-Learning**:
 ```bash
-# Auto-learn every 10 observations
-# .env: MAX_PATTERN_LENGTH=10
+# Auto-learn every 10 observations: session config {"max_pattern_length": 10}
 
 # STM automatically cleared and learned when length reaches 10
 ```
 
 ### stm_mode
 
-Behavior after auto-learning.
+Behavior after auto-learning. A session setting:
 
-**Global Configuration**:
-```bash
-# .env file
-STM_MODE=CLEAR
+```json
+{"stm_mode": "CLEAR"}
 ```
 
 **Options**:
@@ -774,8 +771,7 @@ Global pipeline behavior controls.
 
 ```json
 {
-  "max_candidates_per_stage": 100000,
-  "enable_filter_metrics": true
+  "max_candidates_per_stage": 100000
 }
 ```
 
@@ -785,9 +781,10 @@ Global pipeline behavior controls.
 - **Lower values**: More conservative, may truncate results
 - **Higher values**: Allow more candidates, use more memory
 
-**enable_filter_metrics**: Log filter performance
-- `true` (default): Log timing and candidate counts for each stage
-- `false`: Disable metrics logging (slight performance gain)
+**Filter metrics** are a server setting, `ENABLE_FILTER_METRICS` (not a session
+field; a session config that sends `enable_filter_metrics` gets a 400):
+- `true` (default): log timing and candidate counts for each stage (debug log)
+- `false`: disable that logging (slight performance gain)
 
 **Example Metrics**:
 ```
@@ -898,7 +895,6 @@ KATO_USE_FAST_MATCHING=true
 {
   "recall_threshold": 0.1,
   "max_predictions": 50,
-  "sort_symbols": true,
   "use_token_matching": true,
   "rank_sort_algo": "potential",
   "filter_pipeline": []
@@ -907,11 +903,12 @@ KATO_USE_FAST_MATCHING=true
 
 ### Workflow Engine (Strict, Ordered)
 
+On a node that sets `sort_symbols` false (node-config), so order matters:
+
 ```json
 {
   "recall_threshold": 0.8,
   "max_predictions": 10,
-  "sort_symbols": false,
   "use_token_matching": true,
   "rank_sort_algo": "similarity",
   "filter_pipeline": []
@@ -924,7 +921,6 @@ KATO_USE_FAST_MATCHING=true
 {
   "recall_threshold": 0.3,
   "max_predictions": 100,
-  "sort_symbols": true,
   "use_token_matching": true,
   "rank_sort_algo": "evidence",
   "filter_pipeline": []
@@ -935,13 +931,13 @@ KATO_USE_FAST_MATCHING=true
 
 ```bash
 # .env file
-MAX_PATTERN_LENGTH=50
-STM_MODE=ROLLING
 SESSION_TTL=86400
 ```
 
 ```json
 {
+  "max_pattern_length": 50,
+  "stm_mode": "ROLLING",
   "recall_threshold": 0.3,
   "max_predictions": 100,
   "use_token_matching": true,
@@ -984,19 +980,18 @@ For complete list of environment variables, see [Environment Variables Reference
 - `REDIS_URL`: redis://host:port/db
 - `CLICKHOUSE_HOST`: clickhouse host
 
-**Learning**:
-- `MAX_PATTERN_LENGTH`: Auto-learn length (0 = manual)
-- `RECALL_THRESHOLD`: Pattern match threshold (>0.0-1.0)
-- `STM_MODE`: CLEAR or ROLLING
-
 **Session**:
 - `SESSION_TTL`: Session timeout (seconds)
 - `SESSION_AUTO_EXTEND`: Auto-extend on access (true/false)
 
 **Processing**:
-- `SORT_SYMBOLS`: Sort symbols alphabetically within events (true/false)
-- `USE_TOKEN_MATCHING` / `KATO_USE_TOKEN_MATCHING`: Token- vs character-level matching
-- `FUZZY_TOKEN_THRESHOLD` / `KATO_FUZZY_TOKEN_THRESHOLD`: Fuzzy token threshold
+- `ENABLE_FILTER_METRICS`: Log per-stage filter timing and candidate counts (default true)
+- `KATO_USE_FAST_MATCHING`: RapidFuzz prefilter (default true)
+
+Learning and matching settings (`max_pattern_length`, `recall_threshold`,
+`stm_mode`, `use_token_matching`, `fuzzy_token_threshold` and the rest) are
+session settings, and `sort_symbols` is a node setting; none is an environment
+variable, and KATO refuses to start when one is set as a variable.
 
 **Workers**:
 - `KATO_WORKERS`: uvicorn worker processes (default 4)
@@ -1022,20 +1017,17 @@ database:
   qdrant_host: qdrant-cluster
   redis_url: redis://redis-cluster:6379/0
 
-learning:
-  max_pattern_length: 10
-  recall_threshold: 0.3
-  stm_mode: CLEAR
-
 session:
   session_ttl: 7200
   session_auto_extend: true
 
 processing:
-  max_predictions: 100
-  use_token_matching: true
-  rank_sort_algo: potential
+  enable_filter_metrics: true
 ```
+
+A `learning` or `processing` key that names a session or node value (such as
+`recall_threshold` or `sort_symbols`) stops KATO at startup with an error saying
+where it is set.
 
 ### Load Configuration File
 
@@ -1096,10 +1088,11 @@ curl http://localhost:8000/sessions/$TEST_SESSION/predictions
 
 1. **Use configuration files** instead of environment variables for complex setups
 2. **Set appropriate session TTLs** based on usage patterns
-3. **Tune recall_threshold** based on precision/recall requirements
+3. **Tune each session's recall_threshold** based on precision/recall requirements
 4. **Monitor performance** and adjust batch sizes
 5. **Enable auto-extend** for interactive applications
 6. **Use token matching** unless specifically need character-level fuzzy matching
+7. **Set node values once**, when a node is new: `sort_symbols`, `vector_event_mode` and `vector_search_limit` are part of learned pattern names
 
 ### Development vs Production
 
@@ -1107,16 +1100,16 @@ curl http://localhost:8000/sessions/$TEST_SESSION/predictions
 ```bash
 LOG_LEVEL=DEBUG
 LOG_FORMAT=human
-RECALL_THRESHOLD=0.1
 SESSION_TTL=3600
+# sessions: {"recall_threshold": 0.1}
 ```
 
 **Production**:
 ```bash
 LOG_LEVEL=INFO
 LOG_FORMAT=json
-RECALL_THRESHOLD=0.3
 SESSION_TTL=7200
+# sessions: {"recall_threshold": 0.3}
 ```
 
 ## Related Documentation

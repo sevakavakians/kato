@@ -3,9 +3,9 @@ Session-related Pydantic models for KATO API
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from kato.config.settings import SESSION_TTL_MAX
 
@@ -151,23 +151,44 @@ class PurgePatternsResponse(BaseModel):
 
 
 class NodeConfigRequest(BaseModel):
-    """Set the node's maximum emotives window, or remove it with null.
+    """Set the node's own configuration: only the fields sent change.
 
-    The node's maximum is how many emotive entries each of its patterns keeps.
-    A session's `persistence` is capped by it: predictions average the newest
-    min(session persistence, node maximum) entries. null removes the node's own
-    value, so the node uses the default, 5, again.
+    These values shape what the node stores, so every session of the node uses
+    them and no session can set them for itself. null resets a field to its
+    default.
+
+    - max_persistence: how many emotive entries each pattern keeps (1-100,
+      default 5). A session's `persistence` reads at most this many.
+    - sort_symbols: sort the symbols within each observed event (default true).
+      Event order is part of a pattern's name, so a change makes later learns
+      of the same events new patterns. Character-level matching compares
+      events as observed: a node it is used on sets false.
+    - vector_event_mode: the symbols of a vector event, the observed vector
+      and its nearest stored vectors (neighbors_plus_self, the default) or the
+      observed vector alone (self_only).
+    - vector_search_limit: how many nearest stored vectors a vector event
+      takes (1-100, default 3). They are part of the learned pattern's name.
     """
-    max_persistence: int | None = Field(
-        ..., ge=1, le=100,
-        description="The node's maximum emotives window (1-100), or null for the default (5)",
-    )
+    model_config = ConfigDict(extra='forbid')
+
+    max_persistence: int | None = Field(None, ge=1, le=100, strict=True,
+                                        description="Emotives window maximum (1-100), null for 5")
+    sort_symbols: bool | None = Field(None, strict=True,
+                                      description="Sort symbols within each event, null for true")
+    vector_event_mode: Literal['neighbors_plus_self', 'self_only'] | None = Field(
+        None, description="Symbols of a vector event, null for neighbors_plus_self")
+    vector_search_limit: int | None = Field(None, ge=1, le=100, strict=True,
+                                            description="Nearest vectors per vector event (1-100), null for 3")
 
 
 class NodeConfigResponse(BaseModel):
-    """The node's maximum emotives window and where it comes from."""
+    """The node's configuration in effect and, per field, where it comes from."""
     status: str
     session_id: str
     node_id: str
-    max_persistence: int = Field(..., description="The maximum in effect for the node")
-    source: str = Field(..., description="'node' when the node set it, 'default' for the default (5)")
+    max_persistence: int
+    sort_symbols: bool
+    vector_event_mode: str
+    vector_search_limit: int
+    sources: dict[str, str] = Field(
+        ..., description="Field -> 'node' when the node set it, 'default' when it uses the default")

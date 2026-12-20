@@ -126,7 +126,7 @@ observe({'strings': ['second']})
 - Maintains temporal order of events
 - Has configurable maximum pattern length
 - Auto-learns when limit reached
-- Cleared when learning is triggered based on STM_MODE:
+- Cleared when learning is triggered, based on the session's `stm_mode`:
   - Regular learn(): Completely cleared
   - Auto-learn CLEAR mode: STM completely emptied (original behavior)
   - Auto-learn ROLLING mode: STM maintained as sliding window (continuous learning)
@@ -318,17 +318,17 @@ Example: If observing `['a', 'c']` from pattern `[['a', 'b'], ['c', 'd'], ['e', 
    - No patterns exist with frequency = 0 (minimum is 1)
 5. **Memory clearing behavior**:
    - **Regular learning (explicit learn() call)**: Short-term memory is COMPLETELY cleared
-   - **Auto-learning (max_pattern_length reached)**: Behavior depends on STM_MODE
+   - **Auto-learning (max_pattern_length reached)**: Behavior depends on the session's `stm_mode`
      - **CLEAR mode**: STM is completely emptied (matches regular learning)
      - **ROLLING mode**: STM maintained as sliding window for continuous learning
 
 ### Auto-Learning
 - Triggered ONLY when short-term memory length reaches max_pattern_length
-- Creates pattern from full STM, then STM behavior depends on STM_MODE
-- **STM_MODE Behavior**:
+- Creates pattern from full STM, then STM behavior depends on the session's `stm_mode`
+- **`stm_mode` Behavior**:
   - **CLEAR** (default): STM is completely emptied after auto-learn (original behavior)
   - **ROLLING**: STM maintained as sliding window (size = max_pattern_length - 1) for continuous learning
-- Configurable through processor parameters (max_pattern_length and stm_mode)
+- Configurable per session (`max_pattern_length` and `stm_mode` in the session config)
 - ROLLING mode enables overlapping pattern learning for streaming data scenarios
 - If max_pattern_length not set or is very high, auto-learning won't trigger
 

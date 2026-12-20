@@ -8,6 +8,12 @@ KATO_USE_FAST_MATCHING, LOG_FORMAT, LOG_OUTPUT and ENVIRONMENT, and hard-coded
 LOG_LEVEL, SESSION_TTL, SESSION_AUTO_EXTEND and REQUEST_TIMEOUT, so setting them
 in .env did nothing.
 
+How a session learns and predicts is set per session, and how a node stores
+what it learns per node, so the compose files pass none of those
+(MAX_PATTERN_LENGTH, STM_MODE, RECALL_THRESHOLD, MAX_PREDICTIONS, SORT_SYMBOLS,
+PROCESS_PREDICTIONS, INDEXER_TYPE, PERSISTENCE): KATO refuses to start when one
+is set.
+
 Each compose file is rendered with `docker compose config` and a scratch env
 file: it reads the files and starts nothing. Both files use the deployment's
 container, network and volume names, so neither is ever started here. A KATO
@@ -37,13 +43,7 @@ COMPOSE_FILES = ("docker-compose.yml", "deployment/docker-compose.yml")
 # A value for each setting the compose files must pass, none of them KATO's
 # or the compose file's default.
 SETTINGS = {
-    "MAX_PATTERN_LENGTH": "3",
-    "STM_MODE": "ROLLING",
-    "RECALL_THRESHOLD": "0.37",
-    "MAX_PREDICTIONS": "17",
-    "SORT_SYMBOLS": "false",
-    "PROCESS_PREDICTIONS": "false",
-    "INDEXER_TYPE": "VI",
+    "ENABLE_FILTER_METRICS": "false",
     "CONNECTION_POOL_SIZE": "77",
     "KATO_USE_FAST_MATCHING": "false",
     "LOG_LEVEL": "DEBUG",
@@ -53,6 +53,18 @@ SETTINGS = {
     "SESSION_TTL": "1234",
     "SESSION_AUTO_EXTEND": "false",
     "REQUEST_TIMEOUT": "45.5",
+}
+
+# Session and node values: never passed to KATO, which refuses to start with one.
+MOVED = {
+    "MAX_PATTERN_LENGTH": "3",
+    "STM_MODE": "ROLLING",
+    "RECALL_THRESHOLD": "0.37",
+    "MAX_PREDICTIONS": "17",
+    "SORT_SYMBOLS": "false",
+    "PROCESS_PREDICTIONS": "false",
+    "INDEXER_TYPE": "VI",
+    "PERSISTENCE": "7",
 }
 
 # The compose files' own values, kept when .env does not set them.
@@ -104,6 +116,13 @@ def test_unset_settings_keep_the_compose_values_and_kato_defaults(compose_file, 
 
 
 @pytest.mark.parametrize("compose_file", COMPOSE_FILES)
+def test_session_and_node_values_in_env_do_not_reach_the_kato_container(compose_file, tmp_path):
+    rendered = render(compose_file, MOVED, tmp_path)
+    passed = {k: rendered[k] for k in MOVED if rendered.get(k) is not None}
+    assert not passed, f"{compose_file} passes session or node values to KATO: {passed}"
+
+
+@pytest.mark.parametrize("compose_file", COMPOSE_FILES)
 def test_service_name_and_store_addresses_stay_fixed(compose_file, tmp_path):
     rendered = render(compose_file, {"SERVICE_NAME": "other", "CLICKHOUSE_HOST": "elsewhere",
                                      "QDRANT_HOST": "elsewhere", "REDIS_URL": "redis://elsewhere:6379"},
@@ -130,39 +149,10 @@ def test_kato_applies_the_settings_from_env(composed_kato):
     url, env = composed_kato
     created = requests.post(f"{url}/sessions", json={"node_id": new_node("test_compose97")}, timeout=30)
     assert created.status_code == 200, created.text
-    body = created.json()
-    config = body.get("session_config") or {}
-    seen = {
-        "MAX_PATTERN_LENGTH": config.get("max_pattern_length"),
-        "STM_MODE": config.get("stm_mode"),
-        "RECALL_THRESHOLD": config.get("recall_threshold"),
-        "MAX_PREDICTIONS": config.get("max_predictions"),
-        "SORT_SYMBOLS": config.get("sort_symbols"),
-        "PROCESS_PREDICTIONS": config.get("process_predictions"),
-        "SESSION_TTL": body.get("ttl_seconds"),
-    }
-    expected = {"MAX_PATTERN_LENGTH": 3, "STM_MODE": "ROLLING",
-                "RECALL_THRESHOLD": 0.37, "MAX_PREDICTIONS": 17, "SORT_SYMBOLS": False,
-                "PROCESS_PREDICTIONS": False,
-                "SESSION_TTL": 1234}
-    wrong = {k: seen[k] for k in expected if seen[k] != expected[k]}
-    expect_fixed(BUG, not wrong,
-                 f"a KATO given what the compose file passes ({sorted(env)}) does not apply these "
-                 f".env settings (setting: what the session got): {wrong}")
-
-
-def test_kato_auto_learns_at_the_max_pattern_length_from_env(composed_kato):
-    url, _ = composed_kato
-    node = new_node("test_compose97")
-    sid = requests.post(f"{url}/sessions", json={"node_id": node}, timeout=30).json()["session_id"]
-    for symbol in ("c97a", "c97b", "c97c"):
-        observed = requests.post(f"{url}/sessions/{sid}/observe",
-                                 json={"strings": [symbol], "vectors": [], "emotives": {}}, timeout=30)
-        assert observed.status_code == 200, observed.text
-    count = requests.get(f"{url}/patterns/count", params={"node_id": node}, timeout=30).json()
-    learned = count.get("pattern_count")
-    expect_fixed(BUG, learned == 1,
-                 f"3 observations with MAX_PATTERN_LENGTH=3 in .env learned {learned} patterns: {count}")
+    ttl = created.json().get("ttl_seconds")
+    expect_fixed(BUG, ttl == 1234,
+                 f"a KATO given what the compose file passes ({sorted(env)}) gave a session "
+                 f"ttl_seconds {ttl}, not SESSION_TTL=1234 from .env")
 
 
 def test_kato_logs_at_the_level_and_format_from_env(composed_kato):

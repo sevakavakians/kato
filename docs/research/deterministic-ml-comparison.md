@@ -182,9 +182,11 @@ Determinism and traceability have costs.
   node's counts (each symbol's share of the learned occurrences, how many patterns
   hold it, the total of pattern frequencies), and every metric that reads them, so
   rankings can reorder. The result is reproducible but not monotone.
-- **Some settings change pattern identity.** Changing `vector_search_limit` or the
-  symbol sort mode changes pattern hashes. They cannot be changed in place on an
-  existing knowledge base without breaking comparability with what is already stored.
+- **Some settings change pattern identity.** The node's `sort_symbols`,
+  `vector_event_mode` and `vector_search_limit` decide each event's symbols, so they
+  are node settings shared by every session of the node. Changing one changes the
+  hashes of patterns learned afterwards; patterns already stored keep theirs, so a
+  change breaks comparability with what is already stored.
 
 ## Known Limits on End-to-End Determinism
 

@@ -30,7 +30,7 @@ This guide focuses on practical performance tuning for production KATO deploymen
 
 ### Recall Threshold Optimization
 
-The `RECALL_THRESHOLD` parameter has the most significant performance impact.
+The session's `recall_threshold` has the most significant performance impact. Like the other settings in this section it is set per session, at creation or with `POST /sessions/{session_id}/config`; KATO refuses to start when the matching environment variable (`RECALL_THRESHOLD`, `MAX_PATTERN_LENGTH`, `MAX_PREDICTIONS`, `STM_MODE`) is set.
 
 **Performance vs Accuracy Trade-off**:
 
@@ -46,19 +46,19 @@ The `RECALL_THRESHOLD` parameter has the most significant performance impact.
 
 ```bash
 # Phase 1: Discovery (weeks 1-2)
-RECALL_THRESHOLD=0.2
+{"recall_threshold": 0.2}  # session config
 # Goal: Learn patterns, discover relationships
 
 # Phase 2: Refinement (weeks 3-4)
-RECALL_THRESHOLD=0.3
+{"recall_threshold": 0.3}  # session config
 # Goal: Balance accuracy and performance
 
 # Phase 3: Production (ongoing)
-RECALL_THRESHOLD=0.5
+{"recall_threshold": 0.5}  # session config
 # Goal: Optimize for speed with good accuracy
 
 # Phase 4: High-Speed (if needed)
-RECALL_THRESHOLD=0.7
+{"recall_threshold": 0.7}  # session config
 # Goal: Maximum throughput, high precision
 ```
 
@@ -97,26 +97,26 @@ class AdaptiveThresholdManager:
 
 ### Pattern Length Optimization
 
-**MAX_PATTERN_LENGTH** controls auto-learning:
+**`max_pattern_length`** controls auto-learning:
 
 ```bash
 # Manual learning (recommended for production)
-MAX_PATTERN_LENGTH=0
+{"max_pattern_length": 0}  # session config
 # Pros: Full control, predictable behavior
 # Cons: Requires explicit learn() calls
 
 # Aggressive auto-learning
-MAX_PATTERN_LENGTH=10
+{"max_pattern_length": 10}  # session config
 # Pros: Rapid pattern discovery
 # Cons: High CPU, memory usage, noise
 
 # Balanced auto-learning
-MAX_PATTERN_LENGTH=25
+{"max_pattern_length": 25}  # session config
 # Pros: Good balance of discovery and performance
 # Cons: Moderate overhead
 
 # Conservative auto-learning
-MAX_PATTERN_LENGTH=50
+{"max_pattern_length": 50}  # session config
 # Pros: Low overhead, high-quality patterns
 # Cons: Slower discovery
 ```
@@ -124,7 +124,7 @@ MAX_PATTERN_LENGTH=50
 **Production Recommendation**:
 ```bash
 # Use manual learning with scheduled batch learning
-MAX_PATTERN_LENGTH=0
+{"max_pattern_length": 0}  # session config
 
 # Batch learning cron job (every hour)
 0 * * * * curl -X POST http://localhost:8000/sessions/{session_id}/learn
@@ -132,25 +132,25 @@ MAX_PATTERN_LENGTH=0
 
 ### Prediction Limits
 
-**MAX_PREDICTIONS** limits result set size:
+**`max_predictions`** limits result set size:
 
 ```bash
 # High recall, high latency
-MAX_PREDICTIONS=500
+{"max_predictions": 500}  # session config
 # Use: Pattern discovery, analysis
 
 # Balanced
-MAX_PREDICTIONS=100
+{"max_predictions": 100}  # session config
 # Use: Production standard
 
 # Fast response
-MAX_PREDICTIONS=20
+{"max_predictions": 20}  # session config
 # Use: Real-time applications
 ```
 
 **Performance Impact** (10,000 patterns stored):
 
-| MAX_PREDICTIONS | Latency | Memory | Network Payload |
+| max_predictions | Latency | Memory | Network Payload |
 |-----------------|---------|--------|-----------------|
 | 500 | 150ms | 45MB | 2.5MB |
 | 100 | 50ms | 12MB | 600KB |
@@ -161,12 +161,12 @@ MAX_PREDICTIONS=20
 
 ```bash
 # CLEAR mode (recommended)
-STM_MODE=CLEAR
+{"stm_mode": "CLEAR"}  # session config
 # Pros: Predictable, lower memory
 # Cons: Context lost after learning
 
 # ROLLING mode
-STM_MODE=ROLLING
+{"stm_mode": "ROLLING"}  # session config
 # Pros: Maintains context
 # Cons: Higher memory, complexity
 ```
@@ -759,10 +759,10 @@ k6 run load-test.js
 ## Optimization Checklist
 
 ### Configuration
-- [ ] `RECALL_THRESHOLD` tuned for workload (0.3-0.5 for production)
-- [ ] `MAX_PREDICTIONS` limited to necessary amount (20-100)
-- [ ] `MAX_PATTERN_LENGTH` set to 0 (manual learning)
-- [ ] `STM_MODE` set to CLEAR
+- [ ] Session `recall_threshold` tuned for workload (0.3-0.5 for production)
+- [ ] Session `max_predictions` limited to necessary amount (20-100)
+- [ ] Session `max_pattern_length` set to 0 (manual learning)
+- [ ] Session `stm_mode` set to CLEAR
 - [ ] `KATO_USE_FAST_MATCHING` enabled
 
 ### Database

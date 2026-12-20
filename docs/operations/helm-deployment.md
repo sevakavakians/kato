@@ -112,8 +112,10 @@ resources:
 kato:
   logLevel: INFO
   logFormat: json
-  recallThreshold: 0.1            # Tune for your workload
   sessionTtl: 3600
+  enableFilterMetrics: true       # Log per-stage filter timing (ENABLE_FILTER_METRICS)
+# Learning and matching settings (recall_threshold and the like) are set per
+# session through the API, and what a node stores per node (node-config).
 ```
 
 See [helm-grants.md](./helm-grants.md) for the exact ClickHouse/Redis/Qdrant grants required.

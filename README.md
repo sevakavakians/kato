@@ -411,17 +411,17 @@ See [Architecture](docs/developers/architecture.md) for full design details.
 
 ## Configuration
 
-KATO is configured through environment variables with Pydantic-based validation. The most commonly tuned parameters:
+Configuration has three scopes:
+
+- **Server** (environment variables, validated with Pydantic): operational settings only, such as connections, workers, timeouts, logging and the session lifecycle (`SESSION_TTL`, `SESSION_AUTO_EXTEND`).
+- **Session** (set at creation or with `POST /sessions/{id}/config`): how a session learns and predicts, such as `max_pattern_length`, `stm_mode`, `recall_threshold` and `max_predictions`.
+- **Node** (`POST /sessions/{id}/node-config`, shared by every session of a `node_id`): what the node stores, namely `max_persistence`, `sort_symbols`, `vector_event_mode` and `vector_search_limit`.
 
 ```bash
-MAX_PATTERN_LENGTH=0        # Auto-learn after N observations (0=manual)
-RECALL_THRESHOLD=0.1        # Pattern matching threshold (>0.0-1.0)
-STM_MODE="CLEAR"            # STM mode after auto-learn (CLEAR/ROLLING)
-MAX_PREDICTIONS=100         # Maximum predictions to return
 SESSION_TTL=3600            # Session time-to-live (seconds)
 ```
 
-Sessions can also carry independent per-session configuration set at creation or via `/sessions/{id}/config`. For all parameters, see the [Configuration Guide](docs/operations/configuration.md).
+KATO refuses to start when a session or node value, such as `RECALL_THRESHOLD`, is set as an environment variable, and the error says where it is set. For all parameters, see the [Configuration Guide](docs/operations/configuration.md).
 
 ## Service Management & Testing
 

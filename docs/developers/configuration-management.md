@@ -12,7 +12,7 @@ KATO's configuration management system provides a robust, type-safe way to confi
 2. **Hierarchical Organization**: Logical grouping of related settings
 3. **Environment-First**: Environment variables take precedence
 4. **Fail-Fast**: Invalid configuration causes immediate startup failure
-5. **Zero Module-Level State**: Prevents Docker timing issues
+5. **One Settings Instance**: Built once per process by `get_settings()`, after `.env` is loaded
 
 ### Configuration Sections
 
@@ -36,28 +36,28 @@ the same values.
 
 ## Implementation Details
 
-### Application Startup Pattern
+### How Settings Are Built
 
-The system uses FastAPI's lifespan context manager to ensure configuration is loaded at the correct time:
+`Settings` is a process-wide singleton. `get_settings()` in
+`kato/config/settings.py` builds it on its first call and returns the same
+instance afterwards. The first call comes when `kato/services/kato_fastapi.py`
+is imported: the module-level `app_state = AppState()` calls `get_settings()`,
+configures logging from it and builds the configuration service. Importing
+`kato` runs `kato/env_loader.py` first, so `.env` values are already in
+`os.environ` when `Settings()` reads them.
+
+The lifespan handler (`_startup`) then uses `app_state.settings` to start the
+session manager and the `ProcessorManager`.
 
 ```python
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # 1. Create fresh settings instance at startup
-    settings = Settings()  # Reads current environment variables
-    
-    # 2. Store in app.state for global access
-    app.state.settings = settings
-    
-    # 3. Initialize components with settings
-    processor = KatoProcessor(manifest, settings=settings)
-    app.state.processor = processor
-    
-    yield  # Application runs
-    
-    # 4. Cleanup on shutdown
-    del app.state.processor
-    del app.state.settings
+# kato/services/kato_fastapi.py
+class AppState:
+    def __init__(self):
+        self.settings = get_settings()   # the singleton, built on first call
+        configure_logging(level=self.settings.logging.log_level, ...)
+        self.config_service = get_configuration_service(self.settings)
+
+app_state = AppState()                   # at import time
 ```
 
 ### Dependency Injection

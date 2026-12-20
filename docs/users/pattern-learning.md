@@ -266,30 +266,37 @@ Emotives stored as rolling windows (default: 5 values per pattern).
 PERSISTENCE=5  # Store 5 most recent values
 ```
 
-**Example**:
+**Example** (a pattern needs at least two symbols, so each learn here observes two events):
 ```python
-# First time learning pattern
+# First time learning the pattern
 kato.observe(["morning"], emotives={"energy": 0.3})
+kato.observe(["coffee"])
 kato.learn()
-# Stored: energy: [[0.3]]
+# Stored: emotives: [{"energy": 0.3}]
 
-# Learn same pattern again later
+# Learn the same pattern again later
 kato.observe(["morning"], emotives={"energy": 0.5})
+kato.observe(["coffee"])
 kato.learn()
-# Stored: energy: [[0.3, 0.5]]
+# Stored: emotives: [{"energy": 0.3}, {"energy": 0.5}]
 
 # Third time
 kato.observe(["morning"], emotives={"energy": 0.4})
+kato.observe(["coffee"])
 kato.learn()
-# Stored: energy: [[0.3, 0.5, 0.4]]
+# Stored: emotives: [{"energy": 0.3}, {"energy": 0.5}, {"energy": 0.4}]
 
-# ... after 6 learnings
-# Stored: energy: [[0.5, 0.4, 0.6, 0.3, 0.5]]  # Oldest (0.3) dropped
+# ... after 6 learns, with PERSISTENCE=5
+# Stored: emotives: [{"energy": 0.5}, {"energy": 0.4}, {"energy": 0.6}, {"energy": 0.3}, {"energy": 0.5}]
+# The oldest entry (0.3) was dropped
 ```
 
-### Null Values
+Each entry is the emotives dictionary of one observation that carried emotives,
+in the order observed.
 
-`null` indicates emotive not observed for that event.
+### Observations Without Emotives
+
+An observation with no emotives adds no entry to the window.
 
 ```python
 kato.observe(["event1"], emotives={"joy": 0.8})
@@ -297,8 +304,7 @@ kato.observe(["event2"], emotives={})  # No emotives
 kato.observe(["event3"], emotives={"joy": 0.6})
 kato.learn()
 
-# Stored:
-# joy: [[0.8], [null], [0.6]]
+# Stored: emotives: [{"joy": 0.8}, {"joy": 0.6}]
 ```
 
 ### Emotives in Predictions
@@ -322,16 +328,19 @@ Metadata values accumulated as sets across observations.
 ```python
 # First learning
 kato.observe(["action:login"], metadata={"device": "mobile", "location": "NYC"})
+kato.observe(["page:home"])
 kato.learn()
 # Stored: metadata: {"device": ["mobile"], "location": ["NYC"]}
 
 # Second learning
 kato.observe(["action:login"], metadata={"device": "desktop", "location": "SF"})
+kato.observe(["page:home"])
 kato.learn()
-# Stored: metadata: {"device": ["mobile", "desktop"], "location": ["NYC", "SF"]}
-
-# Predictions include all accumulated values
+# Stored: metadata: {"device": ["desktop", "mobile"], "location": ["NYC", "SF"]}
+# Each key's values are kept as a sorted list of unique strings
 ```
+
+Read a pattern's metadata by name with `GET /pattern/{pattern_id}`.
 
 **Use Cases**:
 - Track all devices user logged in from
@@ -368,9 +377,12 @@ Use `STM_MODE=ROLLING` to create overlapping patterns.
 # STM_MODE=ROLLING
 
 # Events: A B C D E F G H
-# Pattern 1: A B C D E  (auto-learn, keep E)
-# Pattern 2: E F G H I  (auto-learn, keep I)
-# Overlapping windows capture transitions
+# Pattern 1: A B C D E  (auto-learn at 5 events, keep B C D E)
+# Pattern 2: B C D E F  (the next event fills the window again)
+# Pattern 3: C D E F G
+# Pattern 4: D E F G H
+# After each auto-learn the STM keeps the last MAX_PATTERN_LENGTH - 1 events,
+# so every new event learns one more window, one event further on.
 ```
 
 **Use Cases**:
@@ -408,6 +420,7 @@ kato_micro.learn()
 
 # High-level: macro actions
 kato_macro.observe(["task_login"])
+kato_macro.observe(["task_checkout"])
 kato_macro.learn()
 
 # Different nodes, different granularity
@@ -517,19 +530,21 @@ curl "http://localhost:8000/patterns/count?node_id={node_id}"
 
 ### Pattern Not Created
 
-**Symptom**: `/learn` endpoint returns error
+**Symptom**: `/learn` returns an error, or returns `"pattern_name": ""`
 
 **Causes**:
-- STM is empty
-- STM has only 1 event (minimum: 2)
-- Database connection failed
+- STM is empty: `400` "Cannot learn from empty STM"
+- STM holds only one symbol: `200`, `"status": "learned"`, `"pattern_name": ""`.
+  A pattern needs at least two symbols (one event with two symbols is enough).
+  Nothing is stored, and the STM is still cleared.
+- A store is unavailable: `503` `STORAGE_ERROR`
 
 **Solution**:
 ```python
-# Check STM before learning
-stm = kato.get_stm()
-if stm['length'] < 2:
-    print("Need at least 2 events to learn")
+# Count symbols, not events, before learning
+stm = kato.get_stm()['stm']
+if sum(len(event) for event in stm) < 2:
+    print("Need at least 2 symbols to learn")
 else:
     kato.learn()
 ```

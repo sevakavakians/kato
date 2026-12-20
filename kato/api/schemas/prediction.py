@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 
 class LearnResult(BaseModel):
     """Result of learning operation"""
-    status: str = Field(..., description="Status of the learning operation (learned/insufficient_data)")
+    status: str = Field(..., description=(
+        "Always 'learned'. pattern_name is empty when the STM held fewer "
+        "than two symbols, so nothing was stored"))
     pattern_name: str = Field(..., description="Name of the learned pattern (empty if not learned)")
     session_id: str | None = Field(None, description="Session ID")
     processor_id: str | None = Field(None, description="Processor ID for v1 compatibility")

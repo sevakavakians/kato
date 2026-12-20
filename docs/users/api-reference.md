@@ -72,7 +72,7 @@ Creates a new isolated session for a user or application.
     "recall_threshold": 0.5,
     "max_predictions": 100
   },
-  "ttl_seconds": 3600,                   // Optional: Session TTL (default: 3600)
+  "ttl_seconds": 3600,                   // Optional: Session TTL (default: the server's SESSION_TTL)
   "metadata": {}                         // Optional: Custom metadata
 }
 ```
@@ -85,7 +85,13 @@ Creates a new isolated session for a user or application.
   "created_at": "2025-11-11T12:00:00Z",
   "expires_at": "2025-11-11T13:00:00Z",
   "ttl_seconds": 3600,
-  "session_config": {}
+  "metadata": {},
+  "session_config": {                      // The full effective configuration: the request's config merged with the server defaults
+    "recall_threshold": 0.5,
+    "max_predictions": 100,
+    ...
+  },
+  "ignored_config_keys": []                // Keys of the request's config that are not configuration fields; not applied
 }
 ```
 
@@ -361,7 +367,8 @@ node; `max_patterns` (1–10000, default 1000) bounds one call.
 }
 ```
 
-`status` is `partial` when some IDs could not be purged, with a reason per ID in
+`status` is `nothing_to_purge` when there is nothing to do: no retired pattern
+is waiting, or every ID named is already purged. `status` is `partial` when some IDs could not be purged, with a reason per ID in
 `failed`; purge is resumable, so re-issuing the call retries them. `remaining`
 counts retired patterns still awaiting a purge.
 
@@ -476,6 +483,16 @@ This enables continuous learning where every new observation after reaching 3 ev
 - `rank_sort_algo`: Prediction ranking metric. Any numeric metric of a prediction: 'potential' (default), 'good_odds', 'similarity', 'evidence', 'confidence', 'snr', 'fragmentation', 'frequency', 'bayesian_posterior', 'bayesian_prior', 'bayesian_likelihood', 'predictive_information', 'confluence', 'entropy', 'normalized_entropy', 'global_normalized_entropy', 'tfidf_score', 'itfdf_similarity', 'event_cohesion', 'onset_alignment', 'weighted_similarity', 'weighted_evidence', 'weighted_confidence', 'weighted_snr'
 - `process_predictions`: Enable/disable prediction processing (true/false)
 - And others (see Configuration guide)
+
+**Response:**
+```json
+{
+  "status": "okay",
+  "message": "Configuration updated",
+  "session_id": "abc123",
+  "ignored_keys": []                      // Keys of the request that are not configuration fields; not applied
+}
+```
 
 ### Get Session Config
 

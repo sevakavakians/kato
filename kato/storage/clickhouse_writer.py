@@ -549,11 +549,15 @@ class ClickHouseWriter:
                 /patterns/count passes True: a failed count answered 200 with 0.
 
         Returns:
-            Number of patterns in ClickHouse for this kb_id
+            Number of distinct patterns in ClickHouse for this kb_id. A pattern
+            can have more than one patterns_data row (a plain MergeTree keeps
+            duplicates; a learn before the fix of item 115 wrote a second row
+            when Redis had lost the pattern's frequency key), so this counts
+            names, not rows.
         """
         try:
             result = self.client.query(
-                "SELECT COUNT(*) FROM kato.patterns_data WHERE kb_id = %(kb_id)s",
+                "SELECT uniqExact(name) FROM kato.patterns_data WHERE kb_id = %(kb_id)s",
                 parameters={'kb_id': self.kb_id},
             )
             count = result.result_rows[0][0] if result.result_rows else 0
@@ -571,27 +575,49 @@ class ClickHouseWriter:
                 ) from e
             return 0
 
-    def pattern_exists(self, pattern_name: str) -> bool:
+    def pattern_exists(self, pattern_name: str, length: int | None = None, *,
+                       strict: bool = False) -> bool:
         """
         Check if pattern exists in ClickHouse.
 
         Args:
             pattern_name: Pattern name (hash)
+            length: The pattern's length, when known. With it the lookup uses
+                the whole sorting key (kb_id, length, name), so it reads one
+                granule rather than every length range of the partition.
+            strict: Raise StorageError when ClickHouse cannot answer, instead
+                of returning False as if the pattern were absent. The learn
+                path passes True: a failed check read as "absent" would write
+                a second row of a stored pattern.
 
         Returns:
             True if pattern exists
         """
         try:
-            result = self.client.query(
-                "SELECT COUNT(*) FROM kato.patterns_data "
-                "WHERE kb_id = %(kb_id)s AND name = %(name)s",
-                parameters={'kb_id': self.kb_id, 'name': pattern_name},
-            )
-            count = result.result_rows[0][0] if result.result_rows else 0
-            return count > 0
+            if length is None:
+                result = self.client.query(
+                    "SELECT 1 FROM kato.patterns_data "
+                    "WHERE kb_id = %(kb_id)s AND name = %(name)s LIMIT 1",
+                    parameters={'kb_id': self.kb_id, 'name': pattern_name},
+                )
+            else:
+                result = self.client.query(
+                    "SELECT 1 FROM kato.patterns_data "
+                    "WHERE kb_id = %(kb_id)s AND length = %(length)s AND name = %(name)s LIMIT 1",
+                    parameters={'kb_id': self.kb_id, 'length': length, 'name': pattern_name},
+                )
+            return bool(result.result_rows)
 
         except Exception as e:
             logger.error(f"Failed to check if pattern {pattern_name} exists: {e}")
+            if strict:
+                from kato.exceptions import StorageError
+
+                raise StorageError(
+                    storage_type="clickhouse", operation="read patterns_data",
+                    resource_id=self.kb_id,
+                    message=f"Could not check whether {pattern_name} is stored in {self.kb_id}: {e}",
+                ) from e
             return False
 
     def get_pattern_data(self, pattern_name: str, *, strict: bool = False) -> dict[str, Any] | None:

@@ -424,13 +424,14 @@ class PatternProcessor:
             # pattern.
             from kato.exceptions import DataConsistencyError
 
+            stored = len({row[0] for row in result.result_rows})
             raise DataConsistencyError(
                 resource_id=self.superkb.id,
                 consistency_type="symbol_statistics_missing",
-                expected_value=f"statistics for {len(result.result_rows)} patterns",
+                expected_value=f"statistics for {stored} patterns",
                 actual_value={"total_unique_patterns": total_unique_patterns,
                               "symbols": total_symbols},
-                message=(f"finalize-training: ClickHouse holds {len(result.result_rows)} patterns "
+                message=(f"finalize-training: ClickHouse holds {stored} patterns "
                          f"for {self.superkb.id} but Redis holds no symbol statistics for them; "
                          "nothing was written"),
                 context={"safe_recovery": [
@@ -448,10 +449,17 @@ class PatternProcessor:
             else:
                 symbol_probability_cache[symbol_name] = 0.0
 
-        # Compute all pattern-intrinsic metrics
+        # Compute all pattern-intrinsic metrics, once per pattern. patterns_data
+        # is a plain MergeTree, so a pattern can have more than one row (a learn
+        # before the fix of item 115 wrote a second one when Redis had lost the
+        # pattern's frequency key); the rows of one name are identical.
         metrics_batch = []
+        seen_names: set[str] = set()
         for row in result.result_rows:
             pattern_name, pattern_data = row
+            if pattern_name in seen_names:
+                continue
+            seen_names.add(pattern_name)
 
             # Flatten event-structured pattern_data to symbol list
             pattern_symbols = [s for event in pattern_data for s in event]

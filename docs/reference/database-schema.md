@@ -131,7 +131,7 @@ Pattern frequency is stored in Redis to preserve atomic `INCR` semantics. Emotiv
 
 | Key pattern | Redis type | Fields / Value | Example |
 |---|---|---|---|
-| `{kb_id}:frequency:{pattern_name}` | STRING | Integer count of pattern observations (atomic `INCR`) | `"42"` |
+| `{kb_id}:frequency:{pattern_name}` | STRING | Integer count of the pattern's learns: `SETNX` to 1 on the first, atomic `INCR` on each re-learn | `"42"` |
 
 **Source**: [`kato/storage/redis_writer.py`](../../kato/storage/redis_writer.py), [`kato/storage/metadata_router.py`](../../kato/storage/metadata_router.py)
 
@@ -159,6 +159,22 @@ Aggregate statistics per knowledge base. No TTL (persistent).
 | `{kb_id}:global:total_symbols_in_patterns_frequencies` | STRING | Sum of all symbol frequency values | `"4821"` |
 | `{kb_id}:global:total_pattern_frequencies` | STRING | Sum of every pattern's frequency: each learn adds 1, new pattern or not. The `F` of `bayesian_prior`, `good_odds` and `confluence` | `"1542"` |
 | `{kb_id}:global:total_unique_patterns` | STRING | Count of unique (non-frequency-weighted) patterns | `"387"` |
+
+---
+
+### Retirement and purge
+
+A retired pattern stays stored but is left out of predictions, and a learn of it
+is refused. A purge then erases it and reverses what it added to the node's
+counters. No TTL (persistent). `clear-all` deletes both keys with the rest of the
+node's `{kb_id}:` keys.
+
+| Key pattern | Redis type | Fields / Value | Description | Example |
+|---|---|---|---|---|
+| `{kb_id}:retired_patterns` | HASH | `{pattern_name}` -> JSON tombstone | One field per retired pattern (bare hash). The record's `state` goes `retired` -> `prepared` (adds `snapshot`, with `had_pattern_record`, `frequency`, `symbol_counts` and `affinity_contribution`, and `prepared_at`) -> `redis_cleaned` (adds `redis_cleaned_at`) -> `purged` (drops `snapshot`, adds `purged_at`). The field is kept after the purge, so the same sequence is not learned again. Written by `RedisWriter.retire_patterns` (`HSETNX`), `un_retire_patterns` (`HDEL`) and the purge (`prepare_pattern_purge`, `purge_pattern_records`, `mark_pattern_purged`). Read through `get_retired_pattern_ids` and `get_retirement_records` by `SuperKnowledgeBase.learnPattern` (refuses the learn, 409), the prediction paths (`drop_retired_predictions`), `GET /pattern/{pattern_id}` (its `retired` flag) and the purge | `{"7729f0ed...": "{\"state\":\"retired\"}"}` |
+| `{kb_id}:pattern_affinity_ledger:{pattern_name}` | HASH | `{emotive}` -> cumulative sum; `__kato_version__` -> `"1"` | What one pattern has added to `{kb_id}:affinity:{symbol}`, per emotive, summed over its learns. Written after the affinity increments of every learn with emotives, by `RedisWriter.accrue_affinity_ledger` (one script: `HSETNX` of the `__kato_version__` field, then `HINCRBYFLOAT` per emotive). Read by `get_affinity_ledger` when a purge reverses the pattern's affinity; a pattern with no ledger has its contribution estimated from its stored emotives. Deleted by the purge | `{"__kato_version__": "1", "joy": "1.6"}` |
+
+**Source**: [`kato/storage/redis_writer.py`](../../kato/storage/redis_writer.py), [`kato/workers/pattern_processor.py`](../../kato/workers/pattern_processor.py) (`purge_retired_patterns`)
 
 ---
 
@@ -206,7 +222,7 @@ Managed by `RedisSessionManager`. TTL-based (default 3600s, auto-extended on acc
 | Key pattern | Redis type | TTL | Description | Example |
 |---|---|---|---|---|
 | `kato:session:{session_id}` | STRING (JSON) | Session TTL | Complete session state (see fields below) | *(see below)* |
-| `kato:session:node:{node_id}:active` | STRING | Session TTL | Active session ID for this node (enables session reuse) | `"session-abc123-1711540800"` |
+| `kato:session:node:{node_id}:active` | STRING | Session TTL | Written only by `RedisSessionManager.get_or_create_session`, which no endpoint calls, so a running KATO does not keep it; a session delete removes it if it names that session | `"session-abc123-1711540800"` |
 
 **Session state fields** (JSON in `kato:session:{session_id}`):
 

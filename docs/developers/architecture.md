@@ -33,7 +33,7 @@ KATO (Knowledge Abstraction for Traceable Outcomes) is a deterministic memory an
                      │
                      ▼
 ┌─────────────────────────────────────────────────────────┐
-│              KatoProcessor (Per Session)                 │
+│    KatoProcessor (Per Node, shared by its sessions)    │
 │  ┌──────────────┬──────────────┬──────────────┐        │
 │  │ Memory       │ Pattern      │ Vector       │        │
 │  │ Manager      │ Processor    │ Processor    │        │
@@ -59,18 +59,19 @@ KATO (Knowledge Abstraction for Traceable Outcomes) is a deterministic memory an
 # kato/services/kato_fastapi.py
 app = FastAPI(
     title="KATO API",
-    version="3.0",
-    docs_url="/docs",
-    redoc_url="/redoc"
+    description="Knowledge Abstraction for Traceable Outcomes with Multi-User Support",
+    version=__version__,
+    lifespan=lifespan
 )
 ```
 
 **Features**:
-- Automatic OpenAPI documentation
+- Automatic OpenAPI documentation (FastAPI's defaults: `/docs`, `/redoc`)
 - Async request handlers
 - Pydantic request/response validation
-- CORS middleware
-- Request logging with trace IDs
+- CORS middleware (`kato/api/cors.py`)
+- A trace ID per request: `trace_middleware` reads `X-Trace-ID` or generates
+  one, and returns it in the `X-Trace-ID` response header
 
 #### Endpoints
 
@@ -92,28 +93,52 @@ GET    /sessions/{session_id}/stm        # View STM
 POST   /sessions/{session_id}/clear-stm  # Clear STM
 ```
 
-**Utility** (`api/endpoints/kato_ops.py`):
+**Health** (`api/endpoints/health.py`):
 ```
 GET    /health                      # Health check
 GET    /status                      # System status
 ```
 
+**Utility** (`api/endpoints/kato_ops.py`):
+```
+GET    /pattern/{pattern_id}        # One learned pattern
+GET    /patterns/count              # Learned patterns of a node
+GET    /symbols/stats               # Symbol statistics of a node
+```
+
 #### Request Flow
 
+`observe_in_session()` in `kato/api/endpoints/sessions.py`, shortened (logging,
+the mapping of a vector dimension error to a 400, the session save's recovery
+hints and the response fields left out):
+
 ```python
-@app.post("/sessions/{session_id}/observe")
-async def observe(
-    session_id: str,
-    observation: ObservationRequest
-) -> ObservationResponse:
-    """Process observation."""
-    # 1. Validate request (Pydantic)
-    # 2. Get or create processor
-    processor = await get_processor(session_id)
-    # 3. Process observation
-    result = processor.observe(observation.dict())
-    # 4. Return response
-    return ObservationResponse(**result)
+@router.post("/{session_id}/observe", response_model=ObservationResult)
+async def observe_in_session(session_id: str, data: ObservationData, request: Request):
+    lock = await app_state.session_manager.get_session_lock(session_id)
+    if not lock:
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+
+    async with lock:
+        session = await app_state.session_manager.get_session(session_id)
+        if not session:
+            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+
+        # The node's processor, shared by every session of the node
+        processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+
+        observation = _observation(data, f"obs-{uuid.uuid4().hex}", 'session')
+        result = await processor.observe(
+            observation,
+            session_state=session,
+            config=session.session_config
+        )
+
+        session.apply_observe_result(result)
+        await _commit_session(session, operation="observe", ...)
+        await processor.publish_observed(observation, result, session_id=session_id, ...)
+
+    return ObservationResult(status="okay", session_id=session_id, ...)
 ```
 
 ### 2. Core Processing Layer
@@ -124,74 +149,82 @@ async def observe(
 
 **File**: `kato/workers/kato_processor.py`
 
-Main controller coordinating all operations:
+Main controller coordinating all operations. It holds no session state: each
+call takes the session's state and configuration and returns the result. The
+signatures (bodies left out):
 
 ```python
 class KatoProcessor:
-    """Main KATO processing engine."""
+    def __init__(self, name: str, processor_id: str, settings=None, **genome_manifest):
+        # Builds, in this order: vector_processor, pattern_processor,
+        # memory_manager, pattern_operations, observation_processor
 
-    def __init__(self, node_id: str, config: SessionConfig):
-        self.node_id = node_id
-        self.config = config
-        self.memory_manager = MemoryManager()
-        self.pattern_processor = PatternProcessor(...)
-        self.vector_processor = VectorProcessor(...)
+    async def observe(self, observation: dict, *, session_state: 'SessionState',
+                      config: SessionConfiguration) -> dict:
+        # Returns the new stm, time, accumulators, percept_data, predictions,
+        # auto_learned_pattern, ... ; the endpoint saves them to the session
 
-    def observe(self, data: dict) -> dict:
-        """Process observation."""
-        # 1. Validate input
-        # 2. Process strings/vectors/emotives
-        # 3. Update STM
-        # 4. Check auto-learn trigger
-        # 5. Return response
+    async def learn(self, *, session_state: 'SessionState',
+                    config: SessionConfiguration | None = None) -> str:
+        # Returns "PTRN|<hash>", or "" when the STM held fewer than two symbols
 
-    def learn(self) -> Pattern:
-        """Learn pattern from STM."""
-        # 1. Get STM contents
-        # 2. Create pattern
-        # 3. Store in LTM
-        # 4. Update indices
-        # 5. Return pattern
-
-    def get_predictions(self) -> list[dict]:
-        """Get predictions from STM."""
-        # 1. Search patterns matching STM
-        # 2. Calculate metrics
-        # 3. Rank results
-        # 4. Format predictions
-        # 5. Return top N
+    async def get_predictions(self, *, session_state: 'SessionState',
+                              config: SessionConfiguration,
+                              unique_id: str = None) -> PredictionResult:
+        # predictions, future_potentials, chance_posterior, ends_here
 ```
 
 **Lifecycle**:
-1. Created per session (on-demand)
-2. Cached in memory while session active
-3. Released when session expires
+1. One per node, not per session: `ProcessorManager.get_processor(node_id, ...)`
+   (`kato/processors/processor_manager.py`) builds it on the node's first
+   request, with `processor_id` set to the node's `kb_id`
+2. Cached in each worker's memory and shared by every session of the node
+   (LRU, at most `KATO_MAX_PROCESSORS`, default 100)
+3. Evicted when idle for the session TTL (`SESSION_TTL`, default 3600 seconds)
+   or pushed out by the LRU limit; eviction deletes no stored data
 
 #### MemoryManager
 
 **File**: `kato/workers/memory_manager.py`
 
-Manages STM and LTM operations:
+Stateless helpers. It holds no STM and no emotives: the STM is the session's
+(`SessionState.stm`, saved in Redis at `kato:session:{session_id}`), handed to
+the processors with each request and returned updated. Its methods (bodies
+left out):
 
 ```python
 class MemoryManager:
-    """Manages short and long-term memory."""
+    def __init__(self, pattern_processor, vector_processor): ...
 
-    def __init__(self):
-        self.stm: deque[list[str]] = deque()  # Efficient FIFO
-        self.emotives: dict[str, list[float]] = {}
+    @staticmethod
+    def increment_time(current_time: int) -> int: ...
 
-    def add_to_stm(self, event: list[str]) -> None:
-        """Add event to STM."""
-        self.stm.append(event)
+    @staticmethod
+    def process_emotives(emotives_accumulator: list[dict[str, float]],
+                         new_emotives: dict[str, float]
+                         ) -> tuple[list[dict[str, float]], dict[str, float]]:
+        # A new accumulator with new_emotives appended, and the average
 
-    def clear_stm(self) -> None:
-        """Clear short-term memory."""
-        self.stm.clear()
+    @staticmethod
+    def process_metadata(metadata_accumulator: list[dict[str, Any]],
+                         new_metadata: dict[str, Any]) -> list[dict[str, Any]]: ...
 
-    def get_stm(self) -> list[list[str]]:
-        """Get STM contents."""
-        return list(self.stm)
+    @staticmethod
+    def build_percept_data(strings, vectors, emotives, path, metadata) -> dict[str, Any]: ...
+
+    def clear_all_memory(self, pattern_processor, vector_processor) -> None:
+        # clear-all: the node's patterns and vectors (long-term memory)
+```
+
+The event is appended to the STM in
+`ObservationProcessor.process_observation()`, on a copy of the session's STM
+that it returns:
+
+```python
+working_stm: list[list[str]] = [list(event) for event in stm]
+...
+if combined_symbols:
+    working_stm.append(list(combined_symbols))
 ```
 
 **STM Structure**:
@@ -208,63 +241,56 @@ stm = [
 
 **File**: `kato/workers/pattern_processor.py`
 
-Handles pattern learning and matching:
+Handles pattern learning and matching. It owns the node's
+`SuperKnowledgeBase` (`self.superkb`) and a `PatternSearcher`. The entry points
+(bodies left out):
 
 ```python
 class PatternProcessor:
-    """Pattern recognition and matching."""
+    def learn_from(self, stm: list[list[str]], emotives: list[dict[str, float]],
+                   metadata: list[dict[str, Any]], persistence: int | None = None) -> str | None:
+        # Pattern(list(stm)); None if it holds fewer than two symbols (not
+        # events); else self.superkb.learnPattern(...) and the bare hash
 
-    def learn_pattern(self, stm: list[list[str]]) -> Pattern:
-        """Learn pattern from STM."""
-        # 1. Validate STM (min 2 events)
-        # 2. Generate pattern hash
-        # 3. Create Pattern object
-        # 4. Store in ClickHouse
-        # 5. Update indices
-        return pattern
+    async def predict_from(self, stm: list[list[str]], current_unique_id: str,
+                           trigger_predictions: bool = True,
+                           config: SessionConfiguration | None = None) -> list[dict[str, Any]]:
+        # Predictions during observe; also stored in Redis under the unique_id
 
-    def search_patterns(
-        self,
-        query: list[list[str]],
-        threshold: float
-    ) -> list[Pattern]:
-        """Find matching patterns."""
-        # 1. Query ClickHouse for candidates
-        # 2. Calculate similarity scores
-        # 3. Filter by threshold
-        # 4. Rank by potential
-        # 5. Return matches
+    async def get_predictions_async(self, stm: list[list[str]], config=None) -> PredictionResult:
+        # GET /predictions
+
+    async def predictPattern(self, state: list[str], stm_events: list[list[str]] | None = None,
+                             max_workers: int | None = None, batch_size: int = 100,
+                             settings: PredictionSettings | None = None) -> PredictionResult:
+        # Both of the above end here; the work runs in _predict_pattern on a thread
 ```
 
 #### VectorProcessor
 
 **File**: `kato/workers/vector_processor.py`
 
-Processes vector embeddings:
+Processes vector embeddings. The entry points (bodies left out):
 
 ```python
 class VectorProcessor:
-    """Vector embedding operations."""
+    def process(self, vector_data, vector_event_mode=DEFAULT_VECTOR_EVENT_MODE,
+                vector_search_limit=DEFAULT_VECTOR_SEARCH_LIMIT, staging_ttl=None):
+        # 1. Check dimensions (the node's, set by the first vector sent to it)
+        # 2. Sum the observation's vectors into one VectorObject, named
+        #    VCTR|<sha1> from its content
+        # 3. neighbors_plus_self (default): look up the nearest stored vectors
+        #    (VectorIndexer.findNearestPoints) and add their names;
+        #    self_only: no search, just its own name
+        # 4. Stage it in Redis ({kb_id}:vector_staging:{name}); not in Qdrant yet
+        # 5. Return the VCTR| symbols
 
-    def process_vectors(
-        self,
-        vectors: list[list[float]]
-    ) -> list[str]:
-        """Convert vectors to symbol names."""
-        # 1. Validate dimensions (the node's, set by the first vector sent to it)
-        # 2. Generate hash-based names
-        # 3. Store in Qdrant
-        # 4. Return vector names (VCTR|hash)
+    def learn_from(self, stm) -> None:
+        # At learn: index into Qdrant the staged vectors this STM names
+        # (VectorIndexer.assignNewlyLearnedToWorkers)
 
-    def search_similar(
-        self,
-        query_vector: list[float],
-        limit: int = 100
-    ) -> list[tuple[str, float]]:
-        """Find similar vectors."""
-        # 1. Query Qdrant
-        # 2. Get top N by cosine similarity
-        # 3. Return (vector_name, score) tuples
+    def refresh_staged(self, stm, ttl_seconds=None) -> None:
+        # At observe: keep the STM's staged vectors from expiring
 ```
 
 ### 3. Storage Layer
@@ -292,7 +318,8 @@ ClickHouse database `kato`, every table partitioned by kb_id
 ```
 
 `kato.node_config` holds each node's own configuration: its maximum emotives
-window (`max_persistence`, default 5). `clear-all` keeps it.
+window (`max_persistence`, default 5), `sort_symbols`, `vector_event_mode` and
+`vector_search_limit`. `clear-all` keeps it.
 
 A pattern's frequency is not in ClickHouse: it is the Redis counter
 `{kb_id}:frequency:{name}`.
@@ -309,36 +336,55 @@ GROUP BY name
 -- [{"energy": -0.2}, {"energy": 0.0}, {"energy": 0.5}]  {}
 ```
 
-**Key Operations**:
+**Key Operations**: a `ClickHouseWriter` is bound to one `kb_id` when it is
+built (`ClickHouseWriter(kb_id, clickhouse_client)`), so its methods take no
+`kb_id`:
 ```python
-# Store pattern
-clickhouse_writer.store_pattern(pattern, kb_id)
+# Store a new pattern's patterns_data row (server-side async insert)
+clickhouse_writer.write_pattern(pattern_object)
 
-# Find patterns by ID
-pattern = clickhouse_writer.get_pattern(name, kb_id)
+# Read one pattern's row: {'name', 'pattern_data', 'length'} or None
+row = clickhouse_writer.get_pattern_data(name, strict=True)
 
-# Query patterns with filter pipeline
-patterns = clickhouse_writer.find_patterns(
-    kb_id=kb_id,
-    length_max=10
-)
+# Count the node's patterns
+count = clickhouse_writer.count_patterns(strict=True)
 
-# Update observation count
-clickhouse_writer.increment_observation_count(name, kb_id)
+# Emotives, metadata and precomputed metrics from patterns_metadata
+rows = clickhouse_writer.get_pattern_metadata_batch(names, strict=True)
 ```
+
+Candidates for a prediction are not read through the writer: the filter
+pipeline (`FilterPipelineExecutor` in `kato/filters/executor.py`) queries
+`patterns_data` itself.
+
+A learn goes through `SuperKnowledgeBase.learnPattern()`
+(`kato/informatics/knowledge_base.py`), which writes both stores:
+
+1. Refuse a pattern retired on the node (`RetiredPatternError`, 409).
+2. Claim the pattern with Redis `SETNX {kb_id}:frequency:{name} 1`. Only one
+   worker wins the claim for a new pattern.
+3. New pattern: `clickhouse_writer.write_pattern(pattern_object)`, then the
+   emotives and metadata through `metadata_router.upsert_pattern_metadata(...)`,
+   then `redis_writer.batch_update_symbol_stats(..., is_new_pattern=True, ...)`
+   and the symbols' affinity.
+4. Known pattern (a re-learn): `redis_writer.increment_frequency(name)` (Redis
+   `INCR`), the emotives and metadata merged into the stored ones when this
+   learn has any, and `batch_update_symbol_stats(..., is_new_pattern=False, ...)`.
+   No new `patterns_data` row.
 
 #### Qdrant (Vector Store)
 
-**File**: `kato/storage/qdrant_manager.py`
+**Files**: `kato/searches/vector_search_engine.py` (`VectorIndexer`,
+`VectorSearchEngine`), `kato/storage/qdrant_store.py` (`QdrantStore`)
 
 **Collection Structure**:
 ```
 Qdrant Server
-├── vectors_my_app             # Collection per node_id
+├── vectors_my_app_kato        # One collection per node: vectors_{kb_id}
 │   ├── Point 1 (vector + payload)
 │   ├── Point 2
 │   └── ...
-└── vectors_other_app
+└── vectors_other_app_kato
     └── ...
 ```
 
@@ -353,65 +399,62 @@ Qdrant Server
 }
 ```
 
-**Key Operations**:
-```python
-# Store vector
-qdrant.upsert(collection_name, points=[
-    PointStruct(
-        id=str(uuid.uuid4()),
-        vector=embedding.tolist(),
-        payload={"pattern_name": pattern_name}
-    )
-])
+The point id is `uuid5(NAMESPACE_DNS, vctr_name)`, so the same vector always
+gets the same id.
 
-# Search similar
-results = qdrant.search(
-    collection_name=f"vectors_{node_id}",
-    query_vector=query_embedding,
-    limit=100
-)
+**Key Operations** (`VectorIndexer`, one per node, built with
+`processor_id=kb_id`):
+```python
+# At learn: index the staged vectors; returns the names that failed
+failed = vector_indexer.assignNewlyLearnedToWorkers(new_vectors)
+
+# At observe: the names of the k nearest stored vectors
+names = vector_indexer.findNearestPoints(percept_vector, k=vector_search_limit)
 ```
 
 #### Redis (Session Store)
 
-**File**: `kato/sessions/session_manager.py`
+**File**: `kato/sessions/redis_session_manager.py` (`RedisSessionManager`)
 
-**Data Structure**:
+**Data Structure** (session keys; the node's pattern keys are listed in
+[Database Schema](../reference/database-schema.md#redis)):
 ```
-Redis Key-Value Store
-├── session:{session_id}       # Session data (JSON)
-├── session:{session_id}:stm   # STM snapshot
-└── session:{session_id}:emotives  # Emotive state
+Redis
+├── kato:session:{session_id}            # The whole session, one JSON string (STM included)
+├── kato:session:_active_index           # SET of session ids, created and not deleted
+└── kato:learn_receipt:{session_id}      # The session's last learn, for a safe retry
 ```
 
-**Session Data**:
+**Session Data** (some of its fields):
 ```python
 {
-    "session_id": "session-abc123",
+    "session_id": "session-<uuid hex>-<ms timestamp>",
     "node_id": "my_app",
-    "created_at": "2025-11-13T10:00:00Z",
-    "last_accessed": "2025-11-13T10:30:00Z",
-    "ttl": 3600,
-    "config": {
-        "recall_threshold": 0.3,
-        "max_predictions": 100
-    }
+    "created_at": "<ISO timestamp>",
+    "last_accessed": "<ISO timestamp>",
+    "expires_at": "<ISO timestamp>",
+    "ttl_seconds": 3600,
+    "stm": [["coffee", "morning"], ["commute", "train"]],
+    "emotives_accumulator": [{"energy": -0.2}, {"energy": 0.0}],
+    "metadata_accumulator": [],
+    "time": 2,
+    "session_config": {"recall_threshold": 0.3, "max_predictions": 100, ...}
 }
 ```
 
-**Key Operations**:
+**Key Operations** (all async):
 ```python
 # Create session
-session_manager.create_session(node_id, config, ttl)
+session = await session_manager.create_session(node_id, config=config, ttl_seconds=ttl)
 
-# Get session
-session = session_manager.get_session(session_id)
+# Get session (None if missing or expired)
+session = await session_manager.get_session(session_id)
 
-# Update TTL
-session_manager.extend_session(session_id)
+# A new TTL, counted from now
+await session_manager.extend_session(session_id, ttl_seconds)
 
 # Delete session
-session_manager.delete_session(session_id)
+await session_manager.delete_session(session_id)
 ```
 
 ### 4. Search and Matching
@@ -423,30 +466,52 @@ session_manager.delete_session(session_id)
 **File**: `kato/searches/pattern_search.py`
 
 **Algorithm**:
-1. **Candidate Retrieval**: Query ClickHouse for potential matches
-2. **Similarity Calculation**: Token-level or character-level matching
-3. **Threshold Filtering**: Filter by `recall_threshold`
-4. **Scoring and Ranking** (in `PatternProcessor.predictPattern`): score every candidate, sort by the session's `rank_sort_algo` (`potential` by default), cut to `max_predictions`
-5. **Result Formatting**: Convert to prediction structure
+1. **Candidate Retrieval**: `PatternSearcher.getCandidatesViaFilterPipeline()`
+   runs `FilterPipelineExecutor.execute_pipeline()` against ClickHouse. With
+   the default empty `filter_pipeline`, that is every pattern of the node except
+   those a recall bound proves cannot reach `recall_threshold`. A one-symbol STM
+   skips the pipeline: `PatternProcessor._single_symbol_candidates()` selects
+   every pattern whose `token_set` holds the symbol.
+2. **Similarity Calculation and Threshold Filtering**: `_match_batch()` on a
+   thread pool, then `InformationExtractor.extract_prediction_info()` for each
+   candidate; patterns below `recall_threshold` are dropped.
+3. **Prediction Building**: `Prediction` objects (past/present/future,
+   missing/extras, evidence, confidence, snr, ...) in
+   `PatternSearcher._build_predictions_batch()`.
+4. **Scoring and Ranking** (in `PatternProcessor._predict_pattern`): read every
+   candidate's frequency, score every candidate (`score_ensemble`), sort by the
+   session's `rank_sort_algo` (`potential` by default), cut to `max_predictions`
+5. **Finishing**: emotives and metadata of the returned predictions
+   (`attach_pattern_metadata`), then their entropy and TF-IDF metrics. When
+   `rank_sort_algo` is one of those stored metrics (entropy,
+   normalized_entropy, global_normalized_entropy, tfidf_score,
+   itfdf_similarity, confluence), every candidate gets them first and the
+   ranking and cut come after
 
-**Token-Level Matching** (Default):
+**Token-Level Matching** (Default): RapidFuzz's LCS score
+(`_lcs_ratio_scorer`) only discards candidates that cannot reach the threshold.
+The similarity, and every other field, comes from difflib's matching blocks of
+the flattened pattern and the flattened STM:
 ```python
-def token_similarity(pattern_event, query_event):
-    """Calculate token overlap."""
-    pattern_set = set(pattern_event)
-    query_set = set(query_event)
-    intersection = pattern_set & query_set
-    union = pattern_set | query_set
-    return len(intersection) / len(union) if union else 0
+# kato/searches/pattern_search.py, InformationExtractor.extract_prediction_info()
+matcher = difflib.SequenceMatcher()
+matcher.set_seq1(pattern)
+matcher.set_seq2(state)
+matching_blocks = matcher.get_matching_blocks()
+...
+if similarity is None:
+    similarity = matcher.ratio()
+    if similarity < cutoff:
+        return None
 ```
 
-**Character-Level Matching** (Fuzzy):
+**Character-Level Matching** (Fuzzy): the similarity is RapidFuzz's
+`fuzz.ratio` of the joined strings:
 ```python
-from rapidfuzz import fuzz
-
-def character_similarity(pattern_str, query_str):
-    """Calculate string similarity."""
-    return fuzz.ratio(pattern_str, query_str) / 100.0
+# kato/searches/pattern_search.py, InformationExtractor.extract_prediction_info()
+pattern_str = ' '.join(pattern)
+state_str = ' '.join(state)
+similarity = fuzz.ratio(pattern_str, state_str) / 100.0
 ```
 
 ### 5. Configuration System
@@ -459,29 +524,29 @@ def character_similarity(pattern_str, query_str):
 
 ```python
 class Settings(BaseSettings):
-    """Main configuration."""
-    service: ServiceConfig
-    logging: LoggingConfig
-    database: DatabaseConfig
-    learning: LearningConfig
-    processing: ProcessingConfig
-    performance: PerformanceConfig
-    session: SessionConfig
-    api: APIConfig
+    """Main settings class combining all configuration sections."""
+    service: ServiceConfig = Field(default_factory=ServiceConfig)
+    logging: LoggingConfig = Field(default_factory=LoggingConfig)
+    database: DatabaseConfig = Field(default_factory=DatabaseConfig)
+    learning: LearningConfig = Field(default_factory=LearningConfig)
+    processing: ProcessingConfig = Field(default_factory=ProcessingConfig)
+    performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
+    session: SessionConfig = Field(default_factory=SessionConfig)
+    # ... and environment, debug, config_file
 ```
 
 **Loading Priority**:
 1. Environment variables (highest)
-2. `.env` file
+2. `.env` file (`kato/env_loader.py` loads it into the environment)
 3. Default values (lowest)
 
 **Example**:
 ```python
-from kato.config import get_settings
+from kato.config.settings import get_settings
 
 settings = get_settings()
-print(settings.database.clickhouse_host)  # localhost
-print(settings.processing.enable_filter_metrics)  # True
+print(settings.database.clickhouse_host)  # CLICKHOUSE_HOST, default localhost
+print(settings.processing.enable_filter_metrics)  # ENABLE_FILTER_METRICS, default True
 ```
 
 ## Data Flow
@@ -491,53 +556,67 @@ print(settings.processing.enable_filter_metrics)  # True
 ```
 1. Client sends observation
    ↓
-2. FastAPI validates request (Pydantic)
+2. FastAPI validates request (Pydantic ObservationData)
    ↓
-3. SessionManager retrieves session
+3. observe_in_session() takes the session lock, reads the session from Redis
+   and gets the node's processor (ProcessorManager.get_processor)
    ↓
-4. KatoProcessor.observe()
-   ├─→ ObservationProcessor validates input
-   ├─→ Sort strings alphabetically
-   ├─→ VectorProcessor handles vectors
-   ├─→ MemoryManager adds to STM
-   └─→ Check auto-learn trigger
+4. KatoProcessor.observe(observation, session_state=session, config=...)
+   ├─→ MemoryManager.process_emotives() / process_metadata()   (accumulators)
+   └─→ ObservationProcessor.process_observation(observation, config, stm=session.stm, ...)
+       ├─→ validate_observation()
+       ├─→ process_vectors() → VectorProcessor.process()   (VCTR| symbols)
+       ├─→ process_strings()   (sorted when the node's sort_symbols is true)
+       ├─→ append [vector symbols + strings] to a copy of the STM
+       ├─→ PatternProcessor.predict_from()   (if process_predictions)
+       └─→ check_auto_learning()   (if max_pattern_length > 0)
    ↓
-5. Response returned to client
+5. session.apply_observe_result(result); the session is saved to Redis
+   ↓
+6. Response returned to client
 ```
 
 ### Learning Flow
 
 ```
-1. Client calls /learn
+1. Client calls POST /sessions/{session_id}/learn
    ↓
-2. KatoProcessor.learn()
-   ├─→ Get STM from MemoryManager
-   ├─→ Validate (min 2 events)
-   ├─→ PatternProcessor.learn_from()
-   │   ├─→ Generate pattern hash
-   │   ├─→ Create Pattern object
-   │   └─→ Store in ClickHouse
-   ├─→ VectorProcessor stores vectors (if any)
-   └─→ Update indices
+2. learn_in_session(): 400 if the STM is empty
    ↓
-3. Pattern returned to client
+3. KatoProcessor.learn(session_state=session, config=...)
+   └─→ PatternOperations.learn_pattern_from(stm, emotives, metadata)
+       ├─→ VectorProcessor.learn_from(stm)   (index the STM's staged vectors in Qdrant)
+       └─→ PatternProcessor.learn_from(stm, emotives, metadata)
+           ├─→ Pattern(list(stm))   (name: SHA1 of the events)
+           ├─→ fewer than two symbols: returns None, nothing is learned
+           │   (learn_pattern_from then answers the name "")
+           └─→ SuperKnowledgeBase.learnPattern()   (ClickHouse + Redis)
+   ↓
+4. session.apply_learn_result() clears the STM and accumulators; saved to Redis
+   ↓
+5. pattern_name ("PTRN|<hash>") returned to client
 ```
 
 ### Prediction Flow
 
 ```
-1. Client calls /predictions
+1. Client calls GET /sessions/{session_id}/predictions
    ↓
-2. KatoProcessor.get_predictions()
-   ├─→ Get current STM
-   ├─→ PatternSearcher.search(stm, threshold)
-   │   ├─→ Query ClickHouse for candidates
-   │   ├─→ Calculate similarities
-   │   └─→ Filter and rank
-   ├─→ Format predictions (past/present/future)
-   ├─→ Score every candidate (potential, good_odds, posteriors, future_potentials)
-   ├─→ Rank by rank_sort_algo and cut to max_predictions
-   └─→ Aggregate emotive statistics
+2. KatoProcessor.get_predictions(session_state=session, config=...)
+   └─→ PatternOperations.get_predictions_with_config(stm, config)
+     └─→ PatternProcessor.get_predictions_async(stm, config)
+       └─→ predictPattern(state, stm_events, settings=...)   → _predict_pattern() on a thread
+           ├─→ candidates: _single_symbol_candidates() for one symbol,
+           │   else PatternSearcher.causalBelief()
+           │     ├─→ filter pipeline (ClickHouse)
+           │     ├─→ match, drop below recall_threshold
+           │     └─→ build Prediction objects (past/present/future, missing/extras)
+           ├─→ drop retired patterns
+           ├─→ read every candidate's frequency (Redis)
+           ├─→ score every candidate (score_ensemble: potential, good_odds,
+           │   posteriors, future_potentials)
+           ├─→ rank by rank_sort_algo and cut to max_predictions
+           └─→ emotives (averaged) and metadata of the returned predictions
    ↓
 3. Predictions returned to client
 ```
@@ -566,8 +645,10 @@ print(settings.processing.enable_filter_metrics)  # True
 ```
 
 **Session Affinity**:
-- Use sticky sessions (session_id → instance)
-- Or store session state in Redis (stateless instances)
+- Session state is in Redis, so any instance or worker can serve a session's
+  request; no sticky sessions are needed
+- One writer per session: the session lock is an `asyncio.Lock` held in each
+  worker's memory, so it does not order two workers' requests to one session
 
 ### Database Scaling
 
@@ -600,17 +681,20 @@ print(settings.processing.enable_filter_metrics)  # True
 ### API Security
 
 ```python
-# CORS configuration
+# kato/services/kato_fastapi.py; the policy is in kato/api/cors.py
+# (ALLOW_ORIGINS = ["*"], ALLOW_CREDENTIALS = False, ALLOW_METHODS = ["*"],
+# ALLOW_HEADERS = ["*"])
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.api.cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"]
+    allow_origins=CORS_ALLOW_ORIGINS,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
+    allow_methods=CORS_ALLOW_METHODS,
+    allow_headers=CORS_ALLOW_HEADERS,
 )
-
-# Rate limiting (optional)
-# API key authentication (optional)
 ```
+
+KATO itself has no rate limiting and no API key authentication; put them in
+front of it if a deployment needs them.
 
 ## Performance Considerations
 
@@ -618,62 +702,69 @@ app.add_middleware(
 
 1. **ClickHouse Indexing & Partitioning**:
    ```sql
-   -- Primary key on (kb_id, name) for fast lookups
-   -- Partition by kb_id for node isolation
-   -- Bloom filter on name for billion-scale filtering
-   CREATE TABLE patterns (
-       name String,
+   -- config/clickhouse/init.sql, shortened
+   CREATE TABLE IF NOT EXISTS kato.patterns_data (
        kb_id String,
+       name String,
+       pattern_data Array(Array(String)),
+       length UInt32,
+       token_set Array(String),
        ...
    ) ENGINE = MergeTree()
-   PARTITION BY kb_id
-   ORDER BY (kb_id, name);
+   PARTITION BY kb_id                -- Physical isolation per node (enables DROP PARTITION)
+   ORDER BY (kb_id, length, name)    -- Partition pruning + range queries
+   SETTINGS index_granularity = 8192;
+
+   -- Skip indexes: idx_length (minmax), idx_token_bloom (bloom_filter(0.01) on
+   -- token_set), idx_token_count (minmax)
    ```
 
-2. **Qdrant HNSW**:
+2. **Qdrant HNSW** (`QdrantStore.create_collection()` in
+   `kato/storage/qdrant_store.py`):
    ```python
-   # Configured for fast search
-   hnsw_config = HnswConfig(
-       m=16,  # Links per layer
-       ef_construct=100  # Construction parameter
+   hnsw_config = HnswConfigDiff(
+       m=kwargs.get('hnsw_m', 16),
+       ef_construct=kwargs.get('hnsw_ef_construct', 128),
+       full_scan_threshold=kwargs.get('full_scan_threshold', 10000)
    )
    ```
 
-3. **Connection Pooling**:
-   ```python
-   # ClickHouse client
-   from clickhouse_driver import Client
-   client = Client(
-       host=clickhouse_host,
-       port=clickhouse_port
-   )
-
-   # Qdrant reuse
-   qdrant_client = QdrantClient(
-       host=qdrant_host,
-       port=qdrant_port
-   )
-   ```
+3. **Shared Connections**: `OptimizedConnectionManager`
+   (`kato/storage/connection_manager.py`, a singleton) holds one Redis and one
+   ClickHouse client per process, and every processor uses them
+   (`get_redis_client()`, `get_clickhouse_client()`). The ClickHouse client is
+   `clickhouse_connect.get_client(...)`, built without a ClickHouse session so
+   that threads can query it concurrently. Vectors go through one shared
+   `QdrantStore` per process (`get_vector_store()` in
+   `kato/storage/vector_store_factory.py`), which creates its `QdrantClient`
+   on first use.
 
 4. **Caching**:
-   - LRU cache for frequent predictions
-   - Vector search result caching
+   - The node's symbol table (`OptimizedQueryManager.get_all_symbols_optimized`),
+     reloaded when `{kb_id}:stats:version` changes
+   - One `PatternSearcher` per session, reused until the session's configuration
+     changes (LRU, `KATO_SESSION_SEARCHER_CACHE_SIZE`, default 1024)
+   - Each observe that predicts stores its predictions in Redis under the
+     observation's `unique_id`, for `GET /sessions/{session_id}/predictions?unique_id=`;
+     they are never reused to skip computing predictions. Vector search results
+     are not cached
 
 ## Monitoring and Observability
 
 ### Structured Logging
 
+`LOG_FORMAT=json` selects `StructuredFormatter` (`kato/config/logging_config.py`):
+one JSON object per line with `timestamp`, `level`, `logger`, `message`,
+`module`, `function` and `line`, plus `trace_id` (the request's `X-Trace-ID`)
+when one is set, and `exception` when the record carries one. A caller's own
+fields reach the JSON under `extra_fields`, as `log_performance()` writes them:
+
 ```python
-logger.info(
-    "Pattern learned",
-    extra={
-        "pattern_name": pattern.name,
-        "node_id": self.node_id,
-        "length": pattern.length,
-        "trace_id": trace_id
-    }
-)
+# kato/config/logging_config.py, log_performance()
+logger.log(level, message, extra={'extra_fields': extra_fields})
 ```
+
+`LOG_FORMAT=human` (the default) selects `HumanReadableFormatter`.
 
 ### Metrics Endpoint
 
@@ -699,11 +790,23 @@ GET /health
 
 {
   "status": "healthy",
-  "clickhouse": "connected",
-  "qdrant": "connected",
-  "redis": "connected"
+  "processor_status": "healthy",
+  "service_name": "kato",
+  "uptime_seconds": 106.64813423156738,
+  "issues": [],
+  "metrics_collected": 63,
+  "last_collection": 1797800611.179679,
+  "active_sessions": 51,
+  "timestamp": "2026-12-20T21:03:35.829199+00:00",
+  "worker_pid": 10
 }
 ```
+
+The answering worker's own view (`kato/api/endpoints/health.py`), except
+`active_sessions`, which counts the sessions of every worker (the Redis set
+`kato:session:_active_index`). It does not
+say whether ClickHouse, Qdrant or Redis is reachable; `GET /connection-pools`
+reports the health of the store connections.
 
 ## Related Documentation
 

@@ -578,6 +578,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container unless `KATO_TOPOLOGY_ALLOW_DEPLOYMENT=1`.
 
 ### Documentation
+- **The developer docs show KATO's real code.** `architecture.md`, `data-flow.md`,
+  `debugging.md`, `design-patterns.md`, `database-management.md` and
+  `performance-profiling.md` showed classes, methods, Redis keys and profiler
+  output that KATO does not have: an STM deque on the processor, `store_pattern`,
+  `increment_observation_count`, `_get_candidates`, `_rank_patterns`,
+  `_hash_pattern`, `observation_count`, Redis keys `pattern:{kb_id}:{name}:*`,
+  and made-up timing tables. They now follow the code: the stateless request
+  path, `learnPattern`'s claim-then-write order, the prediction pipeline and
+  its ranking, the real ClickHouse tables and Redis keys, and profiling examples
+  that call real functions (including the thread pool cProfile cannot see
+  into). `database-management.md` labels its destructive commands and no longer
+  calls `FLUSHDB` a cache clear. `docs/reference/database-schema.md` lists
+  `{kb_id}:retired_patterns` and `{kb_id}:pattern_affinity_ledger:{name}`, and
+  `docs/users/api-reference.md` shows the `GET /health` response KATO sends.
 - **`GET /pattern/{pattern_id}` and the error responses are documented as KATO
   sends them.** The pattern is in `pattern.pattern`, beside a `status`; its
   events are `pattern_data`, its emotives a list (one object per observation

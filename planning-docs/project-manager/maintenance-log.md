@@ -4538,3 +4538,8 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISION-090: test fault tightened in 71033f4; backlog item 121 raised to P2 with live evidence (reachable at Redis's exact limit).
 - Housekeeping for the owner: three leaked empty Redis volumes (4754c06023d1, e6a19e76689a, e07ecc6ae12a).
 **Human Alert**: owner merge approval needed for #83, #84, #85, #86 and the 114 PR; item 121 now P2 owner decision.
+
+## 2026-12-21 14:40 EST
+- Recorded merges of PRs #82, #86, #83, #84, #85, #87 into main (49ff627): items 115, 112, 93, 102, 92, 114 CLOSED; DECISION-087..092 COMPLETE.
+- SESSION_STATE.md Current Task rewritten (deployment note, branch cleanup, 9.0.0 release notes, housekeeping, owner decisions); SPRINT_BACKLOG.md and DECISIONS.md updated; release-time notes added to the backlog.
+- **Human Alert**: delete branch fix/114-one-error-shape; remove three leaked Redis volumes (item 120); deployment Redis takes noeviction at next restart.

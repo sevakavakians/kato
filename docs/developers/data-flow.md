@@ -372,9 +372,10 @@ Both flatten the STM into `state` (`list(chain(*stm))`) and call
 `PredictionSettings` (`_prediction_settings(config)`: the session's
 `PatternSearcher`, `max_predictions`, `rank_sort_algo`, `use_token_matching`,
 `persistence`) and awaits `predictPattern(state, stm_events=..., settings=...)`.
-`predictPattern()` makes recently learned rows queryable
-(`clickhouse_writer.ensure_visible(...)`) on the event loop, then runs
-`_predict_pattern()` on a thread (`run_in_thread`).
+`predictPattern()` runs `_drain_then_predict()` on a thread (`run_in_thread`).
+It makes recently learned rows queryable
+(`clickhouse_writer.ensure_visible(..., flush_client_buffer=False)`, which gives
+up after 2 seconds with a 503), then runs `_predict_pattern()`.
 
 ### Candidate Selection
 

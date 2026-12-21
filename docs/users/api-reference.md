@@ -31,16 +31,27 @@ See [API Migration Guide](migration-guides/api-migration.md) for migration instr
 GET /health
 ```
 
-Returns service health status.
+Returns the health of the worker that answers (its status, uptime and process
+id) and the number of active sessions.
 
 **Response:**
 ```json
 {
   "status": "healthy",
-  "session_id": "default",
-  "uptime": 123.45
+  "processor_status": "healthy",
+  "service_name": "kato",
+  "uptime_seconds": 106.64813423156738,
+  "issues": [],
+  "metrics_collected": 63,
+  "last_collection": 1797800611.179679,
+  "active_sessions": 51,
+  "timestamp": "2026-12-20T21:03:35.829199+00:00",
+  "worker_pid": 10
 }
 ```
+
+`status` is `healthy`, `degraded` or `unhealthy`; `issues` says why when it is
+not `healthy`. Every field: [Health API](../reference/api/health.md#health-check).
 
 ### Status
 

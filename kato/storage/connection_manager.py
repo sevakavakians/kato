@@ -302,7 +302,8 @@ class OptimizedConnectionManager:
 
             return self._clickhouse_client
 
-    def build_clickhouse_client(self, name: str = 'data') -> Any | None:
+    def build_clickhouse_client(self, name: str = 'data',
+                                send_receive_timeout: float | None = None) -> Any | None:
         """Build a brand-new ClickHouse client, outside the shared one.
 
         Built without a ClickHouse session, so one client accepts concurrent
@@ -318,6 +319,8 @@ class OptimizedConnectionManager:
         A caller that wants a client of its own (the purge) can still build one
         here. Close it when done. `name` labels its calls in the monitoring
         numbers (store_calls{store="clickhouse", client=name}).
+        `send_receive_timeout` overrides the server setting (CLICKHOUSE request
+        timeout) for this client, as the bounded drain does.
         """
         if not CLICKHOUSE_AVAILABLE:
             logger.warning("ClickHouse client not available")
@@ -332,7 +335,8 @@ class OptimizedConnectionManager:
             password=getattr(database, 'CLICKHOUSE_PASSWORD', '') or '',
             secure=getattr(database, 'CLICKHOUSE_SECURE', False),
             connect_timeout=10,
-            send_receive_timeout=self.settings.performance.request_timeout,
+            send_receive_timeout=(self.settings.performance.request_timeout
+                                  if send_receive_timeout is None else send_receive_timeout),
             compress=True,  # Enable compression for better network performance
             # No session, so threads can query one client concurrently. See above.
             autogenerate_session_id=False,

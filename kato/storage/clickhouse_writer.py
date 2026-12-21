@@ -50,6 +50,12 @@ def _get_minhash_hashfunc():
 _MINHASH_HASHFUNC = _get_minhash_hashfunc()
 
 
+def _is_privilege_refusal(exc: Exception) -> bool:
+    """True when ClickHouse refused a statement for lack of privilege (code 497)."""
+    text = str(exc)
+    return 'ACCESS_DENIED' in text or 'Code: 497' in text or 'Not enough privileges' in text
+
+
 class ClickHouseWriter:
     """Writes pattern data to ClickHouse.
 
@@ -76,6 +82,15 @@ class ClickHouseWriter:
     # process and must not be rediscovered per call -- ensure_visible runs on the
     # read path.
     _async_flush_unavailable: bool = False
+
+    # A read-path drain (ensure_visible) that takes longer than this answers
+    # 503: a stalled ClickHouse must not hold a prediction, or the worker, for
+    # the client's whole send/receive timeout.
+    DRAIN_TIMEOUT_SECONDS = 2.0
+    # The client those drains run on, built once per process at the first
+    # drain: a client of its own, so the bound applies to the drain alone.
+    # Two threads draining first at once may each build one; both work.
+    _drain_client: Any = None
 
     def __init__(self, kb_id: str, clickhouse_client, batch_size: int = None):
         """
@@ -272,13 +287,24 @@ class ClickHouseWriter:
             return self.flush()
         return 0
 
-    def flush_async_insert_queue(self) -> None:
+    def flush_async_insert_queue(self, client: Any = None, strict: bool = False) -> None:
         """Drain the ClickHouse server-side async_insert queue to the target table.
 
         With async_insert=1 and wait_for_async_insert=0, inserted rows sit in the
         server's async buffer for up to async_insert_busy_timeout_ms (~200ms by
         default) before they become queryable. Callers that need read-your-writes
         at a checkpoint (finalize_training) call this to force an immediate drain.
+
+        Args:
+            client: The client to run it on (default: the writer's own).
+            strict: Raise StorageError when ClickHouse fails to answer (a
+                timeout, a lost connection). Otherwise that is logged and the
+                caller goes on, as it did before the drain existed.
+
+        A refusal of the statement itself (ACCESS_DENIED: the user lacks the
+        privilege) is latched for the process and never raises: it will not
+        change, so it costs one attempt. Any other failure is not latched: a
+        ClickHouse that stalled once answers the next drain.
         """
         if ClickHouseWriter._async_flush_unavailable:
             # Already established that this server refuses the statement. Do not
@@ -288,21 +314,45 @@ class ClickHouseWriter:
             return
 
         try:
-            self.client.command('SYSTEM FLUSH ASYNC INSERT QUEUE')
+            (client or self.client).command('SYSTEM FLUSH ASYNC INSERT QUEUE')
             logger.debug(f"Flushed server async_insert queue (kb_id={self.kb_id})")
         except Exception as e:
-            # Requires a privilege the default deployment grants. Latch the
-            # refusal so it costs one attempt per process, and say plainly what
-            # is lost.
-            ClickHouseWriter._async_flush_unavailable = True
-            logger.warning(
-                "SYSTEM FLUSH ASYNC INSERT QUEUE was refused (%s). Read-your-writes "
-                "is disabled for this process: a prediction issued within "
-                "async_insert_busy_timeout of a learn may not see the new pattern. "
-                "Grant the privilege to restore it.", e
-            )
+            if _is_privilege_refusal(e):
+                # Requires a privilege the default deployment grants. Latch the
+                # refusal so it costs one attempt per process, and say plainly
+                # what is lost.
+                ClickHouseWriter._async_flush_unavailable = True
+                logger.warning(
+                    "SYSTEM FLUSH ASYNC INSERT QUEUE was refused (%s). Read-your-writes "
+                    "is disabled for this process: a prediction issued within "
+                    "async_insert_busy_timeout of a learn may not see the new pattern. "
+                    "Grant the privilege to restore it.", e
+                )
+                return
+            if strict:
+                from kato.exceptions import StorageError
 
-    def ensure_visible(self, stats_version) -> bool:
+                raise StorageError(
+                    storage_type="clickhouse",
+                    operation="flush async insert queue",
+                    resource_id=self.kb_id,
+                    message=(f"ClickHouse did not make the latest learns of {self.kb_id} "
+                             f"queryable: {e}"),
+                ) from e
+            logger.warning("SYSTEM FLUSH ASYNC INSERT QUEUE failed (%s); patterns learned "
+                           "in the last moments may not be queryable yet", e)
+
+    @classmethod
+    def _bounded_drain_client(cls) -> Any:
+        """The process's drain client (DRAIN_TIMEOUT_SECONDS), or None without ClickHouse."""
+        if cls._drain_client is None:
+            from kato.storage.connection_manager import get_connection_manager
+
+            cls._drain_client = get_connection_manager().build_clickhouse_client(
+                name='drain', send_receive_timeout=cls.DRAIN_TIMEOUT_SECONDS)
+        return cls._drain_client
+
+    def ensure_visible(self, stats_version, flush_client_buffer: bool = True) -> bool:
         """Make patterns written since our last drain queryable.
 
         flush() inserts with wait_for_async_insert=0, so a row is enqueued in the
@@ -334,17 +384,32 @@ class ClickHouseWriter:
         time.time_ns() from whichever worker wrote last, so it is not monotonic
         across workers whose clocks differ.
 
+        The drain runs on a client of its own and is bounded by
+        DRAIN_TIMEOUT_SECONDS: a ClickHouse that does not answer in time is a
+        StorageError (503, safe to retry), and the version is left undrained so
+        the next call drains again.
+
         Args:
             stats_version: `stats_version` from RedisWriter.get_global_metadata()
+            flush_client_buffer: Also flush this writer's client-side buffer.
+                Only on the event loop, where learns fill and flush it: a flush
+                from a thread could race a learn's write_pattern and insert its
+                row twice. A thread passes False; it needs no flush, because
+                write_pattern sends each row (batch_size 1) before the learn
+                bumps stats_version, and a failed write leaves nothing buffered.
 
         Returns:
             True if a drain was performed, False if it was unnecessary.
+
+        Raises:
+            StorageError: ClickHouse did not complete the drain in time.
         """
         if stats_version == self._last_drained_stats_version:
             return False
 
-        self.flush_if_pending()
-        self.flush_async_insert_queue()
+        if flush_client_buffer:
+            self.flush_if_pending()
+        self.flush_async_insert_queue(client=self._bounded_drain_client(), strict=True)
         self._last_drained_stats_version = stats_version
         return True
 

@@ -137,8 +137,8 @@ def test_a_deleted_session_is_recovered_for_a_read(client, live_stack):
 
 
 def test_a_deleted_session_is_recovered_for_session_info(client, live_stack):
-    """GET /sessions/{id} answers {"detail": "Session <id> not found or expired"},
-    not the SESSION_NOT_FOUND envelope; it is a session 404 too."""
+    """GET /sessions/{id}'s 404 is a session 404 too: SESSION_NOT_FOUND, as on
+    every session path."""
     first = client._session_id
     _delete_on_server(live_stack, first)
 
@@ -148,20 +148,16 @@ def test_a_deleted_session_is_recovered_for_session_info(client, live_stack):
     assert info["session_id"] == client._session_id
 
 
-def _session_404_body(body) -> str | None:
-    """Which of KATO's session-404 bodies this is, or None."""
-    error, detail = body.get("error"), body.get("detail")
-    if isinstance(error, dict) and error.get("code") == "SESSION_NOT_FOUND":
-        return "error.code"
-    if isinstance(detail, dict) and detail.get("code") == "SESSION_NOT_FOUND":
-        return "detail.code"
-    return None
+def _session_404_body(body) -> bool:
+    """Whether this is KATO's session-404 body (the one error shape)."""
+    error = body.get("error")
+    return isinstance(error, dict) and error.get("code") == "SESSION_NOT_FOUND"
 
 
 def test_a_session_deleted_during_a_request_is_recovered(client, live_stack):
-    """A session deleted while its observe-sequence runs is a 404 whose body is
-    {"detail": {"code": "SESSION_NOT_FOUND", ...}} (the request already passed
-    the session check). The client recovers and replays the sequence."""
+    """A session deleted while its observe-sequence runs is a 404
+    SESSION_NOT_FOUND (the request already passed the session check). The
+    client recovers and replays the sequence."""
     seen = []
     send = client._http_session.request
 

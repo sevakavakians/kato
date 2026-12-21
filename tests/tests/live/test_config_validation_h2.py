@@ -16,8 +16,8 @@ pytestmark = [pytest.mark.live, pytest.mark.bug("H2-CONFIG")]
 
 
 def _errors(resp):
-    detail = resp.json().get("detail", {}) if resp.status_code == 400 else {}
-    return detail.get("validation_errors", {}) if isinstance(detail, dict) else {}
+    context = resp.json().get("error", {}).get("context", {}) if resp.status_code == 400 else {}
+    return context.get("validation_errors", {})
 
 
 def test_every_refusal_names_its_field(live_stack):

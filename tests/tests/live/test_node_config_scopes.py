@@ -31,8 +31,8 @@ REFUSED = [("sort_symbols", False), ("sort", False), ("vector_event_mode", "self
 
 
 def _errors(resp) -> dict:
-    detail = resp.json().get("detail", {}) if resp.status_code == 400 else {}
-    return detail.get("validation_errors", {}) if isinstance(detail, dict) else {}
+    context = resp.json().get("error", {}).get("context", {}) if resp.status_code == 400 else {}
+    return context.get("validation_errors", {})
 
 
 def _node_config(session) -> dict:

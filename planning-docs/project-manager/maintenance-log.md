@@ -4543,3 +4543,6 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Recorded merges of PRs #82, #86, #83, #84, #85, #87 into main (49ff627): items 115, 112, 93, 102, 92, 114 CLOSED; DECISION-087..092 COMPLETE.
 - SESSION_STATE.md Current Task rewritten (deployment note, branch cleanup, 9.0.0 release notes, housekeeping, owner decisions); SPRINT_BACKLOG.md and DECISIONS.md updated; release-time notes added to the backlog.
 - **Human Alert**: delete branch fix/114-one-error-shape; remove three leaked Redis volumes (item 120); deployment Redis takes noeviction at next restart.
+
+## 2026-12-21 15:35 EST
+- Recorded the 15:30 EST deployment stack restart: kato-redis now runs noeviction (verified), data reloaded, KATO image unchanged (8.1.0). Replaced current-state "still allkeys-lru / next restart" statements in SESSION_STATE.md, DECISIONS.md (DECISION-090 completion), SPRINT_BACKLOG.md (item 102, release-time note 5). Added item 123 (`stm:global` stream growth under noeviction), not started.

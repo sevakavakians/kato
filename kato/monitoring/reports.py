@@ -19,6 +19,7 @@ import time
 from collections import defaultdict
 from typing import Any
 
+from kato.monitoring import redis_memory
 from kato.monitoring.recorder import BUCKETS, N_BUCKETS, histogram_quantile
 
 ERROR_RATE_WINDOW = 300
@@ -125,6 +126,24 @@ def _resources(per_worker: dict, local: dict[str, float]) -> dict[str, float]:
     }
 
 
+def _redis_memory(per_worker: dict, local: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Redis's memory as the workers last sampled it (they share one Redis, so
+    the largest reading is the latest), with this worker's policy reading."""
+    used = [g[('redis_memory', ('used_bytes',))] for g in per_worker.values()
+            if ('redis_memory', ('used_bytes',)) in g]
+    maximum = [g[('redis_memory', ('max_bytes',))] for g in per_worker.values()
+               if ('redis_memory', ('max_bytes',)) in g]
+    if not used and not local:
+        return None
+    sample = dict(local or {})
+    if used:
+        sample['used_bytes'] = int(max(used))
+        sample['max_bytes'] = int(max(maximum)) if maximum else int(sample.get('max_bytes', 0))
+        sample['percent'] = (100.0 * sample['used_bytes'] / sample['max_bytes']) if sample['max_bytes'] else None
+    sample.setdefault('policy', None)
+    return sample
+
+
 def _window(series: list[tuple[float, dict]], seconds: float) -> dict[str, Any]:
     cutoff = time.time() - seconds
     merged: dict[str, float] = defaultdict(float)
@@ -182,7 +201,8 @@ def caches_section(counters: dict, per_worker: dict) -> dict[str, Any]:
 
 def metrics_report(view: dict, series: list | None, local_resources: dict,
                    processor_stats: dict, active_sessions: int, startup_time: float,
-                   now: float | None = None) -> dict[str, Any]:
+                   now: float | None = None,
+                   local_redis_memory: dict[str, Any] | None = None) -> dict[str, Any]:
     now = now or time.time()
     p = parse(view['totals'])
     counters, hist = p['counters'], p['hist']
@@ -251,6 +271,7 @@ def metrics_report(view: dict, series: list | None, local_resources: dict,
             'by_operation': by_operation,
         },
         'resources': _resources(per_worker, local_resources),
+        'redis_memory': _redis_memory(per_worker, local_redis_memory),
         'databases': {store: _store_section(counters, hist, store) for store in STORES},
         'caches': caches_section(counters, per_worker),
         'rates': rates,
@@ -289,7 +310,10 @@ def series_report(series: list[tuple[float, dict]], names: tuple[str, ...] = SER
     return out
 
 
-def health_from(resources: dict[str, float], recent_error_rate: float) -> dict[str, Any]:
+def health_from(resources: dict[str, float], recent_error_rate: float,
+                redis: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Status and issues from resources, the recent error rate and, when
+    sampled, Redis's memory (see redis_memory)."""
     issues = []
     status = 'healthy'
     cpu = resources.get('cpu_percent')
@@ -303,8 +327,14 @@ def health_from(resources: dict[str, float], recent_error_rate: float) -> dict[s
     if memory is not None and memory > 90:
         issues.append('High memory usage')
         status = 'unhealthy'
+    redis_issues = redis_memory.issues(redis)
+    if redis_issues:
+        issues.extend(redis_issues)
+        if status == 'healthy':
+            status = 'degraded'
     return {'status': status, 'issues': issues,
-            'metrics': {'cpu_percent': cpu, 'memory_percent': memory, 'error_rate': recent_error_rate}}
+            'metrics': {'cpu_percent': cpu, 'memory_percent': memory, 'error_rate': recent_error_rate,
+                        'redis_memory_percent': redis.get('percent') if redis else None}}
 
 
 def prometheus_text(view: dict, local_gauges: dict[str, float] | None = None) -> str:
@@ -371,6 +401,14 @@ def prometheus_text(view: dict, local_gauges: dict[str, float] | None = None) ->
                     lines.append(f'{prom} {v:g}')
                 continue
             lines.append(f'{prom}{lbl(list(zip(keys, labels, strict=False)))} {v:g}')
+    # Every worker samples the same Redis: report the latest (largest) reading, not a sum.
+    for prom, label, help_ in (('kato_redis_memory_used_bytes', 'used_bytes', 'Redis used_memory'),
+                               ('kato_redis_memory_max_bytes', 'max_bytes', 'Redis maxmemory (0: no limit)')):
+        readings = [g[('redis_memory', (label,))] for g in per_worker.values() if ('redis_memory', (label,)) in g]
+        if readings:
+            lines.append(f'# HELP {prom} {help_}')
+            lines.append(f'# TYPE {prom} gauge')
+            lines.append(f'{prom} {max(readings):g}')
     lines.append('# HELP kato_workers Live worker processes reporting')
     lines.append('# TYPE kato_workers gauge')
     lines.append(f'kato_workers {len(per_worker)}')

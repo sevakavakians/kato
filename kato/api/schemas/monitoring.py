@@ -53,6 +53,8 @@ class MetricsResponse(BaseModel):
     sessions: Dict[str, Any] | None = None
     performance: Dict[str, Any] | None = None
     resources: Dict[str, Any] | None = None
+    # Redis used_memory / maxmemory / percent / maxmemory_policy (None: not sampled)
+    redis_memory: Dict[str, Any] | None = None
     databases: Dict[str, Any] | None = None
     caches: Dict[str, Any] | None = None
     rates: Dict[str, Any] | None = None

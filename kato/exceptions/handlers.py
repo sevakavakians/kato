@@ -19,6 +19,7 @@ HTTP_422_UNPROCESSABLE = getattr(
 ) or status.HTTP_422_UNPROCESSABLE_ENTITY
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from redis.exceptions import OutOfMemoryError as RedisOutOfMemoryError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 # Import from unified exceptions module
@@ -41,6 +42,33 @@ from kato.exceptions import (
 )
 
 logger = logging.getLogger('kato.exceptions.handlers')
+
+
+def redis_refusal(exc: BaseException) -> StorageError | None:
+    """A StorageError (503) for an error caused by Redis refusing a write, or None.
+
+    With maxmemory-policy noeviction (config/redis.conf) a full Redis refuses
+    every write that needs memory with OOM. Code that wraps the error
+    (ObservationError, a learn's re-raise) keeps it as the cause or context,
+    so the chain is searched. Only errors that would otherwise be an
+    unexplained 500 are re-classified: a typed error that carries its own
+    status (DataConsistencyError when part of the request was stored,
+    RetiredPatternError, ...) keeps it.
+    """
+    seen: set[int] = set()
+    link: BaseException | None = exc
+    while link is not None and id(link) not in seen:
+        seen.add(id(link))
+        if isinstance(link, RedisOutOfMemoryError):
+            return StorageError(
+                storage_type="redis",
+                operation="write",
+                message=("Redis is full: it refuses writes once its memory reaches maxmemory. "
+                         "Retry once Redis has room."),
+                context={"cause": f"{type(link).__name__}: {link}", "raised_as": type(exc).__name__},
+            )
+        link = link.__cause__ or link.__context__
+    return None
 
 
 def create_error_response(
@@ -78,6 +106,26 @@ def create_error_response(
     )
 
 
+# HTTP status of each typed error; any other KatoV2Exception is a 500.
+_STATUS_BY_TYPE = {
+    SessionNotFoundError: status.HTTP_404_NOT_FOUND,
+    SessionExpiredError: status.HTTP_410_GONE,
+    SessionLimitExceededError: status.HTTP_429_TOO_MANY_REQUESTS,
+    ConcurrencyError: status.HTTP_409_CONFLICT,
+    DataConsistencyError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+    DatabaseConnectionError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    StorageError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    CircuitBreakerOpenError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    RateLimitExceededError: status.HTTP_429_TOO_MANY_REQUESTS,
+    ValidationError: HTTP_422_UNPROCESSABLE,
+    ConfigurationError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+    ResourceExhaustedError: status.HTTP_507_INSUFFICIENT_STORAGE,
+    KatoTimeoutError: status.HTTP_504_GATEWAY_TIMEOUT,
+    # Client-actionable: the caller retired this pattern and can un-retire it.
+    RetiredPatternError: status.HTTP_409_CONFLICT,
+}
+
+
 async def kato_v2_exception_handler(request: Request, exc: KatoV2Exception) -> JSONResponse:
     """
     Handle KatoV2Exception subclasses: map each to its HTTP status.
@@ -89,6 +137,11 @@ async def kato_v2_exception_handler(request: Request, exc: KatoV2Exception) -> J
     Returns:
         Structured JSON error response
     """
+    # An untyped error (it would be a bare 500) caused by Redis refusing a
+    # write is answered as the StorageError it is: a 503, safe to retry.
+    if type(exc) not in _STATUS_BY_TYPE:
+        exc = redis_refusal(exc) or exc
+
     # Log the error with appropriate level
     if exc.recoverable:
         logger.warning(f"Recoverable error in {request.url.path}: {exc.message}",
@@ -97,27 +150,8 @@ async def kato_v2_exception_handler(request: Request, exc: KatoV2Exception) -> J
         logger.error(f"Non-recoverable error in {request.url.path}: {exc.message}",
                     extra={"error_code": exc.error_code, "context": exc.context})
 
-    # Map exception types to HTTP status codes
-    status_mapping = {
-        SessionNotFoundError: status.HTTP_404_NOT_FOUND,
-        SessionExpiredError: status.HTTP_410_GONE,
-        SessionLimitExceededError: status.HTTP_429_TOO_MANY_REQUESTS,
-        ConcurrencyError: status.HTTP_409_CONFLICT,
-        DataConsistencyError: status.HTTP_500_INTERNAL_SERVER_ERROR,
-        DatabaseConnectionError: status.HTTP_503_SERVICE_UNAVAILABLE,
-        StorageError: status.HTTP_503_SERVICE_UNAVAILABLE,
-        CircuitBreakerOpenError: status.HTTP_503_SERVICE_UNAVAILABLE,
-        RateLimitExceededError: status.HTTP_429_TOO_MANY_REQUESTS,
-        ValidationError: HTTP_422_UNPROCESSABLE,
-        ConfigurationError: status.HTTP_500_INTERNAL_SERVER_ERROR,
-        ResourceExhaustedError: status.HTTP_507_INSUFFICIENT_STORAGE,
-        KatoTimeoutError: status.HTTP_504_GATEWAY_TIMEOUT,
-        # Client-actionable: the caller retired this pattern and can un-retire it.
-        RetiredPatternError: status.HTTP_409_CONFLICT,
-    }
-
     # Get appropriate status code
-    http_status = status_mapping.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR)
+    http_status = _STATUS_BY_TYPE.get(type(exc), status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     # Add recovery suggestions for specific error types
     recovery_suggestions = get_recovery_suggestions(exc)
@@ -229,14 +263,17 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
     Returns:
         Generic error response
     """
-    logger.error(f"Unexpected error in {request.url.path}: {str(exc)}", exc_info=True)
-
-    response = create_error_response(
-        error_code="INTERNAL_ERROR",
-        message="An unexpected error occurred",
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        context={"exception_type": exc.__class__.__name__}
-    )
+    refusal = redis_refusal(exc)
+    if refusal is not None:
+        response = await kato_v2_exception_handler(request, refusal)
+    else:
+        logger.error(f"Unexpected error in {request.url.path}: {str(exc)}", exc_info=True)
+        response = create_error_response(
+            error_code="INTERNAL_ERROR",
+            message="An unexpected error occurred",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            context={"exception_type": exc.__class__.__name__}
+        )
     # This handler runs in Starlette's ServerErrorMiddleware, outside every user
     # middleware, so neither CORSMiddleware nor the trace middleware touches
     # its response. Add their headers here, or a browser sees a CORS failure

@@ -222,7 +222,7 @@ GET /pattern/afd6d60dae412df84351dde7ecfd8c223ddc3557?node_id=user_alice
 ```
 
 A name the node has no pattern for is a `404`:
-`{"detail": "Pattern <pattern_id> not found"}`.
+`{"error": {"code": "NOT_FOUND", "message": "Pattern <pattern_id> not found", "context": {}}}`.
 
 ## Storage
 

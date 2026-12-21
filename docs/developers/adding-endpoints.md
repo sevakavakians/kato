@@ -286,7 +286,7 @@ def test_my_new_endpoint_session_not_found(kato_fixture):
     )
 
     assert response.status_code == 404
-    assert "Session not found" in response.json()['detail']
+    assert response.json()['error']['code'] == "SESSION_NOT_FOUND"
 
 def test_my_new_endpoint_missing_fields(kato_fixture):
     """Test endpoint with missing required fields."""

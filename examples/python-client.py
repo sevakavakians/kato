@@ -455,11 +455,12 @@ class KATOClient:
         """
         Whether a 404 says the session itself is gone.
 
-        KATO reports a missing or expired session in three ways:
-        - {"error": {"code": "SESSION_NOT_FOUND", ...}} on /sessions/{id}/... paths
-          and DELETE /sessions/{id}
+        KATO answers a missing or expired session with
+        {"error": {"code": "SESSION_NOT_FOUND", "message", "context": {"session_id"}}}
+        on every session path. Servers before 9.0 used two more bodies,
+        still recognised here:
         - {"detail": {"code": "SESSION_NOT_FOUND", ...}} when the session
-          expires while the request runs
+          expired while the request ran
         - {"detail": "Session <id> not found..."} from GET /sessions/{id}
 
         Every other 404 - an unknown pattern or metric, an unknown path, a

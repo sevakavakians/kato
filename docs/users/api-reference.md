@@ -483,7 +483,7 @@ emotives, and `metadata` holds each key's values as a sorted set union.
 }
 ```
 
-The 404 body is `{"detail": "Pattern <pattern_id> not found"}`. Field by
+The 404 is `NOT_FOUND`, message `"Pattern <pattern_id> not found"`. Field by
 field: [Utility Operations API](../reference/api/utility.md#get-pattern-by-id).
 
 ### Symbol Statistics and Affinity
@@ -760,11 +760,12 @@ All WebSocket responses follow this format:
 
 ## Error Responses
 
-Errors come in five body shapes. Tell them apart by the top-level key, `error`
-or `detail`, and for `detail` by its type:
+Every error has one body, `{"error": {"code", "message", "context"}}`: branch
+on `code`; `context` names what the error is about (`{}` when nothing more).
+The codes and their `context`: [Error Codes](../reference/error-codes.md#codes).
 
-- **KATO errors**: `{"error": {"type", "code", "message", "recoverable", "context", "timestamp"}}`,
-  sometimes with `recovery_suggestions`. For example `STORAGE_ERROR` (503) and
+- **KATO errors** add `type`, `recoverable`, `timestamp` and, for some,
+  `recovery_suggestions`. For example `STORAGE_ERROR` (503) and
   `RETIRED_PATTERN` (409):
   ```json
   {
@@ -780,15 +781,17 @@ or `detail`, and for `detail` by its type:
     }
   }
   ```
-- **Unknown or expired session** on a `/sessions/{session_id}/...` path (404):
-  `{"error": {"code": "SESSION_NOT_FOUND", "message": "Session ... not found or expired", "session_id": "..."}}`
-- **Request validation** (422), FastAPI's body, one entry per problem:
-  `{"detail": [{"type": "list_type", "loc": ["body", "strings"], "msg": "Input should be a valid list", "input": "hello"}]}`
-- **Structured 400**: `{"detail": {...}}`, for a vector dimension mismatch
-  (`"error": "VectorDimensionError"`) or an invalid configuration
-  (`"error": "Configuration validation failed"`, with `validation_errors` per setting)
-- **Message**: `{"detail": "<message>"}`, for example `"Cannot learn from empty STM"` (400)
-  or `"Pattern <pattern_id> not found"` (404)
+- **Unknown or expired session** on any session path (404):
+  `{"error": {"code": "SESSION_NOT_FOUND", "message": "Session ... not found or expired", "context": {"session_id": "..."}}}`
+- **Request validation** (422), one entry per problem:
+  `{"error": {"code": "VALIDATION_ERROR", "message": "Request validation failed", "context": {"validation_errors": [{"loc": ["body", "strings"], "field": "body.strings", "message": "Input should be a valid list", "type": "list_type", "input": "hello"}]}}}`
+- **Vector dimension mismatch** (400): `VECTOR_DIMENSION_ERROR`, with
+  `expected_dimension` and `actual_dimension` in `context`
+- **Invalid configuration** (400): `INVALID_CONFIGURATION`, with
+  `validation_errors` (setting -> reason) in `context`
+- **Other errors** have a code that follows the status, for example
+  `BAD_REQUEST` (400, `"Cannot learn from empty STM"`), `NOT_FOUND` (404,
+  `"Pattern <pattern_id> not found"`) and `METHOD_NOT_ALLOWED` (405)
 
 Common HTTP status codes:
 - `400`: Bad Request - invalid configuration, vector dimension mismatch, empty STM

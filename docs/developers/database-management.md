@@ -26,13 +26,15 @@ ClickHouse Server (localhost:8123 HTTP / localhost:9000 Native)
 └── system (database)                # ClickHouse internal tables
 ```
 
-`patterns_data` normally holds one row per pattern. A second, identical row
-can exist: a re-learn after a Redis loss writes one. The prediction paths
-collect candidate names, so such a pattern is predicted once
+`patterns_data` holds one row per pattern. A learn that takes a pattern for new
+while it already has a `patterns_metadata` row (a re-learn after a Redis loss)
+looks for its `patterns_data` row first and writes none if it is there. A node
+can still hold a second, identical row written by an older KATO, so every
+reader counts names, not rows: the prediction paths collect candidate names
 (`PatternProcessor._single_symbol_candidates()`; the filter pipeline returns a
-set of names), but `ClickHouseWriter.count_patterns()` counts rows
-(`SELECT COUNT(*)`), so `GET /patterns/count` counts the duplicate too. The
-table itself: [Database Schema](../reference/database-schema.md#patterns_data-main-pattern-storage).
+set of names), `ClickHouseWriter.count_patterns()` counts `uniqExact(name)`
+for `GET /patterns/count`, and `finalize-training` skips a name it has seen.
+The table itself: [Database Schema](../reference/database-schema.md#patterns_data-main-pattern-storage).
 
 For a plain id, a node's `kb_id` is its `node_id`, an underscore and the
 service name (`SERVICE_NAME`, default `kato`): node `my_node_id` is `kb_id`

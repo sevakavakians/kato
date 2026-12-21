@@ -1,4 +1,5 @@
 import logging
+import time
 from collections import Counter
 from itertools import chain
 
@@ -7,6 +8,7 @@ from kato.config.session_config import NODE_DEFAULT_PERSISTENCE, NODE_DEFAULTS
 from kato.config.settings import get_settings
 from kato.exceptions import DataConsistencyError, KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
+from kato.storage.identifiers import PATTERN_NAME_RE
 from kato.storage.redis_writer import counted_frequency
 
 logger = logging.getLogger('kato.informatics.knowledge-base')
@@ -59,11 +61,47 @@ class SuperKnowledgeBase:
                 clickhouse_writer=self.clickhouse_writer,
             )
 
+            self._copy_retirements_to_clickhouse()
+
             logger.info(f"SuperKnowledgeBase initialized for {self.id} with ClickHouse + Redis")
         except Exception as e:
             logger.error(f"FAILED! Exception: {e}")
             raise Exception(f"\nFAILED! KnowledgeBase Exception: {e}")
         return
+
+    def _copy_retirements_to_clickhouse(self) -> None:
+        """Copy tombstones that exist only in Redis into kato.retired_patterns.
+
+        Retirements are recorded in ClickHouse before Redis now, but a node
+        retired before that holds its tombstones in Redis alone. They are
+        copied the first time KATO opens the node, so a Redis loss cannot undo
+        them. Only names the table holds no row for are copied, with a version
+        taken before Redis is read, so an un-retire running meanwhile (whose
+        'active' row is newer) still wins. Nothing is copied the other way:
+        only scripts/rehydrate_redis.py restores Redis from the table.
+
+        Best effort: a failure is logged and the copy is tried again the next
+        time a worker opens the node.
+        """
+        try:
+            version = time.time_ns()
+            redis_names = self.redis_writer.get_retired_pattern_ids()
+            if not redis_names:
+                return
+            valid = [n for n in redis_names if PATTERN_NAME_RE.match(n)]
+            recorded = self.clickhouse_writer.get_retirements(valid, include_active=True)
+            missing = [n for n in valid if n not in recorded]
+            if not missing:
+                return
+            records = self.redis_writer.get_retirement_records(missing)
+            purged = [n for n in missing if records.get(n, {}).get('state') == 'purged']
+            retired = [n for n in missing if n not in set(purged)]
+            self.clickhouse_writer.record_retirements(retired, 'retired', version=version)
+            self.clickhouse_writer.record_retirements(purged, 'purged', version=version)
+            logger.info("Copied %d retirement(s) of %s from Redis to ClickHouse", len(missing), self.id)
+        except Exception as e:
+            logger.warning("Could not copy the retirements of %s to ClickHouse (retried when the "
+                           "node is next opened): %s", self.id, e)
 
     def clear_all_memory(self):
         """
@@ -81,6 +119,8 @@ class SuperKnowledgeBase:
             # per-pattern metadata sidecar both partition by kb_id.
             self.clickhouse_writer.delete_all_patterns()
             self.metadata_router.delete_all_pattern_metadata()
+            # The durable retirements go too, as the Redis tombstones do below.
+            self.clickhouse_writer.delete_all_retirements()
             logger.info(f"Dropped ClickHouse partitions for kb_id: {self.id}")
 
             # Delete from Redis (delete all keys with kb_id prefix)

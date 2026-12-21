@@ -111,3 +111,22 @@ CREATE TABLE IF NOT EXISTS kato.node_config (
     updated_at          DateTime64(3) DEFAULT now64(3) -- Informational only (not the version)
 ) ENGINE = ReplacingMergeTree(version)
 ORDER BY kb_id;
+
+-- ============================================================================
+-- Table: retired_patterns
+-- ============================================================================
+-- Each node's retired and purged patterns, the durable copy of the Redis hash
+-- {kb_id}:retired_patterns (Redis stays the fast read). One row per change;
+-- the newest version wins. 'active' records an un-retire. A purge's
+-- intermediate states stay in Redis; this table holds 'retired' until the
+-- purge marks the pattern 'purged'. scripts/rehydrate_redis.py restores the
+-- Redis tombstones from it. clear-all drops the node's partition.
+CREATE TABLE IF NOT EXISTS kato.retired_patterns (
+    kb_id       String,                       -- Knowledge base / node identifier
+    name        String,                       -- Pattern name (SHA1, no PTRN| prefix)
+    state       LowCardinality(String),       -- retired, purged or active (un-retired)
+    version     UInt64,                       -- Monotonic version (time.time_ns) for ReplacingMergeTree
+    updated_at  DateTime64(3) DEFAULT now64(3) -- Informational only (not the version)
+) ENGINE = ReplacingMergeTree(version)
+PARTITION BY kb_id
+ORDER BY (kb_id, name);

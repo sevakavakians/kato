@@ -707,15 +707,39 @@ class PatternProcessor:
     def retire_patterns(self, pattern_names: list[str]) -> dict[str, Any]:
         """Tombstone a batch of this node's patterns.
 
-        A pure delegate: predictions live in each session, not on this
-        node-level processor, so the endpoint re-filters its own session
-        snapshot.
+        Recorded in ClickHouse (kato.retired_patterns) first, then in Redis,
+        which the read paths use. A retirement the caller is told succeeded is
+        therefore durable: a Redis loss no longer brings the pattern back, once
+        scripts/rehydrate_redis.py has restored the tombstones. A name
+        ClickHouse already holds keeps its state there; if Redis lost its
+        tombstone, the tombstone comes back with that state.
+
+        Predictions live in each session, not on this node-level processor, so
+        the endpoint re-filters its own session snapshot.
+
+        Raises:
+            StorageError: ClickHouse could not read or record the retirements
+                (nothing was retired), or Redis could not tombstone them.
         """
-        return self.superkb.redis_writer.retire_patterns(pattern_names)
+        names = list(dict.fromkeys(normalize_pattern_name(n) for n in pattern_names))
+        durable = self.superkb.clickhouse_writer.get_retirements(names)
+        self.superkb.clickhouse_writer.record_retirements([n for n in names if n not in durable], 'retired')
+        return self.superkb.redis_writer.retire_patterns(names, states=durable)
 
     def un_retire_patterns(self, pattern_names: list[str]) -> dict[str, Any]:
-        """Remove tombstones for a batch, making the patterns visible again."""
-        return self.superkb.redis_writer.un_retire_patterns(pattern_names)
+        """Remove tombstones for a batch, making the patterns visible again.
+
+        ClickHouse records the un-retire first ('active'), then Redis drops the
+        tombstones, so a rehydrate after a Redis loss does not retire them again.
+
+        Raises:
+            StorageError: ClickHouse or Redis could not answer.
+        """
+        names = list(dict.fromkeys(normalize_pattern_name(n) for n in pattern_names))
+        retired = set(self.superkb.clickhouse_writer.get_retirements(names))
+        retired |= set(self.superkb.redis_writer.get_retirement_records(names))
+        self.superkb.clickhouse_writer.record_retirements(sorted(retired), 'active')
+        return self.superkb.redis_writer.un_retire_patterns(names)
 
     async def purge_retired_patterns(
         self,
@@ -1170,7 +1194,15 @@ class PatternProcessor:
         return settled, failed
 
     def _mark_purged(self, names: list[str]) -> list[str]:
-        """The point of no return: drop each tombstone's snapshot."""
+        """The point of no return: record the patterns purged, drop each tombstone's snapshot.
+
+        ClickHouse records 'purged' first, so the tombstone that stops the
+        pattern being learned again survives a Redis loss. If it cannot, the
+        StorageError leaves the tombstones at 'redis_cleaned', and the next
+        purge call finishes them.
+        """
+        self.superkb.clickhouse_writer.record_retirements(
+            [normalize_pattern_name(n) for n in names], 'purged')
         redis_writer = self.superkb.redis_writer
         for name in names:
             redis_writer.mark_pattern_purged(name)

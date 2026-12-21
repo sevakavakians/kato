@@ -132,6 +132,7 @@ class ClickHouseWriter:
         if not ClickHouseWriter._metadata_table_ensured:
             self._ensure_patterns_metadata_table()
             self._ensure_node_config_table()
+            self._ensure_retired_patterns_table()
             ClickHouseWriter._metadata_table_ensured = True
 
     def _ensure_patterns_metadata_table(self) -> None:
@@ -271,6 +272,105 @@ class ClickHouseWriter:
                 resource_id=self.kb_id,
                 message=f"Could not write the node configuration of {self.kb_id}: {e}",
             ) from e
+
+    # States of kato.retired_patterns. 'active' records an un-retire.
+    RETIREMENT_STATES = ('retired', 'purged', 'active')
+
+    def _ensure_retired_patterns_table(self) -> None:
+        """Create the retired_patterns table if it doesn't exist (as init.sql does).
+
+        Same contract as _ensure_node_config_table: idempotent, and a failure
+        is logged, not raised; reads and writes of the table surface it.
+        """
+        ddl = """
+            CREATE TABLE IF NOT EXISTS kato.retired_patterns (
+                kb_id       String,
+                name        String,
+                state       LowCardinality(String),
+                version     UInt64,
+                updated_at  DateTime64(3) DEFAULT now64(3)
+            )
+            ENGINE = ReplacingMergeTree(version)
+            PARTITION BY kb_id
+            ORDER BY (kb_id, name)
+        """
+        try:
+            self.client.command(ddl)
+            logger.debug("Ensured kato.retired_patterns table exists")
+        except Exception as e:
+            logger.warning(f"Could not ensure kato.retired_patterns table: {e}")
+
+    def _retirements_failed(self, operation: str, error: Exception):
+        from kato.exceptions import StorageError
+
+        logger.error(f"Failed to {operation} of {self.kb_id}: {error}")
+        return StorageError(
+            storage_type="clickhouse", operation=operation, resource_id=self.kb_id,
+            message=f"Could not {operation} of {self.kb_id}: {error}",
+        )
+
+    def get_retirements(self, names: list[str] | None = None, *, include_active: bool = False) -> dict[str, str]:
+        """The node's recorded retirements: name -> 'retired' or 'purged'.
+
+        The durable copy of the Redis tombstones (RedisWriter.retired_patterns_key);
+        the newest row of a name wins. A name whose newest row is 'active' was
+        un-retired: left out unless `include_active`.
+
+        Raises:
+            StorageError: ClickHouse could not answer. Never read as "nothing
+                retired".
+        """
+        sql = ("SELECT name, argMax(state, version) AS state FROM kato.retired_patterns "
+               "WHERE kb_id = %(kb_id)s")
+        parameters: dict[str, Any] = {'kb_id': self.kb_id}
+        if names is not None:
+            if not names:
+                return {}
+            sql += " AND name IN %(names)s"
+            parameters['names'] = [validate_pattern_name(n) for n in names]
+        sql += " GROUP BY name"
+        try:
+            rows = self.client.query(sql, parameters=parameters).result_rows
+        except Exception as e:
+            raise self._retirements_failed("read the retired patterns", e) from e
+        return {name: state for name, state in rows if include_active or state != 'active'}
+
+    def record_retirements(self, names: list[str], state: str, *, version: int | None = None) -> None:
+        """Record `state` for each name, newer than any earlier row of it.
+
+        A synchronous insert, so the row is durable (and readable on every
+        worker) before the caller changes Redis.
+
+        Raises:
+            StorageError: ClickHouse refused the insert; nothing was recorded.
+        """
+        if state not in self.RETIREMENT_STATES:
+            raise ValueError(f"unknown retirement state {state!r}")
+        if not names:
+            return
+        version = time.time_ns() if version is None else version
+        now = datetime.now()
+        rows = [[self.kb_id, validate_pattern_name(name), state, version, now] for name in names]
+        try:
+            self.client.insert(
+                'kato.retired_patterns',
+                rows,
+                column_names=['kb_id', 'name', 'state', 'version', 'updated_at'],
+                settings={'async_insert': 0},
+            )
+        except Exception as e:
+            raise self._retirements_failed(f"record {len(rows)} pattern(s) as {state}", e) from e
+
+    def delete_all_retirements(self) -> None:
+        """Drop the node's retirement partition (clear-all forgets them, as it
+        does the Redis tombstones)."""
+        safe_kb_id = validate_kb_id(self.kb_id)
+        try:
+            self.client.command(f"ALTER TABLE kato.retired_patterns DROP PARTITION '{safe_kb_id}'")
+        except Exception as e:
+            if "doesn't exist" in str(e).lower() or "not found" in str(e).lower():
+                return
+            raise self._retirements_failed("drop the retired patterns", e) from e
 
     @property
     def has_pending(self) -> bool:

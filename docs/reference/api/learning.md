@@ -53,8 +53,15 @@ answers `200` with the same `pattern_name` and `"replayed": true`.
 - `404 Not Found`: Session not found or expired
 - `400 Bad Request`: Cannot learn from empty STM
 - `503 Service Unavailable`: a store could not complete the learn; retry. This
-  includes ClickHouse refusing the new pattern's row: nothing of the learn is
-  kept, and the retry learns the pattern once.
+  includes ClickHouse refusing the new pattern's row, and Redis refusing the
+  learn's counts (a full Redis, for example): the learn's Redis writes are one
+  transaction, so none of them applies, and the pattern's emotives and metadata
+  are put back as they were. Nothing of the learn is kept, and the retry learns
+  the pattern once.
+- `500 Internal Server Error` (`DATA_CONSISTENCY_ERROR`): the learn failed and
+  its emotives and metadata could not be put back; `context.persisted` says what
+  stayed. Check the pattern (`GET /pattern/{pattern_id}`) before learning it
+  again.
 
 **Example**:
 

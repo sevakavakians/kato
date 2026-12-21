@@ -202,6 +202,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/operations/helm-grants.md`).
 
 ### Fixed
+- **A learn Redis refuses midway is safe to retry.** A learn claims a new
+  pattern (or counts a known one), writes its row, emotives and metadata to
+  ClickHouse, then updates the symbol statistics and affinity in Redis, in
+  separate pipelines. When Redis refused part of that (a Redis at its exact
+  memory limit takes small writes and refuses larger ones), the learn answered
+  503 with its claim and part of its statistics stored, and the retry counted
+  the pattern twice and appended its emotives twice. Every Redis write of a
+  learn after its claim (the re-learn's frequency count, the symbol statistics
+  and global counters, the affinity and its ledger) is now one transaction,
+  which Redis applies whole or not at all. A failure puts the pattern's
+  emotives and metadata back and gives back a new pattern's claim, so the 503
+  is safe to retry; if the metadata cannot be put back, the learn answers 500
+  `DATA_CONSISTENCY_ERROR`, saying what stayed.
 - **A stalled ClickHouse no longer freezes a worker through a prediction.**
   The first prediction a worker serves on a node after a learn drains
   ClickHouse's async insert queue so the new pattern is queryable. The drain

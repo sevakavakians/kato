@@ -116,6 +116,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     an unknown metric name is a 404 listing the known ones.
   - `performance.error_rate` covers the last 5 minutes;
     `error_rate_total` covers all time.
+- **A full Redis refuses writes instead of evicting.** `config/redis.conf`
+  now sets `maxmemory-policy noeviction` (was `allkeys-lru`). Under
+  `allkeys-lru` a full Redis evicted keys of any kind without an error: in a
+  test, filling it dropped every key of a node, its pattern frequencies,
+  global totals and its session. Now a full Redis refuses every write that
+  needs memory, and KATO answers those requests `503 STORAGE_ERROR` (safe to
+  retry) until Redis has room; reads keep working. `deployment/kato-manager.sh`
+  now recommends `noeviction`.
 
 ### Upgrade notes (9.0.0)
 - **Node ids**: a node whose id contains characters other than letters,
@@ -157,8 +165,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on each node after the upgrade with
   `POST /sessions/{session_id}/node-config` `{"max_persistence": N}`; nodes
   that leave it unset use 5.
+- **Redis**: a Redis started from `config/redis.conf` uses `noeviction` from
+  its next start. Size `maxmemory` with headroom, because a full Redis now
+  stops learning (503s) instead of silently dropping data. A Redis you run
+  yourself should set `maxmemory-policy noeviction`, and its KATO user needs
+  `+INFO` for the new `/health` memory checks (see
+  `docs/operations/helm-grants.md`).
 
 ### Fixed
+- **A request Redis refuses because it is full answers 503, not 500.** Learn
+  and session create on a full Redis answered `500 INTERNAL_ERROR`, and so
+  did an observe whose predictions could not be stored. Any request that fails
+  because Redis refused a write for lack of memory now answers
+  `503 STORAGE_ERROR`, with `context.storage_type` `redis` and a message
+  naming `maxmemory`. An error that already reports that part of the request
+  took effect (`DATA_CONSISTENCY_ERROR`) keeps its own answer.
 - **A pattern learned again after Redis lost it is not stored twice.** A learn
   takes a pattern for new when Redis has no frequency for it. After a Redis
   loss or an eviction, ClickHouse still held the pattern, and the learn wrote a
@@ -492,6 +513,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated it as running.
 
 ### Added
+- **`/health` warns about Redis memory.** Each worker samples Redis's
+  `INFO memory` every 10 seconds. `/health` lists an issue (status
+  `degraded`) when Redis is at 90% or more of `maxmemory`, and when its
+  `maxmemory-policy` evicts keys, and KATO logs a warning when either starts.
+  `/metrics` has a `redis_memory` section (`used_bytes`, `max_bytes`,
+  `percent`, `policy`), and `/metrics-prom` exports
+  `kato_redis_memory_used_bytes` and `kato_redis_memory_max_bytes`.
 - **Predictions carry their pattern's metadata.** Each prediction has a
   `metadata` field: the pattern's accumulated metadata, each key a sorted list
   of unique strings, `{}` when it has none. It is the value `GET /pattern`

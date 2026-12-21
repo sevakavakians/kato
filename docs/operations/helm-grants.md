@@ -36,15 +36,23 @@ KATO uses Redis for sessions, cache, pattern metadata, and metrics indices. Defa
 Minimum ACL (Redis 6+):
 
 ```
-ACL SETUSER kato_user on >CHANGEME ~* &* +@all -@dangerous -DEBUG -CLUSTER -CONFIG -SHUTDOWN
+ACL SETUSER kato_user on >CHANGEME ~* &* +@all -@dangerous -DEBUG -CLUSTER -CONFIG -SHUTDOWN +INFO
 ```
 
 Stricter (read/write/connect/scripting only):
 
 ```
 ACL SETUSER kato_user on >CHANGEME ~* &* \
-  +@read +@write +@connection +@scripting +PING +EVAL +EVALSHA +SCRIPT
+  +@read +@write +@connection +@scripting +PING +EVAL +EVALSHA +SCRIPT +INFO
 ```
+
+`INFO` is in Redis's `@dangerous` category. KATO runs `INFO memory` to report
+Redis's memory and eviction policy in `/health`; without it KATO logs a
+warning once and does not report them.
+
+Set `maxmemory-policy noeviction` on this Redis. A full Redis then refuses
+writes and KATO answers `503 STORAGE_ERROR` until it has room. Any other
+policy drops pattern frequencies, retirements or sessions when Redis is full.
 
 KATO uses these command groups:
 - Strings: `GET`, `SET`, `DEL`, `EXPIRE`, `INCR`, `EXISTS`
@@ -52,7 +60,7 @@ KATO uses these command groups:
 - Sets: `SADD`, `SREM`, `SCARD`, `SMEMBERS`, `SINTER`, `SDIFF`
 - Pub/Sub: not used as of 3.10.x
 - Scripting: `EVAL`/`EVALSHA` for atomic compound operations
-- Server: `PING`
+- Server: `PING`, `INFO` (the `memory` section)
 
 `KEYS` is not used by the application path (eliminated in commit `8726829`). It may appear in `redis-cli` debugging.
 

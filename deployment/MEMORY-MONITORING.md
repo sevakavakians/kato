@@ -110,7 +110,7 @@ python train.py
 - Used for: Pattern metadata, emotives, frequencies, session state
 - Monitored by: `./kato-manager.sh memory`
 - Limited to: 8GB per docker-compose.yml
-- **Eviction**: When limit reached, least-recently-used keys are removed
+- **At the limit**: Redis refuses writes (`maxmemory-policy noeviction`), and KATO answers them `503 STORAGE_ERROR` until it has room. Nothing is evicted. KATO's `/health` warns from 90%.
 - **Growth Pattern**: Proportional to pattern count (~208 bytes per pattern)
 
 ## Understanding the Output
@@ -160,12 +160,12 @@ Redis Memory Usage:
   - >1.5: High fragmentation (consider MEMORY PURGE or restart)
 - **Total Keys**: Number of Redis keys (each pattern has ~4-5 keys)
 - **Evicted Keys**: Keys removed due to memory limit
-  - 0: Good (no memory pressure)
-  - >0: Memory limit reached, old data being evicted
+  - 0: Expected: under the shipped `noeviction` Redis never evicts
+  - >0: Redis runs an evicting policy and has dropped data (see "Redis Full During Training")
 - **Cache Hit Rate**: Percentage of successful lookups
   - >90%: Excellent
   - 70-90%: Good
-  - <70%: Poor (data being evicted too aggressively or cold cache)
+  - <70%: Poor (cold cache)
 
 ## Troubleshooting
 
@@ -195,18 +195,21 @@ Example with 50GB of patterns:
 
 The 8GB RAM limit is for operations, not data storage.
 
-### Redis Evictions During Training
+### Redis Full During Training
 
-**Symptom:**
-```
-Evicted Keys: 15234
-Cache Hit Rate: 65%
-```
+**Symptom:** learns and observes answer `503 STORAGE_ERROR`, `/health` lists
+`Redis memory at N% of maxmemory`, and Redis's `used_memory` has reached
+`maxmemory`.
 
 **Meaning:**
-- Redis reached 8GB memory limit
-- Started evicting least-recently-used pattern metadata
-- Performance degraded (more ClickHouse queries needed)
+- Redis reached its memory limit and refuses writes (`noeviction`)
+- Nothing was lost; training stops until Redis has room
+
+**Evicted Keys above 0** means Redis runs an evicting policy, not the shipped
+`noeviction`. Each evicted key is data lost without an error: a pattern
+frequency, a retirement or a session. KATO's `/health` lists the policy as an
+issue. Set `maxmemory-policy noeviction` in `config/redis.conf` and restart
+Redis.
 
 **Solutions:**
 1. **Increase Redis memory limit** (if host has available RAM):
@@ -223,16 +226,12 @@ Cache Hit Rate: 65%
    maxmemory 16gb
    ```
 
-2. **Accept evictions** (old pattern metadata removed):
-   - Training continues successfully
-   - Older patterns have metadata recomputed on access
-   - Normal behavior for very large datasets (50M+ patterns)
-
-3. **Monitor eviction rate** during training:
+2. **Watch memory** during training, before the limit is reached:
    ```bash
    ./kato-manager.sh monitor
    ```
-   If evictions spike suddenly, investigate pattern count growth.
+   `/health` lists an issue from 90% of `maxmemory`. If memory grows
+   suddenly, investigate pattern count growth.
 
 ### Redis High Memory Fragmentation
 

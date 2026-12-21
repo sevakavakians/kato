@@ -39,6 +39,22 @@ state (metrics, caches, WebSocket connections) to a specific worker.
 - `degraded`: Some issues detected
 - `unhealthy`: Critical issues present
 
+**Issues**: `issues` lists what is wrong, from the answering worker's latest
+samples (no store is queried, so the check stays cheap):
+- `High CPU usage` (over 80%, `degraded`) and `High memory usage` (over 90%,
+  `unhealthy`) of KATO's host;
+- `High error rate` (over 10% of recent requests answered 5xx, `degraded`);
+- `Redis memory at N% of maxmemory: ...` (90% or more, `degraded`). At 100%
+  Redis refuses writes, and KATO answers them `503 STORAGE_ERROR`;
+- `Redis maxmemory-policy P evicts keys when Redis is full: ...` (`degraded`).
+  A full Redis under any policy but `noeviction` drops pattern frequencies,
+  retirements and sessions without an error. Set `noeviction`.
+
+Each worker samples Redis's `INFO memory` every 10 seconds, so a change shows
+within 10 seconds. If KATO's Redis user may not run `INFO`, the Redis issues
+are not reported and KATO logs a warning once (grant `+INFO`; see
+[Helm grants](../../operations/helm-grants.md#redis)).
+
 **Example**:
 
 ```bash

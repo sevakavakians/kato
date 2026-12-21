@@ -287,6 +287,8 @@ GET /metrics
     }
   },
   "resources": {"cpu_percent": 45.2, "memory_percent": 62.8, "disk_percent": 35.1},
+  "redis_memory": {"used_bytes": 1843200000, "max_bytes": 8589934592, "percent": 21.5,
+                   "policy": "noeviction"},
   "databases": {
     "clickhouse": {"operations": 5000, "errors": 0, "avg_response_time": 0.0038,
                    "p50_seconds": 0.003, "p95_seconds": 0.009, "p99_seconds": 0.04,
@@ -320,6 +322,14 @@ GET /metrics
   - `error_rate_total` covers everything since `counters_since`.
   - Without Redis both cover this worker's whole run.
 - **Rates** cover the last minute.
+- **Redis memory.** `redis_memory` is Redis's `used_memory`, `maxmemory`
+  (`max_bytes`, 0 for no limit), their ratio as `percent` (null without a
+  limit) and `maxmemory_policy` (`policy`), from the workers' latest `INFO
+  memory` samples, taken every 10 seconds. It is null when no worker could
+  sample it (no Redis, or a Redis user without `+INFO`). `/health` reports
+  Redis at 90% or more of its limit, and any policy but `noeviction`.
+  Prometheus (`/metrics-prom`) exports `kato_redis_memory_used_bytes` and
+  `kato_redis_memory_max_bytes`.
 - **Processors.** `processor_manager.total_processors` and `max_processors`
   are summed over live workers. Each worker holds at most
   `KATO_MAX_PROCESSORS`, so `max_processors` is that limit times the live
@@ -361,7 +371,8 @@ GET /stats?minutes=10
   "current_status": {
     "status": "healthy",
     "issues": [],
-    "metrics": {"cpu_percent": 45.2, "memory_percent": 62.8, "error_rate": 0.0},
+    "metrics": {"cpu_percent": 45.2, "memory_percent": 62.8, "error_rate": 0.0,
+                "redis_memory_percent": 21.5},
     "timestamp": "2026-12-14T20:00:00Z"
   },
   "time_series": {

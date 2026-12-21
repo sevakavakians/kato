@@ -123,13 +123,19 @@ def test_the_event_loop_keeps_serving_while_predictions_are_scored():
     assert _values(result) == expected
 
 
-def test_only_the_visibility_check_runs_on_the_event_loop():
-    """It can flush the writer's buffer, which learns use on the event loop."""
+def test_the_visibility_check_runs_on_the_predictions_thread():
+    """The drain is a ClickHouse call: on the event loop a stalled ClickHouse
+    held every request of the worker (item 92). On the thread it must leave the
+    writer's client buffer alone, which learns fill and flush on the loop."""
     node = Node(LEARNED)
     seen = {}
     processor = node.processor()
-    processor.superkb.clickhouse_writer = SimpleNamespace(
-        ensure_visible=lambda version: seen.setdefault('visibility', threading.current_thread()))
+
+    def recording_visibility(version, flush_client_buffer=True):
+        seen['visibility'] = threading.current_thread()
+        seen['flush_client_buffer'] = flush_client_buffer
+
+    processor.superkb.clickhouse_writer = SimpleNamespace(ensure_visible=recording_visibility)
     real_select = node.causalBelief
 
     def recording_select(*args):
@@ -142,7 +148,8 @@ def test_only_the_visibility_check_runs_on_the_event_loop():
     asyncio.run(processor.predictPattern(
         [s for event in stm for s in event], stm_events=stm, settings=settings))
 
-    assert seen['visibility'] is threading.main_thread()
+    assert seen['visibility'] is not threading.main_thread()
+    assert seen['flush_client_buffer'] is False
     assert seen['selection'] is not threading.main_thread()
 
 

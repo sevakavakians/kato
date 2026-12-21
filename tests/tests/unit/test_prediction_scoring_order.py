@@ -103,7 +103,7 @@ class Node:
         processor.name = processor.kb_id = 'scoring_order_test_kato'
         processor.target_class_candidates = None
         processor.superkb = SimpleNamespace(
-            clickhouse_writer=SimpleNamespace(ensure_visible=lambda version: None),
+            clickhouse_writer=SimpleNamespace(ensure_visible=lambda version, flush_client_buffer=True: None),
             redis_writer=SimpleNamespace(
                 get_global_metadata=lambda *, strict=False: self.totals,
                 get_retired_pattern_ids=lambda names: set(),

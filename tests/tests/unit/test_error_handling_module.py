@@ -175,20 +175,21 @@ class TestErrorHandlers:
         assert response.headers["content-type"] == "application/json"
 
     def test_create_error_response(self):
-        """Test error response creation"""
+        """The one error body: {"error": {"code", "message", "context"}} (item 114)."""
+        import json
+
         response = create_error_response(
             error_code="TEST_ERROR",
             message="Test error message",
             status_code=400,
-            details={"field": "value"},
-            context={"request_id": "123"}
+            context={"request_id": "123", "field": "value"}
         )
 
         assert response.status_code == 400
         assert response.headers["content-type"] == "application/json"
-
-        # The body would contain structured error data
-        # In actual usage, you'd parse response.body with json.loads
+        assert json.loads(response.body) == {"error": {
+            "code": "TEST_ERROR", "message": "Test error message",
+            "context": {"request_id": "123", "field": "value"}}}
 
     def test_get_recovery_suggestions(self):
         """Test recovery suggestions for different error types"""

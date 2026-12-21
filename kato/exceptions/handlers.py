@@ -17,6 +17,7 @@ from fastapi import HTTPException, Request, status
 HTTP_422_UNPROCESSABLE = getattr(
     status, "HTTP_422_UNPROCESSABLE_CONTENT", None
 ) or status.HTTP_422_UNPROCESSABLE_ENTITY
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from redis.exceptions import OutOfMemoryError as RedisOutOfMemoryError
@@ -75,34 +76,29 @@ def create_error_response(
     error_code: str,
     message: str,
     status_code: int,
-    details: dict[str, Any] = None,
-    context: dict[str, Any] = None
+    context: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
-    """
-    Create standardized error response.
+    """The one error body: ``{"error": {"code", "message", "context"}}``.
+
+    Every error KATO answers has this shape (KATO errors add ``type``,
+    ``recoverable``, ``timestamp`` and, when they have them,
+    ``recovery_suggestions``; see kato_v2_exception_handler).
 
     Args:
         error_code: Machine-readable error code
         message: Human-readable error message
         status_code: HTTP status code
-        details: Additional error details
-        context: Error context information
+        context: What the error is about (an object, empty when nothing more)
+        headers: Response headers, e.g. those an HTTPException carries
 
     Returns:
-        JSONResponse with structured error data
+        JSONResponse with the error body
     """
-    response_data = {
-        "error": {
-            "code": error_code,
-            "message": message,
-            "details": details or {},
-            "context": context or {}
-        }
-    }
-
     return JSONResponse(
         status_code=status_code,
-        content=response_data
+        content={"error": {"code": error_code, "message": message, "context": context or {}}},
+        headers=headers,
     )
 
 
@@ -185,70 +181,75 @@ async def kato_v2_exception_handler(request: Request, exc: KatoV2Exception) -> J
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    """
-    Handle FastAPI validation errors.
+    """A request that fails validation (422): VALIDATION_ERROR, one entry per problem.
 
-    Args:
-        request: FastAPI request object
-        exc: Validation error instance
-
-    Returns:
-        Structured JSON error response
+    Each entry of ``context.validation_errors`` has ``loc`` (FastAPI's
+    location list), ``field`` (the same, dotted), ``message``, ``type`` and,
+    when FastAPI gives it, ``input``.
     """
     logger.warning(f"Validation error in {request.url.path}: {exc.errors()}")
 
-    # Extract detailed validation errors
-    validation_details = []
+    validation_errors = []
     for error in exc.errors():
-        validation_details.append({
+        entry = {
+            "loc": list(error["loc"]),
             "field": ".".join(str(x) for x in error["loc"]),
             "message": error["msg"],
             "type": error["type"],
-            "input": error.get("input")
-        })
+        }
+        if "input" in error:
+            entry["input"] = error["input"]
+        validation_errors.append(entry)
 
     return create_error_response(
         error_code="VALIDATION_ERROR",
         message="Request validation failed",
         status_code=HTTP_422_UNPROCESSABLE,
-        details={"validation_errors": validation_details}
+        context={"validation_errors": jsonable_encoder(validation_errors)},
     )
 
 
+# Code of an HTTP error whose detail names none.
+_CODE_BY_STATUS = {
+    400: "BAD_REQUEST",
+    401: "UNAUTHORIZED",
+    403: "FORBIDDEN",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT",
+    413: "PAYLOAD_TOO_LARGE",
+    429: "TOO_MANY_REQUESTS",
+    500: "INTERNAL_ERROR",
+    502: "BAD_GATEWAY",
+    503: "SERVICE_UNAVAILABLE",
+    504: "GATEWAY_TIMEOUT",
+}
+
+
 async def http_exception_handler(request: Request, exc: HTTPException | StarletteHTTPException) -> JSONResponse:
-    """
-    Handle standard HTTP exceptions.
+    """An HTTPException, or Starlette's own (unknown path, wrong method), in the one shape.
 
-    Args:
-        request: FastAPI request object
-        exc: HTTP exception instance
-
-    Returns:
-        Structured JSON error response
+    A string detail is the ``message``, and the ``code`` follows the status.
+    A dict detail names its own ``code`` and ``message``; its other keys are
+    the ``context``. Headers the exception carries are kept.
     """
     logger.info(f"HTTP error {exc.status_code} in {request.url.path}: {exc.detail}")
 
-    # Map common HTTP status codes to error codes
-    error_code_mapping = {
-        400: "BAD_REQUEST",
-        401: "UNAUTHORIZED",
-        403: "FORBIDDEN",
-        404: "NOT_FOUND",
-        405: "METHOD_NOT_ALLOWED",
-        409: "CONFLICT",
-        429: "TOO_MANY_REQUESTS",
-        500: "INTERNAL_SERVER_ERROR",
-        502: "BAD_GATEWAY",
-        503: "SERVICE_UNAVAILABLE",
-        504: "GATEWAY_TIMEOUT"
-    }
-
-    error_code = error_code_mapping.get(exc.status_code, "HTTP_ERROR")
+    default_code = _CODE_BY_STATUS.get(exc.status_code, "HTTP_ERROR")
+    if isinstance(exc.detail, dict):
+        detail = dict(exc.detail)
+        code = detail.pop("code", None) or default_code
+        message = detail.pop("message", None) or str(exc.detail)
+        context = jsonable_encoder(detail)
+    else:
+        code, message, context = default_code, str(exc.detail), {}
 
     return create_error_response(
-        error_code=error_code,
-        message=str(exc.detail),
-        status_code=exc.status_code
+        error_code=code,
+        message=message,
+        status_code=exc.status_code,
+        context=context,
+        headers=getattr(exc, "headers", None),
     )
 
 
@@ -272,7 +273,7 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
             error_code="INTERNAL_ERROR",
             message="An unexpected error occurred",
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            context={"exception_type": exc.__class__.__name__}
+            context={"exception_type": exc.__class__.__name__},
         )
     # This handler runs in Starlette's ServerErrorMiddleware, outside every user
     # middleware, so neither CORSMiddleware nor the trace middleware touches
@@ -421,7 +422,7 @@ def get_recovery_suggestions(exc: KatoV2Exception) -> dict[str, Any]:
     return {}
 
 
-def setup_error_handlers(app, include_http_handlers: bool = False):
+def setup_error_handlers(app):
     """
     Setup error handlers for a FastAPI application.
 
@@ -432,14 +433,12 @@ def setup_error_handlers(app, include_http_handlers: bool = False):
     fresh dict. Handlers registered after that point are silently ignored, so
     a registration inside the ``lifespan`` context manager is a no-op.
 
+    Every error then has one body, ``{"error": {"code", "message", "context"}}``:
+    KATO errors, HTTPException (FastAPI's and Starlette's), request validation
+    and the catch-all 500.
+
     Args:
         app: FastAPI application instance
-        include_http_handlers: When True, also take over ``HTTPException`` and
-            ``RequestValidationError`` so *every* error response uses the
-            structured ``{"error": {...}}`` envelope. Defaults to False: route
-            handlers raise ``HTTPException`` all over the codebase and existing
-            clients depend on FastAPI's flat ``{"detail": ...}`` shape for
-            those. Turning this on is an API-visible change.
     """
     # KATO custom exceptions -> mapped status codes + structured body
     app.add_exception_handler(KatoV2Exception, kato_v2_exception_handler)
@@ -447,14 +446,11 @@ def setup_error_handlers(app, include_http_handlers: bool = False):
     # Catch-all: structured 500 without leaking a traceback to the client
     app.add_exception_handler(Exception, generic_exception_handler)
 
-    if include_http_handlers:
-        app.add_exception_handler(RequestValidationError, validation_exception_handler)
-        app.add_exception_handler(HTTPException, http_exception_handler)
-        app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(HTTPException, http_exception_handler)
+    app.add_exception_handler(StarletteHTTPException, http_exception_handler)
 
-    logger.info(
-        "Error handlers configured (http_handlers=%s)", include_http_handlers
-    )
+    logger.info("Error handlers configured")
 
 
 # Context managers for error handling

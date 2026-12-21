@@ -84,7 +84,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                                 "error": {
                                     "code": "SESSION_NOT_FOUND",
                                     "message": f"Session {session_id} not found or expired",
-                                    "session_id": session_id
+                                    "context": {"session_id": session_id},
                                 }
                             }
                         )

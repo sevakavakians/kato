@@ -111,6 +111,16 @@ async def _commit_session(
         raise HTTPException(404, detail=detail)
 
 
+def _session_not_found(session_id: str, state: str = "not found or expired") -> HTTPException:
+    """The 404 for an unknown or expired session: SESSION_NOT_FOUND, as the
+    session middleware answers it on every other session path."""
+    return HTTPException(404, detail={
+        "code": "SESSION_NOT_FOUND",
+        "message": f"Session {session_id} {state}",
+        "session_id": session_id,
+    })
+
+
 async def _publish_sequence_events(processor, session, events: list[tuple]) -> None:
     """Log an observe-sequence's STM operations, in order, after its save."""
     stm_mode = getattr(session.session_config, 'stm_mode', None)
@@ -152,8 +162,8 @@ def _vector_dimension_error(e: VectorDimensionError, **position: Any) -> HTTPExc
     return HTTPException(
         status_code=400,
         detail={
-            "error": "VectorDimensionError",
-            "message": str(e),
+            "code": "VECTOR_DIMENSION_ERROR",
+            "message": e.message,
             **position,
             "expected_dimension": e.context.get('expected_dimension'),
             "actual_dimension": e.context.get('actual_dimension'),
@@ -207,7 +217,8 @@ async def create_session(request: CreateSessionRequest):
             raise HTTPException(
                 status_code=400,
                 detail={
-                    "error": "Configuration validation failed",
+                    "code": "INVALID_CONFIGURATION",
+                    "message": "Configuration validation failed",
                     "validation_errors": validation_errors
                 }
             )
@@ -316,7 +327,7 @@ async def get_session_info(session_id: str):
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     # Calculate TTL from expires_at - current time
     ttl_seconds = int((session.expires_at - datetime.now(timezone.utc)).total_seconds())
@@ -346,7 +357,7 @@ async def delete_session(session_id: str):
     deleted = await app_state.session_manager.delete_session(session_id)
 
     if not deleted:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     recorder.inc('sessions', ('deleted',))
     return {"status": "deleted", "session_id": session_id}
@@ -366,7 +377,7 @@ async def get_session_config(session_id: str):
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     # Get configuration service
     config_service = get_configuration_service()
@@ -395,7 +406,7 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     # Extract config from request - it comes as {"config": {...}}
     config = request_data.get('config', request_data)
@@ -412,7 +423,8 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
         raise HTTPException(
             status_code=400,
             detail={
-                "error": "Configuration validation failed",
+                "code": "INVALID_CONFIGURATION",
+                "message": "Configuration validation failed",
                 "validation_errors": validation_errors
             }
         )
@@ -429,7 +441,8 @@ async def update_session_config(session_id: str, request_data: dict[str, Any]):
         raise HTTPException(
             status_code=400,
             detail={
-                "error": "Configuration validation failed",
+                "code": "INVALID_CONFIGURATION",
+                "message": "Configuration validation failed",
                 "validation_errors": session.session_config.validation_errors()
                 or {"config": "The configuration could not be applied"},
             },
@@ -464,7 +477,7 @@ async def extend_session(
     extended = await app_state.session_manager.extend_session(session_id, ttl_seconds)
 
     if not extended:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     return {"status": "extended", "session_id": session_id, "ttl_seconds": ttl_seconds}
 
@@ -489,13 +502,13 @@ async def observe_in_session(
     lock = await app_state.session_manager.get_session_lock(session_id)
     logger.debug(f"Got lock result: {lock is not None} for {session_id}")
     if not lock:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         # Get fresh session state inside the lock to avoid race conditions
         session = await app_state.session_manager.get_session(session_id)
         if not session:
-            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+            raise _session_not_found(session_id, "not found or expired")
 
         # Get node's processor (isolated per node) with session configuration
         logger.debug(f"Observe: session node_id: {session.node_id}, session_id: {session_id}")
@@ -563,7 +576,7 @@ async def get_session_stm(session_id: str):
 
     if not session:
         logger.warning(f"Session {session_id} not found")
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     # NOTE: With stateless processors, session is the source of truth
     # No need to sync from processor (processor doesn't hold state)
@@ -591,13 +604,13 @@ async def learn_in_session(session_id: str):
     manager = app_state.session_manager
     lock = await manager.get_session_lock(session_id)
     if not lock:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         # Read inside the lock, so the STM learned is the STM saved over.
         session = await manager.get_session(session_id)
         if not session:
-            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+            raise _session_not_found(session_id, "not found or expired")
         if not session.stm:
             raise HTTPException(400, detail="Cannot learn from empty STM")
 
@@ -673,7 +686,7 @@ async def finalize_training(session_id: str):
 
     session = await app_state.session_manager.get_session(session_id)
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     processor = await app_state.processor_manager.get_processor(
         session.node_id, session.session_config
@@ -714,12 +727,12 @@ async def retire_session_patterns(session_id: str, data: PatternBatchRequest):
     # surface as a 500 rather than the 404 the caller should see.
     lock = await app_state.session_manager.get_session_lock(session_id)
     if not lock:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         session = await app_state.session_manager.get_session(session_id)
         if not session:
-            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+            raise _session_not_found(session_id, "not found or expired")
 
         processor = await app_state.processor_manager.get_processor(
             session.node_id, session.session_config
@@ -768,7 +781,7 @@ async def get_node_config(session_id: str):
 
     session = await app_state.session_manager.get_session(session_id)
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
     return await _node_config_response(session_id, session, processor)
 
@@ -796,7 +809,7 @@ async def set_node_config(session_id: str, data: NodeConfigRequest):
 
     session = await app_state.session_manager.get_session(session_id)
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
     clickhouse_writer = processor.pattern_processor.superkb.clickhouse_writer
     changes = {key: getattr(data, key) for key in data.model_fields_set}
@@ -825,12 +838,12 @@ async def un_retire_session_patterns(session_id: str, data: PatternBatchRequest)
 
     lock = await app_state.session_manager.get_session_lock(session_id)
     if not lock:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         session = await app_state.session_manager.get_session(session_id)
         if not session:
-            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+            raise _session_not_found(session_id, "not found or expired")
 
         processor = await app_state.processor_manager.get_processor(
             session.node_id, session.session_config
@@ -876,12 +889,12 @@ async def purge_session_patterns(session_id: str, data: PurgePatternsRequest):
 
     lock = await app_state.session_manager.get_session_lock(session_id)
     if not lock:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         session = await app_state.session_manager.get_session(session_id)
         if not session:
-            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+            raise _session_not_found(session_id, "not found or expired")
 
         processor = await app_state.processor_manager.get_processor(
             session.node_id, session.session_config
@@ -914,14 +927,14 @@ async def clear_session_stm(session_id: str):
 
     session = await app_state.session_manager.get_session(session_id)
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     # NOTE: With stateless processors, just clear session STM in Redis
     # No need to clear processor STM (processor doesn't hold state)
     cleared = await app_state.session_manager.clear_session_stm(session_id)
 
     if not cleared:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
     await processor.publish_cleared(session_id=session_id, scope="stm")
@@ -936,14 +949,14 @@ async def clear_session_all_memory(session_id: str):
 
     session = await app_state.session_manager.get_session(session_id)
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     # Clear the session's STM first. If that save fails, nothing durable has
     # happened yet and the client gets a retryable 503. The other order wiped
     # the node's learned patterns and then reported the failed save as a 404.
     cleared = await app_state.session_manager.clear_session_stm(session_id)
     if not cleared:
-        raise HTTPException(404, detail=f"Session {session_id} not found")
+        raise _session_not_found(session_id, "not found")
 
     # Clear the node's learned memory. Idempotent, so a failure here is safe to
     # retry with the same request.
@@ -1003,13 +1016,13 @@ async def observe_sequence_in_session(
     # Get session lock for thread-safe operations
     lock = await app_state.session_manager.get_session_lock(session_id)
     if not lock:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         # Get fresh session state inside the lock
         session = await app_state.session_manager.get_session(session_id)
         if not session:
-            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+            raise _session_not_found(session_id, "not found or expired")
 
         # Handle empty batch
         if not data.observations:
@@ -1251,7 +1264,7 @@ async def get_session_predictions(
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     # Get node's processor (isolated per node) with session configuration
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
@@ -1276,7 +1289,7 @@ async def get_session_predictions(
     if not lock:
         # Deleted or expired after the read above. Without this, async with None
         # raises AttributeError and the client gets a 500 instead of a 404.
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     async with lock:
         # NO PROCESSOR LOCK NEEDED (stateless processor)
@@ -1318,7 +1331,7 @@ async def get_session_percept_data(session_id: str):
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     return {
         "percept_data": session.percept_data,
@@ -1346,7 +1359,7 @@ async def get_session_cognition_data(session_id: str):
     session = await app_state.session_manager.get_session(session_id)
 
     if not session:
-        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        raise _session_not_found(session_id, "not found or expired")
 
     # Get processor to access cognition data
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)

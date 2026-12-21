@@ -124,7 +124,7 @@ as an environment variable or in a `KATO_CONFIG_FILE` `learning` or
 `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO`,
 `KATO_USE_TOKEN_MATCHING` (or `USE_TOKEN_MATCHING`),
 `KATO_FUZZY_TOKEN_THRESHOLD` (or `FUZZY_TOKEN_THRESHOLD`), `PERSISTENCE`,
-`SORT_SYMBOLS` and `INDEXER_TYPE`. The error names each one and where it is set:
+`SORT_SYMBOLS`, `INDEXER_TYPE` and `KATO_VECTOR_DIM`. The error names each one and where it is set:
 
 ```
 These are not server settings. Unset them to start KATO: RECALL_THRESHOLD (set per session: recall_threshold in POST /sessions or POST /sessions/{session_id}/config); ...
@@ -448,9 +448,15 @@ The two knobs that do exist are expanded by the Dockerfile `CMD`:
 ### Vector Database Variables
 
 Read by `kato/config/vectordb_config.py`: `KATO_VECTOR_DB_BACKEND`,
-`KATO_VECTOR_DIM`, `KATO_SIMILARITY_METRIC`, `KATO_QUANTIZATION_ENABLED`,
+`KATO_SIMILARITY_METRIC`, `KATO_QUANTIZATION_ENABLED`,
 `KATO_QUANTIZATION_TYPE`, and `KATO_VECTOR_CONFIG_FILE`
 (a JSON/YAML file that overrides the env-derived vector config).
+
+A node's vector dimension is not a setting: the first vector a node receives
+sets it, from 1 to 65,536. KATO refuses to start while `KATO_VECTOR_DIM` is
+set, or while a vector config file sets `index` or `vector_dim`. Every node's
+Qdrant collection is created with HNSW `m=16`, `ef_construct=128` and
+`full_scan_threshold=10000`.
 
 ## Docker Compose Configuration Examples
 

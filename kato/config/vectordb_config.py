@@ -19,7 +19,20 @@ VectorDBBackend = Literal["qdrant"]
 SUPPORTED_BACKENDS = ("qdrant",)
 QuantizationType = Literal["none", "scalar", "product", "binary"]
 SimilarityMetric = Literal["euclidean", "cosine", "dot", "manhattan"]
-IndexType = Literal["hnsw", "flat", "ivf", "lsh", "annoy"]
+
+# Keys a vector config file may not set, each with why: KATO never read them.
+# A file that sets one stops KATO at startup, so no deployment runs on a value
+# it believes is in force and is not.
+REMOVED_VECTOR_SETTINGS = {
+    'index': ("not a setting: each node's Qdrant collection is created with HNSW "
+              "m=16, ef_construct=128, full_scan_threshold=10000"),
+    'vector_dim': ("not a setting: the first vector a node receives sets its "
+                   "dimension, 1 to 65,536"),
+}
+
+
+class RemovedVectorSettingError(ValueError):
+    """A vector config file sets a key in REMOVED_VECTOR_SETTINGS."""
 
 
 @dataclass
@@ -47,29 +60,6 @@ class QuantizationConfig:
                 "always_ram": True
             }
 
-
-@dataclass
-class IndexConfig:
-    """Configuration for vector index"""
-    type: IndexType = "hnsw"
-    parameters: dict[str, Any] = field(default_factory=dict)
-
-    def __post_init__(self):
-        # Set default parameters based on index type
-        if self.type == "hnsw" and not self.parameters:
-            self.parameters = {
-                "m": 16,
-                "ef_construct": 128,
-                "ef_search": 100,
-                "max_elements": 1000000
-            }
-        elif self.type == "ivf" and not self.parameters:
-            self.parameters = {
-                "nlist": 1024,
-                "nprobe": 8
-            }
-        elif self.type == "flat" and not self.parameters:
-            self.parameters = {}  # Flat index has no parameters
 
 
 @dataclass
@@ -138,7 +128,6 @@ class QdrantConfig:
 class VectorDBConfig:
     """Main vector database configuration"""
     backend: VectorDBBackend = "qdrant"
-    vector_dim: int | None = None  # Auto-detected if None
     similarity_metric: SimilarityMetric = "euclidean"
 
     # Backend-specific configurations
@@ -147,7 +136,6 @@ class VectorDBConfig:
     # Optimization configurations
     gpu: GPUConfig = field(default_factory=GPUConfig)
     quantization: QuantizationConfig = field(default_factory=QuantizationConfig)
-    index: IndexConfig = field(default_factory=IndexConfig)
     cache: CacheConfig = field(default_factory=CacheConfig)
 
     # Performance tuning
@@ -166,7 +154,17 @@ class VectorDBConfig:
 
     @classmethod
     def from_dict(cls, config_dict: dict[str, Any]) -> 'VectorDBConfig':
-        """Create configuration from dictionary"""
+        """Create configuration from dictionary.
+
+        Raises:
+            RemovedVectorSettingError: If it sets a key in REMOVED_VECTOR_SETTINGS.
+        """
+        removed = sorted(k for k in config_dict if k in REMOVED_VECTOR_SETTINGS)
+        if removed:
+            listed = "; ".join(f"{k} ({REMOVED_VECTOR_SETTINGS[k]})" for k in removed)
+            raise RemovedVectorSettingError(
+                f"The vector config file sets keys KATO does not read. "
+                f"Remove them to start KATO: {listed}.")
         # Handle nested dataclass fields
         if 'qdrant' in config_dict and isinstance(config_dict['qdrant'], dict):
             config_dict['qdrant'] = QdrantConfig(**config_dict['qdrant'])
@@ -174,8 +172,6 @@ class VectorDBConfig:
             config_dict['gpu'] = GPUConfig(**config_dict['gpu'])
         if 'quantization' in config_dict and isinstance(config_dict['quantization'], dict):
             config_dict['quantization'] = QuantizationConfig(**config_dict['quantization'])
-        if 'index' in config_dict and isinstance(config_dict['index'], dict):
-            config_dict['index'] = IndexConfig(**config_dict['index'])
         if 'cache' in config_dict and isinstance(config_dict['cache'], dict):
             config_dict['cache'] = CacheConfig(**config_dict['cache'])
 
@@ -189,10 +185,6 @@ class VectorDBConfig:
         # Backend selection
         if backend := os.getenv('KATO_VECTOR_DB_BACKEND'):
             config.backend = backend
-
-        # Vector dimensions
-        if vector_dim := os.getenv('KATO_VECTOR_DIM'):
-            config.vector_dim = int(vector_dim)
 
         # Similarity metric
         if metric := os.getenv('KATO_SIMILARITY_METRIC'):
@@ -267,10 +259,6 @@ class VectorDBConfig:
         if self.backend not in SUPPORTED_BACKENDS:
             errors.append(f"Invalid backend: {self.backend}")
 
-        # Validate vector dimensions if specified
-        if self.vector_dim is not None and self.vector_dim <= 0:
-            errors.append(f"Invalid vector dimension: {self.vector_dim}")
-
         # Backend-specific validation
         if self.backend == "qdrant":
             if self.qdrant.port <= 0 or self.qdrant.port > 65535:
@@ -304,6 +292,9 @@ def get_vector_db_config() -> VectorDBConfig:
             try:
                 _global_config = VectorDBConfig.from_file(config_file)
                 logger.info(f"Loaded vector DB config from {config_file}")
+            except RemovedVectorSettingError:
+                _global_config = None
+                raise
             except Exception as e:
                 logger.warning(f"Failed to load config from {config_file}: {e}")
 
@@ -343,37 +334,3 @@ def set_vector_db_config(config: VectorDBConfig) -> None:
     _global_config = config
     logger.info(f"Vector DB configuration updated: backend={config.backend}")
 
-
-# Example configurations for different use cases
-EXAMPLE_CONFIGS = {
-    "development": VectorDBConfig(
-        backend="qdrant",
-        quantization=QuantizationConfig(enabled=False),
-        cache=CacheConfig(enabled=False),
-        gpu=GPUConfig(enabled=False)
-    ),
-
-    "production": VectorDBConfig(
-        backend="qdrant",
-        quantization=QuantizationConfig(enabled=True, type="scalar"),
-        cache=CacheConfig(enabled=True, size=50000, ttl=7200),
-        gpu=GPUConfig(enabled=False),
-        connection_pool_size=20
-    ),
-
-    "gpu_accelerated": VectorDBConfig(
-        backend="qdrant",
-        gpu=GPUConfig(enabled=True, device_ids=[0, 1]),
-        quantization=QuantizationConfig(enabled=True, type="product"),
-        index=IndexConfig(type="hnsw", parameters={"m": 32, "ef_construct": 200}),
-        cache=CacheConfig(enabled=True, size=100000)
-    ),
-
-    "memory_optimized": VectorDBConfig(
-        backend="qdrant",
-        quantization=QuantizationConfig(enabled=True, type="binary"),
-        index=IndexConfig(type="flat"),  # Simple but memory-efficient
-        cache=CacheConfig(enabled=False)  # Disable cache to save memory
-    ),
-
-}

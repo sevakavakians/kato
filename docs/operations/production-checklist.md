@@ -54,7 +54,7 @@ Comprehensive checklist for deploying KATO to production environments.
 - [ ] **LOG_LEVEL** set to `INFO` or `WARNING`
 - [ ] **LOG_FORMAT** set to `json` for structured logging
 - [ ] **PROCESSOR_ID** unique for each instance
-- [ ] **No session or node values in the environment**: KATO refuses to start when `MAX_PATTERN_LENGTH`, `STM_MODE`, `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO`, `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD`, `PERSISTENCE`, `SORT_SYMBOLS` or `INDEXER_TYPE` is set
+- [ ] **No session or node values in the environment**: KATO refuses to start when `MAX_PATTERN_LENGTH`, `STM_MODE`, `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO`, `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD`, `PERSISTENCE`, `SORT_SYMBOLS`, `INDEXER_TYPE` or `KATO_VECTOR_DIM` is set
 - [ ] **Session settings** chosen by each client: `max_pattern_length` (10-50 for auto-learning), `recall_threshold` (0.3-0.5), `stm_mode` (`CLEAR` recommended)
 - [ ] **Node settings** set once per node where the defaults do not fit (`POST /sessions/{session_id}/node-config`): `max_persistence`, `sort_symbols` (false for character-level matching), `vector_event_mode`, `vector_search_limit`
 - [ ] **SESSION_TTL** configured (3600-7200 seconds)

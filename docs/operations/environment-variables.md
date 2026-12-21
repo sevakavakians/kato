@@ -304,6 +304,7 @@ each one and where it is set:
 | `PERSISTENCE` | Node `max_persistence` (1-100, default 5) |
 | `SORT_SYMBOLS` | Node `sort_symbols` (default true) |
 | `INDEXER_TYPE` | Not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search |
+| `KATO_VECTOR_DIM` | Not a setting: the first vector a node receives sets its dimension, 1 to 65,536 |
 
 **Tuning in sessions**: a client that wants a stricter threshold or
 auto-learning sends it with the session:

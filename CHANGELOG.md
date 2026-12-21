@@ -92,6 +92,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   indexer (Qdrant nearest-neighbour search); `LSH`, `ANNOY` and `FAISS` were
   accepted and ignored. A session config that sends `indexer_type` gets a 400
   naming it, and `INDEXER_TYPE` stops KATO at startup.
+- **Vector settings KATO never read now stop it at startup.** A node's first
+  vector sets its dimension (1 to 65,536), and every node's Qdrant collection
+  is created with HNSW `m=16`, `ef_construct=128`, `full_scan_threshold=10000`,
+  whatever was configured. `KATO_VECTOR_DIM` is now refused like the moved
+  settings, and a vector config file (`KATO_VECTOR_CONFIG_FILE`) that sets
+  `index` or `vector_dim` stops KATO with an error naming the key. The Python
+  `IndexConfig` class and the `EXAMPLE_CONFIGS` presets are removed, and so
+  are the preset files in `config/vectordb_examples/`, none of which loaded:
+  each set keys the vector config rejects, so KATO logged a warning and
+  ignored the file.
 
 - **Monitoring responses changed shape** (the fields kato-dashboard reads keep
   their names and units):
@@ -124,8 +134,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Moved settings**: unset `MAX_PATTERN_LENGTH`, `STM_MODE`,
   `RECALL_THRESHOLD`, `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`,
   `RANK_SORT_ALGO`, `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD`,
-  `SORT_SYMBOLS` and `INDEXER_TYPE` (and their `learning`/`processing` keys in
-  a config file) before starting 9.0, or KATO refuses to start. Clients that
+  `SORT_SYMBOLS`, `INDEXER_TYPE` and `KATO_VECTOR_DIM` (and their
+  `learning`/`processing` keys in a config file) before starting 9.0, or KATO
+  refuses to start. Remove `index` and `vector_dim` from a vector config file
+  for the same reason. Clients that
   relied on a server value send it in their session config instead. Helm
   users drop the removed `kato.*` values; the chart ignores them.
 - **Node values**: set them once per node with

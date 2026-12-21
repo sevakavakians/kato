@@ -241,10 +241,11 @@ Finding similar vectors efficiently:
 - Configurable accuracy/speed tradeoff
 
 ```python
-# Qdrant HNSW configuration
+# The HNSW configuration KATO creates each node's collection with
 hnsw_config = {
-    "m": 16,           # Number of connections per layer
-    "ef_construct": 100 # Construction parameter
+    "m": 16,                        # Number of connections per layer
+    "ef_construct": 128,            # Construction parameter
+    "full_scan_threshold": 10000,   # Below this many vectors, search scans
 }
 ```
 

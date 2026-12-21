@@ -8,6 +8,7 @@
 #   stack.sh heal                    # undo every fault (grants, Redis config/ACL, paused/stopped)
 #   stack.sh swap-image SPEC         # recreate only KATO on another image, keep the stores
 #   stack.sh variant NAME KEY=VAL..  # extra KATO container with env overrides; prints its port
+#                                    # (an argument --volume=SRC:DST bind-mounts a host file)
 #   stack.sh variant-rm NAME
 #   stack.sh build SPEC              # build an image; prints its tag
 #   stack.sh snapshot-deployment     # read-only fingerprint of the deployment stack
@@ -238,7 +239,12 @@ variant() {
     case "$net_env" in PATH=*|HOME=*|HOSTNAME=*|LANG=*|GPG_KEY=*|PYTHON_*|"") continue ;; esac
     args+=(-e "$net_env")
   done < <(docker inspect kato-livetest-kato --format '{{range .Config.Env}}{{println .}}{{end}}')
-  for kv in "$@"; do args+=(-e "$kv"); done
+  for kv in "$@"; do
+    case "$kv" in
+      --volume=*) args+=(-v "${kv#--volume=}") ;;
+      *) args+=(-e "$kv") ;;
+    esac
+  done
   docker run -d --name "$c" --network kato-livetest-net \
     --label com.kato.livetest=true --label com.kato.livetest.variant="$name" \
     -p "127.0.0.1:${port}:8000" "${args[@]}" "$img" >/dev/null || die "variant $name failed to start"

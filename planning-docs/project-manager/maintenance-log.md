@@ -4516,3 +4516,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-21 10:18 EST
 - Item 93 (DECISION-089) recorded IMPLEMENTED AND VERIFIED (commits 113be86, 9e1cea2, 7ccf65c; evidence in DECISIONS.md); PR to be opened, awaiting owner merge approval. Item 102 (DECISION-090) is next, with the kato-redis bind-mount warning added. New backlog item 120 (test_worker_topology.py leaks anonymous Redis volumes; fix docker rm -f -v). SESSION_STATE updated. Docs only, no git.
 **Human Alert**: owner merge approval needed for the item 93 PR; at the 102 merge the owner must be told the deployment's Redis switches to noeviction on its next restart.
+
+## 2026-12-21 11:28 EST
+- Item 102 (DECISION-090) recorded IMPLEMENTED AND VERIFIED (commits aa3f3cc, 50c86d9, 10a2c2a; red->green REDIS-102, equivalence 0 differences, full suite 1760 passed, live suite 299 passed; evidence in DECISIONS.md); PR to be opened stacked on #83, awaiting owner merge approval; no release. Item 92 (DECISION-091) set as the next task, not started; work order 92, 114. SESSION_STATE, SPRINT_BACKLOG, DECISIONS updated. Docs only, no git.
+**Human Alert**: owner merge approval needed for the item 102 PR; before main is pulled into the main checkout the owner must be told the deployment's Redis (kato-redis bind-mounts config/redis.conf) switches to noeviction on its next restart.

@@ -4555,3 +4555,12 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Item 100 / DECISION-093 made the Current Task in SESSION_STATE.md (not started; plan next). SPRINT_BACKLOG.md items 121 and 100 updated.
 - Item 120 recurred: three more empty Redis volumes (99bda117e799, b828d4a97a73, f4f6c7587f2d, created 15:58-15:59 EST) for the owner to remove; this is a recurring blocker (item 120 now seen twice today).
 **Human Alert**: owner merge approval needed for the item 121 PR; remove six leaked Redis volumes.
+
+## 2026-12-21 16:32 EST
+- Item 121 / DECISION-094: PR #88 opened against main (branch fix/121-learn-retry-safe, planning commit 47370de); awaiting the owner's merge approval. SESSION_STATE.md, DECISIONS.md, SPRINT_BACKLOG.md updated.
+- Item 100 / DECISION-093 marked IN PROGRESS on fix/100-retirements-durable (stacked on fix/121-learn-retry-safe); made the Current Task; the 9-point plan added to DECISION-093.
+
+## 2026-12-21 17:21 EST
+- Item 100 / DECISION-093 marked IMPLEMENTED AND VERIFIED (fix/100-retirements-durable, commits a5ad964, 946af1e, aa2c93b); PR to be opened stacked on #88, awaiting the owner's merge approval; no release. SESSION_STATE.md, DECISIONS.md, SPRINT_BACKLOG.md updated; no active implementation work.
+- Item 120 recurred: three more empty Redis volumes (88c8c512bb5a..., 7c36bccb0c53..., 89a59d91bbfe..., created 16:52 EST), left for the owner.
+- **Human Alert**: owner merge approval needed for #88 and the item 100 PR; Helm chart number; items 116-120 and 122-123 await decisions.

@@ -4520,3 +4520,7 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-21 11:28 EST
 - Item 102 (DECISION-090) recorded IMPLEMENTED AND VERIFIED (commits aa3f3cc, 50c86d9, 10a2c2a; red->green REDIS-102, equivalence 0 differences, full suite 1760 passed, live suite 299 passed; evidence in DECISIONS.md); PR to be opened stacked on #83, awaiting owner merge approval; no release. Item 92 (DECISION-091) set as the next task, not started; work order 92, 114. SESSION_STATE, SPRINT_BACKLOG, DECISIONS updated. Docs only, no git.
 **Human Alert**: owner merge approval needed for the item 102 PR; before main is pulled into the main checkout the owner must be told the deployment's Redis (kato-redis bind-mounts config/redis.conf) switches to noeviction on its next restart.
+
+## 2026-12-21 12:53 EST
+- Item 92 (DECISION-091) recorded IMPLEMENTED AND VERIFIED (commits d948b30, 5aba2fe, a199eb0, a90af76; red->green DRAIN-92, equivalence 0 differences, full suite 1763 passed with the known test_many_concurrent_sessions flake, live suite 302 passed; evidence and the drain-redundancy observation in DECISIONS.md); PR to be opened stacked on #84, awaiting owner merge approval; no release. Item 114 (DECISION-092) set as the next task, not started. Docs only, no git.
+**Human Alert**: owner merge approval needed for the item 92 PR.

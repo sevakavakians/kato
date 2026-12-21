@@ -1289,7 +1289,8 @@ class PatternProcessor:
         logger.debug(f"*** {self.name} [ PatternProcessor single-symbol candidate selection symbol='{symbol}' ]")
 
         # Visibility is handled by predictPattern, this function's only caller,
-        # which calls ensure_visible before dispatching here. This path queries
+        # whose thread calls ensure_visible (_drain_then_predict) before
+        # dispatching here. This path queries
         # patterns_data directly, so it is the one most exposed to the async
         # insert window -- the observed miss was on this query.
         from kato.storage.connection_manager import get_clickhouse_client
@@ -1483,19 +1484,25 @@ class PatternProcessor:
         # The read is three integers in one MGET, and the drain is skipped unless
         # a learn has landed since the last one -- see ensure_visible.
         #
-        # This stays on the event loop. A drain can flush the ClickHouse writer's
-        # client-side buffer, which learns fill and flush on the event loop; a
-        # flush from a thread could interleave with theirs.
-        self.superkb.clickhouse_writer.ensure_visible(
-            self.superkb.redis_writer.get_global_metadata().get('stats_version', 0)
-        )
-
-        # Everything else is blocking: ClickHouse and Redis reads, and matching
-        # and scoring that take seconds of CPU on a large node. On the event loop
-        # it would stall every other request on this worker, health checks
-        # included, for the whole prediction.
+        # Both run on the prediction's thread, with the rest of its work: a
+        # drain is a ClickHouse call, and on the event loop a stalled ClickHouse
+        # held every other request on this worker, health checks included. It
+        # is bounded (ClickHouseWriter.DRAIN_TIMEOUT_SECONDS, then a 503), and
+        # it does not flush the writer's client-side buffer, which learns fill
+        # and flush on the event loop (see ensure_visible).
+        #
+        # Everything else is blocking too: ClickHouse and Redis reads, and
+        # matching and scoring that take seconds of CPU on a large node.
         return await run_in_thread(
-            self._predict_pattern, state, stm_events, max_workers, batch_size, settings)
+            self._drain_then_predict, state, stm_events, max_workers, batch_size, settings)
+
+    def _drain_then_predict(self, *args) -> PredictionResult:
+        """Make the node's latest learns queryable, then predict. Runs on a thread."""
+        self.superkb.clickhouse_writer.ensure_visible(
+            self.superkb.redis_writer.get_global_metadata().get('stats_version', 0),
+            flush_client_buffer=False,
+        )
+        return self._predict_pattern(*args)
 
     def _predict_pattern(
         self,

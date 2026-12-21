@@ -173,6 +173,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/operations/helm-grants.md`).
 
 ### Fixed
+- **A stalled ClickHouse no longer freezes a worker through a prediction.**
+  The first prediction a worker serves on a node after a learn drains
+  ClickHouse's async insert queue so the new pattern is queryable. The drain
+  ran on the worker's event loop: with ClickHouse stalled, every other request
+  on that worker, `/health` included, waited for the ClickHouse timeout
+  (measured: `/health` 14.5 s). The drain now runs on the prediction's own
+  thread and gives up after 2 seconds, and the prediction answers
+  `503 STORAGE_ERROR` (safe to retry); `GET /pattern` and purge use the same
+  bounded drain. A timed-out drain was also taken for a refused privilege,
+  which switched the drain off for the rest of the worker's life, so its
+  predictions could miss patterns learned a moment before; only a refused
+  privilege (ClickHouse `ACCESS_DENIED`) switches it off now.
 - **A request Redis refuses because it is full answers 503, not 500.** Learn
   and session create on a full Redis answered `500 INTERNAL_ERROR`, and so
   did an observe whose predictions could not be stored. Any request that fails

@@ -44,9 +44,15 @@ def writer():
     restored. Saving and restoring it keeps these tests order-independent.
     """
     original = ClickHouseWriter._async_flush_unavailable
+    original_drain_client = ClickHouseWriter._drain_client
     ClickHouseWriter._async_flush_unavailable = False
-    yield _make_writer()
+    w = _make_writer()
+    # The drain runs on the process's bounded drain client (item 92); here it
+    # is the writer's own mock, so the calls below are counted in one place.
+    ClickHouseWriter._drain_client = w.client
+    yield w
     ClickHouseWriter._async_flush_unavailable = original
+    ClickHouseWriter._drain_client = original_drain_client
 
 
 def _flush_calls(w):

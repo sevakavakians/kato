@@ -5,7 +5,8 @@ the event loop:
 
 - drains the recorder's queue into cumulative values;
 - every RESOURCE_SAMPLE_SECONDS, samples CPU, memory and disk (psutil, never
-  blocking: cpu_percent(interval=None) reads the time since the last sample);
+  blocking: cpu_percent(interval=None) reads the time since the last sample)
+  and Redis's memory (INFO memory, on the async client; see redis_memory);
 - every flush interval, sends the delta and this worker's gauges to Redis,
   and applies a cache generation that POST /cache/invalidate raised.
 
@@ -25,7 +26,7 @@ from typing import Any
 
 import psutil
 
-from kato.monitoring import recorder
+from kato.monitoring import recorder, redis_memory
 from kato.monitoring.aggregator import Aggregator, label_str
 from kato.monitoring.recorder import RecorderState
 
@@ -41,6 +42,10 @@ class Monitor:
         self.aggregator: Aggregator | None = None
         self.started_at = time.time()
         self.resources: dict[str, float] = {}
+        # Latest Redis INFO memory sample (redis_memory.parse_info), or None.
+        self.redis_memory: dict[str, Any] | None = None
+        self._redis_getter: Callable[[], Any] | None = None
+        self._redis_info_denied = False
         self._fresh_sample = False
         self._gauge_providers: dict[str, Callable[[], dict[tuple[str, ...], float]]] = {}
         self._on_cache_generation: list[Callable[[int], int]] = []
@@ -51,8 +56,10 @@ class Monitor:
     # -- wiring --------------------------------------------------------------
 
     def use_redis(self, client_getter: Callable[[], Any]) -> None:
-        """Aggregate across workers through this async Redis client."""
+        """Aggregate across workers through this async Redis client, and
+        sample its memory."""
         self.aggregator = Aggregator(self.state, client_getter)
+        self._redis_getter = client_getter
 
     def register_gauges(self, name: str, provider: Callable[[], dict[tuple[str, ...], float]]) -> None:
         """A gauge family, evaluated at every flush: {labels: value}."""
@@ -88,6 +95,7 @@ class Monitor:
 
     async def _loop(self) -> None:
         next_sample = time.monotonic() + RESOURCE_SAMPLE_SECONDS
+        next_redis_sample = time.monotonic()  # Redis's limit and policy: known from the first tick
         next_flush = time.monotonic() + self.interval
         while True:
             try:
@@ -97,6 +105,9 @@ class Monitor:
                 if now >= next_sample:
                     self._sample_resources()
                     next_sample = now + RESOURCE_SAMPLE_SECONDS
+                if now >= next_redis_sample:
+                    await self._sample_redis_memory()
+                    next_redis_sample = now + RESOURCE_SAMPLE_SECONDS
                 if now >= next_flush:
                     await self.flush()
                     next_flush = time.monotonic() + self.interval
@@ -116,6 +127,36 @@ class Monitor:
         except Exception as e:
             logger.debug('Resource sample failed: %s', e)
 
+    async def _sample_redis_memory(self) -> None:
+        """Sample Redis's INFO memory; log when it nears its limit or would evict."""
+        client = self._redis_getter() if self._redis_getter else None
+        if client is None or self._redis_info_denied:
+            return
+        try:
+            info = await client.info('memory')
+        except Exception as e:
+            if 'NOPERM' in str(e):
+                # INFO is in Redis's @dangerous ACL category.
+                self._redis_info_denied = True
+                self.redis_memory = None
+                logger.warning("Redis memory is not monitored: KATO's Redis user may not run INFO "
+                               "(grant +INFO): %s", e)
+            else:
+                logger.debug('Redis memory sample failed: %s', e)
+            return
+        previous, self.redis_memory = self.redis_memory, redis_memory.parse_info(info)
+        sample = self.redis_memory
+        if redis_memory.near_limit(sample) and not redis_memory.near_limit(previous):
+            logger.warning("Redis memory at %.0f%% of maxmemory (%d of %d bytes): at 100%% Redis "
+                           "refuses writes and KATO answers 503",
+                           sample['percent'], sample['used_bytes'], sample['max_bytes'])
+        elif redis_memory.near_limit(previous) and not redis_memory.near_limit(sample):
+            logger.info("Redis memory back under %.0f%% of maxmemory", redis_memory.WARN_PERCENT)
+        if redis_memory.evicting(sample) and not redis_memory.evicting(previous):
+            logger.warning("Redis maxmemory-policy is %s: a full Redis evicts keys, and pattern "
+                           "frequencies, retirements and sessions can be lost. Set noeviction.",
+                           sample['policy'])
+
     # -- flush ---------------------------------------------------------------
 
     def gauges(self) -> dict[str, float]:
@@ -131,6 +172,9 @@ class Monitor:
                 logger.debug('Gauge %s failed: %s', family, e)
         for name, value in self.resources.items():
             fields[f'g|resource|{name}'] = value
+        if self.redis_memory is not None:
+            fields['g|redis_memory|used_bytes'] = self.redis_memory['used_bytes']
+            fields['g|redis_memory|max_bytes'] = self.redis_memory['max_bytes']
         agg = self.aggregator
         fields['g|monitor|queued'] = recorder.queued()
         fields['g|monitor|dropped'] = recorder.dropped()

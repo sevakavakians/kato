@@ -98,12 +98,22 @@ docker run -v new_empty_volume:/data ...
 **Prevention**: Automated offsite backups (see below).
 
 ### 6. Eviction at the Memory Limit ⚠️
-`config/redis.conf` sets `maxmemory 8gb` with `maxmemory-policy allkeys-lru`.
-When Redis is full it evicts the least recently used keys of any kind,
-pattern frequencies and retirement included, without an error.
+`config/redis.conf` sets `maxmemory 8gb` with `maxmemory-policy noeviction`:
+a full Redis refuses every write that needs memory, and KATO answers those
+requests `503 STORAGE_ERROR` (safe to retry) until Redis has room. Nothing is
+lost, but KATO cannot learn, observe or create sessions while Redis is full;
+predictions and other reads keep working.
 
-**Prevention**: Watch `used_memory` against `maxmemory` (see Monitoring), and
-raise the limit before it is reached.
+Any other policy evicts keys when Redis is full: `allkeys-lru` drops the least
+recently used keys of any kind, pattern frequencies, retirements and
+sessions included, without an error. `volatile-*` policies drop keys with a
+TTL, which are the sessions. A Redis you run yourself (for example under the
+Helm chart) should use `noeviction`.
+
+**Prevention**: `/health` lists an issue (status `degraded`) when Redis is at
+90% or more of `maxmemory`, and when its policy evicts; KATO logs a warning
+when either starts. Raise `maxmemory` before it is reached. See
+[Health API](../reference/api/health.md#health-check).
 
 ---
 

@@ -71,14 +71,15 @@ async def health_check():
 
     logger.debug("Health check endpoint called")
     try:
-        # This worker's view: its latest resource sample and its own requests.
-        # No Redis read, so the health check stays cheap and local.
+        # This worker's view: its latest resource and Redis memory samples and
+        # its own requests. No Redis read, so the health check stays cheap and local.
         monitor = get_monitor()
         monitor.state.drain()
         status = health_from(
             {'cpu_percent': monitor.resources.get('kato_cpu_usage_percent'),
              'memory_percent': monitor.resources.get('kato_memory_usage_percent')},
             local_server_error_rate(monitor.state.counters),
+            monitor.redis_memory,
         )
         aggregator = monitor.aggregator
         return {

@@ -273,8 +273,8 @@ heal() {
     --query "REVOKE ALL ON *.* FROM kato_app; ALTER USER kato_app SETTINGS NONE; $grants" \
     || note "heal: could not restore ClickHouse grants"
   local r="docker exec kato-livetest-redis redis-cli -a $REDIS_ADMIN_PASSWORD --no-auth-warning"
-  # Raise maxmemory before an evicting policy comes back, so nothing is evicted.
-  $r CONFIG SET maxmemory 536870912 >/dev/null && $r CONFIG SET maxmemory-policy allkeys-lru >/dev/null \
+  # The shipped policy first (config/redis.conf), so raising the limit evicts nothing.
+  $r CONFIG SET maxmemory-policy noeviction >/dev/null && $r CONFIG SET maxmemory 536870912 >/dev/null \
     || note "heal: could not restore Redis memory settings"
   $r ACL SETUSER kato_app reset on '>livetest-kato' '~*' '&*' +@all >/dev/null \
     || note "heal: could not restore the kato_app ACL"

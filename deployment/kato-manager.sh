@@ -456,14 +456,16 @@ case "$COMMAND" in
 
             # Check eviction policy
             EVICTION_POLICY=$(docker exec kato-redis redis-cli ${REDIS_PASSWORD:+-a "$REDIS_PASSWORD" --no-auth-warning} CONFIG GET maxmemory-policy 2>/dev/null | tail -1)
-            if [ "$EVICTION_POLICY" = "allkeys-lru" ] || [ "$EVICTION_POLICY" = "volatile-lru" ]; then
+            # noeviction: a full Redis refuses writes and KATO answers 503. Any
+            # other policy drops frequencies, retirements or sessions when full.
+            if [ "$EVICTION_POLICY" = "noeviction" ]; then
                 echo "  Eviction policy: $EVICTION_POLICY ✓"
-            elif [ "$EVICTION_POLICY" = "noeviction" ]; then
-                echo -e "  ${RED}✗${NC} Eviction policy: noeviction (will crash when memory full)"
-                print_error "Recommend setting maxmemory-policy to allkeys-lru"
+            elif [ -n "$EVICTION_POLICY" ]; then
+                echo -e "  ${RED}✗${NC} Eviction policy: $EVICTION_POLICY (a full Redis evicts pattern frequencies, retirements and sessions)"
+                print_error "Recommend setting maxmemory-policy to noeviction in config/redis.conf"
                 ISSUES_FOUND=$((ISSUES_FOUND + 1))
             else
-                echo "  Eviction policy: $EVICTION_POLICY"
+                echo "  Eviction policy: unknown"
             fi
 
             # Check persistence configuration

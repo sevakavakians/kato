@@ -244,7 +244,8 @@ async def _metrics(app_state, series_minutes: int) -> tuple[dict, dict]:
     report = metrics_report(
         view, view.get('series'), monitor.resources,
         app_state.processor_manager.get_stats() if app_state.processor_manager else {},
-        await _active_sessions(app_state), app_state.startup_time)
+        await _active_sessions(app_state), app_state.startup_time,
+        local_redis_memory=monitor.redis_memory)
     return view, report
 
 
@@ -301,7 +302,8 @@ async def get_stats(minutes: int = Query(10, ge=1, le=1440)):
         "timestamp": time.time(),
         "scope": view['scope'],
         "processor_manager": report["processor_manager"],
-        "current_status": {**health_from(report["resources"], report["performance"]["error_rate"]),
+        "current_status": {**health_from(report["resources"], report["performance"]["error_rate"],
+                                         report["redis_memory"]),
                            "timestamp": _now_iso()},
         "time_series": series_report(series),
         "summary": {key: report[key] for key in ("sessions", "performance", "resources", "databases")},

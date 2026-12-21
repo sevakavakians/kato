@@ -250,8 +250,11 @@ namespace is `KATO_MONITOR_NAMESPACE`, falling back to `SERVICE_NAME`.
   queue on the event loop.
 - **No Redis at all** (no `REDIS_URL`). Each worker reports its own numbers,
   with `scope: "worker"`.
-- **Eviction.** Under `allkeys-lru` Redis may evict monitor keys under memory
-  pressure. A reset shows as a new `counters_since`.
+- **A full Redis.** Under the shipped `noeviction` a full Redis refuses the
+  monitor's flushes, so cross-worker numbers stop moving until Redis has
+  room (`/cache/stats` shows `flush_failures`). Under an evicting policy Redis
+  may evict monitor keys instead; a reset shows as a new `counters_since`.
+  `/health` reports both conditions.
 - **Overload.** Past 200,000 events waiting to be folded, a worker drops new
   ones and counts them (`dropped_events` in `/cache/stats`), so an undercount
   is visible.

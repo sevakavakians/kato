@@ -383,20 +383,21 @@ docker run -d redis:7-alpine redis-server \
 #### Memory Management
 
 ```bash
-# Set max memory
+# Set max memory. noeviction: a full Redis refuses writes (KATO answers 503)
+# instead of dropping pattern frequencies, retirements and sessions.
 docker run -d redis:7-alpine redis-server \
   --maxmemory 2gb \
-  --maxmemory-policy allkeys-lru
+  --maxmemory-policy noeviction
 
 # Check memory usage
 docker exec redis-kb redis-cli INFO memory
 ```
 
-**Eviction Policies**:
-- `allkeys-lru`: Evict any key, LRU (recommended)
-- `volatile-lru`: Evict keys with TTL, LRU
-- `allkeys-lfu`: Evict any key, LFU (least frequently used)
-- `volatile-ttl`: Evict keys with shortest TTL
+**Eviction Policies**: use `noeviction` (the shipped `config/redis.conf`).
+Redis holds data KATO cannot recompute, and every other policy drops it when
+Redis is full: `allkeys-*` any key (frequencies, retirements, sessions),
+`volatile-*` keys with a TTL (sessions). KATO's `/health` lists an evicting
+policy, and Redis at 90% or more of `maxmemory`, as issues.
 
 ## Application Optimization
 

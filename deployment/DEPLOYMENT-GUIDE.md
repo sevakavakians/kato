@@ -34,7 +34,7 @@ cd kato/deployment
 ✓ Redis Configuration
   Docker Memory Limit: 8GB ✓
   Redis maxmemory: 8GB ✓
-  Eviction policy: allkeys-lru ✓
+  Eviction policy: noeviction ✓
   AOF persistence: Enabled ✓
 
 ✓ Configuration optimized for training
@@ -318,7 +318,7 @@ Before running training sessions in production:
 **Redis:**
 - [ ] Docker memory limit: 8GB
 - [ ] Redis maxmemory: 8GB (set in config/redis.conf)
-- [ ] Eviction policy: allkeys-lru
+- [ ] Eviction policy: noeviction (a full Redis refuses writes; KATO answers 503)
 - [ ] AOF persistence enabled
 - [ ] Redis backups configured (see docs/operations/redis-data-protection.md)
 - [ ] config/redis.conf mounted in docker-compose.yml

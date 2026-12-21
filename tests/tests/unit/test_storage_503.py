@@ -250,7 +250,7 @@ def test_refused_insert_gives_back_the_claim_and_the_buffered_row():
     kb.redis_writer.release_new_pattern_claim.assert_called_once_with(pattern.name)
     kb.clickhouse_writer.discard_buffered.assert_called_once_with(pattern.name)
     kb.metadata_router.upsert_pattern_metadata.assert_not_called()
-    kb.redis_writer.batch_update_symbol_stats.assert_not_called()
+    kb.redis_writer.apply_learn.assert_not_called()
 
 
 def test_a_relearn_writes_no_row_and_is_unaffected():
@@ -258,7 +258,7 @@ def test_a_relearn_writes_no_row_and_is_unaffected():
     kb.redis_writer.client.set.return_value = None          # claim lost: already learned
     assert kb.learnPattern(Pattern([['alpha'], ['beta']])) is False
     kb.clickhouse_writer.write_pattern.assert_not_called()
-    kb.redis_writer.increment_frequency.assert_called_once()
+    assert kb.redis_writer.apply_learn.call_args.kwargs['increment_frequency'] is True
 
 
 class RefusingClient:

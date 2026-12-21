@@ -935,31 +935,7 @@ return 0
         """
         try:
             pipe = self.client.pipeline(transaction=False)
-
-            for symbol, count in symbol_counts.items():
-                # Increment symbol frequency by count (HASH field per symbol)
-                pipe.hincrby(f"{self.kb_id}:symbols:freq", symbol, count)
-                # Add symbol-to-pattern mapping (idempotent SET add)
-                pipe.sadd(f"{self.kb_id}:symbol_to_patterns:{symbol}", pattern_name)
-
-                if is_new_pattern:
-                    # Increment pattern_member_frequency by 1 (new pattern contains this symbol)
-                    pipe.hincrby(f"{self.kb_id}:symbols:pmf", symbol, 1)
-
-            # Global counters. Every learn adds its symbols and one learned
-            # pattern occurrence, so total_pattern_frequencies is the sum of
-            # every pattern's frequency. Only a new pattern adds to the number
-            # of patterns.
-            pipe.incrby(f"{self.kb_id}:global:total_symbols_in_patterns_frequencies", total_symbol_count)
-            pipe.incrby(f"{self.kb_id}:global:total_pattern_frequencies", 1)
-
-            if is_new_pattern:
-                pipe.incrby(f"{self.kb_id}:global:total_unique_patterns", 1)
-
-            # Announce the change to every other process. Rides along in this
-            # pipeline, so it costs no extra round trip.
-            pipe.set(self.stats_version_key, time.time_ns())
-
+            self._queue_symbol_stats(pipe, symbol_counts, pattern_name, is_new_pattern, total_symbol_count)
             pipe.execute()
             logger.debug(f"Batch updated symbol stats: {len(symbol_counts)} symbols, "
                         f"is_new={is_new_pattern}, total_symbols={total_symbol_count}")
@@ -967,6 +943,62 @@ return 0
         except Exception as e:
             logger.error(f"Failed to batch update symbol stats for pattern {pattern_name}: {e}")
             raise
+
+    def _queue_symbol_stats(self, pipe, symbol_counts: dict[str, int], pattern_name: str,
+                            is_new_pattern: bool, total_symbol_count: int) -> None:
+        """Queue a learn's symbol statistics and global counters on `pipe`."""
+        for symbol, count in symbol_counts.items():
+            # Increment symbol frequency by count (HASH field per symbol)
+            pipe.hincrby(f"{self.kb_id}:symbols:freq", symbol, count)
+            # Add symbol-to-pattern mapping (idempotent SET add)
+            pipe.sadd(f"{self.kb_id}:symbol_to_patterns:{symbol}", pattern_name)
+
+            if is_new_pattern:
+                # Increment pattern_member_frequency by 1 (new pattern contains this symbol)
+                pipe.hincrby(f"{self.kb_id}:symbols:pmf", symbol, 1)
+
+        # Global counters. Every learn adds its symbols and one learned
+        # pattern occurrence, so total_pattern_frequencies is the sum of
+        # every pattern's frequency. Only a new pattern adds to the number
+        # of patterns.
+        pipe.incrby(f"{self.kb_id}:global:total_symbols_in_patterns_frequencies", total_symbol_count)
+        pipe.incrby(f"{self.kb_id}:global:total_pattern_frequencies", 1)
+
+        if is_new_pattern:
+            pipe.incrby(f"{self.kb_id}:global:total_unique_patterns", 1)
+
+        # Announce the change to every other process. Rides along in this
+        # pipeline, so it costs no extra round trip.
+        pipe.set(self.stats_version_key, time.time_ns())
+
+    def apply_learn(self, *, pattern_name: str, symbol_counts: dict[str, int],
+                    total_symbol_count: int, is_new_pattern: bool,
+                    increment_frequency: bool,
+                    averaged_emotives: dict[str, float] | None) -> int | None:
+        """Every Redis write of one learn after its new-pattern claim, all or nothing.
+
+        One MULTI/EXEC transaction: the re-learn's frequency INCR (when
+        `increment_frequency`), the symbol statistics and global counters,
+        `stats_version`, and, when the learn had emotives, the affinity
+        increments and the affinity-ledger entry. Redis checks each command as
+        it is queued; one it refuses (a full Redis, a denied key) aborts the
+        transaction, so none of it applies and a retry of the learn counts it
+        once. Separately, a refusal midway left part of the learn counted.
+
+        Returns:
+            The pattern's new frequency when `increment_frequency`, else None.
+
+        Raises:
+            The Redis error; nothing of the transaction was applied.
+        """
+        pipe = self.client.pipeline(transaction=True)
+        if increment_frequency:
+            pipe.incr(f"{self.kb_id}:frequency:{pattern_name}")
+        self._queue_symbol_stats(pipe, symbol_counts, pattern_name, is_new_pattern, total_symbol_count)
+        if averaged_emotives:
+            self._queue_symbol_affinity(pipe, list(symbol_counts.keys()), averaged_emotives, pattern_name)
+        results = pipe.execute()
+        return int(results[0]) if increment_frequency else None
 
     def delete_all_metadata(self) -> int:
         """
@@ -1272,6 +1304,22 @@ return 0
         except Exception as e:
             logger.error(f"Failed to batch update symbol affinity: {e}")
             raise
+
+    def _queue_symbol_affinity(self, pipe, symbol_names: list[str],
+                               averaged_emotives: dict[str, float], pattern_name: str) -> None:
+        """Queue a learn's affinity increments and its ledger entry on a transaction.
+
+        In one MULTI/EXEC the ledger entry applies exactly when the increments
+        do, which is the ordering batch_update_symbol_affinity keeps by hand.
+        """
+        for symbol in symbol_names:
+            affinity_key = f"{self.kb_id}:affinity:{symbol}"
+            for emotive_name, value in averaged_emotives.items():
+                pipe.hincrbyfloat(affinity_key, emotive_name, value)
+        args: list[Any] = []
+        for emotive_name, value in averaged_emotives.items():
+            args.extend([emotive_name, repr(float(value))])
+        pipe.eval(_ACCRUE_AFFINITY_LEDGER_SCRIPT, 1, self.affinity_ledger_key(pattern_name), *args)
 
     def _affinity_unreadable(self, error: Exception):
         from kato.exceptions import StorageError

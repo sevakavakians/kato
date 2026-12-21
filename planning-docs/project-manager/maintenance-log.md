@@ -4509,3 +4509,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 **Actions**: DECISIONS.md: DECISION-087 result recorded (commits, plan change after measurement, red/green, suites, costs); SPRINT_BACKLOG.md: item 115 annotated; SESSION_STATE.md: Current Task updated.
 **Notes**: Possible timing flake logged: test_many_concurrent_sessions (57.6 ms vs 50 ms cap, -n 4, passed 3/3 alone), alongside test_cluster_status_61. Plan changed once: check only when a patterns_metadata row exists. Existing duplicate rows: cleanup is an owner decision. Nothing committed by this agent.
 **Human Alert**: owner merge approval needed for the item 115 PR.
+
+## 2026-12-21 09:23 EST
+- Owner decisions on items 92, 93, 102, 114 recorded as DECISION-091, 089, 090, 092; DECIDED notes added at the four backlog items; items 117-119 added; SESSION_STATE Current Task set to item 93 (IN PROGRESS). Docs only, no git.
+
+## 2026-12-21 10:18 EST
+- Item 93 (DECISION-089) recorded IMPLEMENTED AND VERIFIED (commits 113be86, 9e1cea2, 7ccf65c; evidence in DECISIONS.md); PR to be opened, awaiting owner merge approval. Item 102 (DECISION-090) is next, with the kato-redis bind-mount warning added. New backlog item 120 (test_worker_topology.py leaks anonymous Redis volumes; fix docker rm -f -v). SESSION_STATE updated. Docs only, no git.
+**Human Alert**: owner merge approval needed for the item 93 PR; at the 102 merge the owner must be told the deployment's Redis switches to noeviction on its next restart.

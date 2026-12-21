@@ -121,6 +121,32 @@ it. KATO creates the table at startup when `init.sql` has not.
 
 ---
 
+
+### `retired_patterns` (durable retirements)
+
+Engine: `ReplacingMergeTree(version)`, partitioned by `kb_id`, ordered by
+`(kb_id, name)`.
+
+The durable copy of each node's retirement tombstones. Redis
+(`{kb_id}:retired_patterns`) stays what the read paths use. Retire,
+un-retire and the last step of a purge write a row here before they change
+Redis, so a retirement the API confirmed survives a Redis loss:
+`scripts/rehydrate_redis.py` puts the tombstones back from this table. One row
+per change; readers take `argMax(state, version)` per name. A purge's
+intermediate states stay in Redis (they track its progress on the Redis
+counters): this table holds `retired` until the purge marks the pattern
+`purged`. `clear-all` drops the node's partition, as it drops the Redis
+tombstones. Tombstones a node held only in Redis (written before this table
+existed) are copied here the first time KATO opens the node. KATO creates the
+table at startup when `init.sql` has not.
+
+| Field | Type | Description | Example |
+|---|---|---|---|
+| `kb_id` | String | Knowledge base / node identifier | `"node_weather_bot"` |
+| `name` | String | Pattern name (bare SHA1) | `"7729f0ed..."` |
+| `state` | LowCardinality(String) | `retired`, `purged`, or `active` (un-retired) | `"retired"` |
+| `version` | UInt64 | `time.time_ns()` of the change; the newest wins | `1797889124566027575` |
+| `updated_at` | DateTime64(3) | When the row was written (informational) | `2026-12-21 16:45:24.566` |
 ## Redis
 
 All keys are namespaced by `kb_id` (except sessions and caches). Keys without explicit TTL are persistent.
@@ -171,7 +197,7 @@ node's `{kb_id}:` keys.
 
 | Key pattern | Redis type | Fields / Value | Description | Example |
 |---|---|---|---|---|
-| `{kb_id}:retired_patterns` | HASH | `{pattern_name}` -> JSON tombstone | One field per retired pattern (bare hash). The record's `state` goes `retired` -> `prepared` (adds `snapshot`, with `had_pattern_record`, `frequency`, `symbol_counts` and `affinity_contribution`, and `prepared_at`) -> `redis_cleaned` (adds `redis_cleaned_at`) -> `purged` (drops `snapshot`, adds `purged_at`). The field is kept after the purge, so the same sequence is not learned again. Written by `RedisWriter.retire_patterns` (`HSETNX`), `un_retire_patterns` (`HDEL`) and the purge (`prepare_pattern_purge`, `purge_pattern_records`, `mark_pattern_purged`). Read through `get_retired_pattern_ids` and `get_retirement_records` by `SuperKnowledgeBase.learnPattern` (refuses the learn, 409), the prediction paths (`drop_retired_predictions`), `GET /pattern/{pattern_id}` (its `retired` flag) and the purge | `{"7729f0ed...": "{\"state\":\"retired\"}"}` |
+| `{kb_id}:retired_patterns` | HASH | `{pattern_name}` -> JSON tombstone | One field per retired pattern (bare hash). The record's `state` goes `retired` -> `prepared` (adds `snapshot`, with `had_pattern_record`, `frequency`, `symbol_counts` and `affinity_contribution`, and `prepared_at`) -> `redis_cleaned` (adds `redis_cleaned_at`) -> `purged` (drops `snapshot`, adds `purged_at`). The field is kept after the purge, so the same sequence is not learned again. Written by `RedisWriter.retire_patterns` (`HSETNX`), `un_retire_patterns` (`HDEL`) and the purge (`prepare_pattern_purge`, `purge_pattern_records`, `mark_pattern_purged`). Read through `get_retired_pattern_ids` and `get_retirement_records` by `SuperKnowledgeBase.learnPattern` (refuses the learn, 409), the prediction paths (`drop_retired_predictions`), `GET /pattern/{pattern_id}` (its `retired` flag) and the purge. Its durable copy is the ClickHouse table [`retired_patterns`](#retired_patterns-durable-retirements), written first; `scripts/rehydrate_redis.py` restores the fields from it | `{"7729f0ed...": "{\"state\":\"retired\"}"}` |
 | `{kb_id}:pattern_affinity_ledger:{pattern_name}` | HASH | `{emotive}` -> cumulative sum; `__kato_version__` -> `"1"` | What one pattern has added to `{kb_id}:affinity:{symbol}`, per emotive, summed over its learns. Written after the affinity increments of every learn with emotives, by `RedisWriter.accrue_affinity_ledger` (one script: `HSETNX` of the `__kato_version__` field, then `HINCRBYFLOAT` per emotive). Read by `get_affinity_ledger` when a purge reverses the pattern's affinity; a pattern with no ledger has its contribution estimated from its stored emotives. Deleted by the purge | `{"__kato_version__": "1", "joy": "1.6"}` |
 
 **Source**: [`kato/storage/redis_writer.py`](../../kato/storage/redis_writer.py), [`kato/workers/pattern_processor.py`](../../kato/workers/pattern_processor.py) (`purge_retired_patterns`)

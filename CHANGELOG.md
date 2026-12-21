@@ -190,6 +190,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on each node after the upgrade with
   `POST /sessions/{session_id}/node-config` `{"max_persistence": N}`; nodes
   that leave it unset use 5.
+- **Retirements**: KATO creates `kato.retired_patterns` at startup (and
+  `init.sql` defines it). Tombstones a node held in Redis before the upgrade
+  are copied into it the first time KATO opens the node after the upgrade.
 - **Error bodies**: clients that read `detail` read `error` instead:
   `error.message` for the text, `error.code` to branch on, `error.context`
   for the details (`validation_errors`, `expected_dimension`, `session_id`).
@@ -202,6 +205,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/operations/helm-grants.md`).
 
 ### Fixed
+- **A retirement survives a Redis loss.** Retirements and purge tombstones
+  lived only in Redis (`{kb_id}:retired_patterns`): a Redis loss brought
+  retired patterns back into predictions and let purged ones be learned again,
+  and `scripts/rehydrate_redis.py` could not restore them. They are now
+  recorded in a new ClickHouse table, `kato.retired_patterns`, before Redis
+  (retire, un-retire and a purge's last step), and the rehydrate puts the
+  tombstones back. A ClickHouse that cannot record a retirement answers 503,
+  with nothing retired. `clear-all` drops the node's retirements, as it drops
+  its Redis tombstones; the rehydrate's `--all` also finds nodes that have
+  only retirements left.
 - **A learn Redis refuses midway is safe to retry.** A learn claims a new
   pattern (or counts a known one), writes its row, emotives and metadata to
   ClickHouse, then updates the symbol statistics and affinity in Redis, in

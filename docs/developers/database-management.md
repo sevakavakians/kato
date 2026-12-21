@@ -224,9 +224,9 @@ than one second, most of KATO's own included.
 ### Backup and Restore
 
 A node's patterns are in two ClickHouse tables, `patterns_data` and
-`patterns_metadata`, and their frequencies, symbol statistics and retirement
-records in Redis. Back up both stores (Redis: see
-[Redis Persistence](#redis-persistence)).
+`patterns_metadata`, its retirements in `retired_patterns` (and in Redis, which
+the read paths use), and its frequencies and symbol statistics in Redis. Back
+up both stores (Redis: see [Redis Persistence](#redis-persistence)).
 
 **Backup Patterns**:
 ```bash
@@ -273,8 +273,9 @@ gunzip -c patterns_metadata_backup.native.gz | docker exec -i kato-clickhouse \
 
 `patterns_data` keeps duplicate rows: restore into a node that does not hold the
 patterns already. Without the Redis backup, `scripts/rehydrate_redis.py`
-rebuilds the symbol statistics and global counters from ClickHouse; every
-frequency comes back as 1, and retirement and affinity are lost
+rebuilds the symbol statistics and global counters from ClickHouse and restores
+the retirement tombstones from `retired_patterns`; every frequency comes back
+as 1, and affinity is lost
 ([Redis Data Protection](../operations/redis-data-protection.md)).
 
 **Automated Backup Script**:

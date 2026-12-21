@@ -35,6 +35,7 @@ from pathlib import Path
 import requests
 from fixtures.endpoints import clickhouse_http, get_endpoints, redis_client
 from fixtures.livestack import STORE_CONTAINERS, docker, require_livetest_container
+from redis import exceptions as redis_exceptions
 
 GRANTS_FILE = Path(__file__).resolve().parents[2] / "livestack" / "clickhouse" / "02-kato-app-user.sql"
 KATO_REDIS_PASSWORD = "livetest-kato"
@@ -93,9 +94,9 @@ class StackFaults:
 
     def reset_redis(self) -> None:
         r = self._redis()
-        # Raise the limit before an evicting policy returns, so nothing is evicted.
+        # The shipped policy (config/redis.conf): a full Redis refuses writes.
+        r.config_set("maxmemory-policy", "noeviction")
         r.config_set("maxmemory", 536870912)
-        r.config_set("maxmemory-policy", "allkeys-lru")
         r.execute_command("ACL", "SETUSER", "kato_app", "reset", "on", f">{KATO_REDIS_PASSWORD}",
                           "~*", "&*", "+@all")
 
@@ -108,10 +109,60 @@ class StackFaults:
         argument buffer in used_memory at the OOM check).
         """
         r = self._redis()
-        # noeviction FIRST: lowering maxmemory under allkeys-lru would evict keys.
+        # noeviction FIRST: lowering maxmemory under an evicting policy would evict keys.
         r.config_set("maxmemory-policy", "noeviction")
         used = int(r.info("memory")["used_memory"])
         r.config_set("maxmemory", max(1, used + headroom_bytes) if headroom_bytes else 1)
+        try:
+            yield
+        finally:
+            self.reset_redis()
+
+    FILLER_PREFIX = "livetest:filler:"
+
+    @contextmanager
+    def redis_full(self, headroom_bytes: int = 4 * 1024 * 1024):
+        """Redis filled to its limit, as a deployment's Redis fills: with data.
+
+        Under the shipped policy (noeviction) the limit is lowered to used
+        memory plus `headroom_bytes`, then filler keys are written in shrinking
+        sizes until even a 64-byte write is refused: every write that needs
+        memory fails with OOM, while reads and deletes still work. Yields the
+        number of filler keys written; deletes them and resets Redis after.
+        """
+        r = self._redis()
+        r.config_set("maxmemory-policy", "noeviction")
+        r.config_set("maxmemory", int(r.info("memory")["used_memory"]) + headroom_bytes)
+        written = 0
+        try:
+            for size in (256 * 1024, 4096, 64):
+                while True:
+                    try:
+                        r.set(f"{self.FILLER_PREFIX}{written}", b"x" * size)
+                    except redis_exceptions.OutOfMemoryError:
+                        break
+                    written += 1
+            yield written
+        finally:
+            for i in range(written):
+                r.delete(f"{self.FILLER_PREFIX}{i}")
+            self.reset_redis()
+
+    @contextmanager
+    def redis_near_full(self, percent: float = 95.0):
+        """Redis at `percent` of its limit (noeviction, nothing written)."""
+        r = self._redis()
+        r.config_set("maxmemory-policy", "noeviction")
+        r.config_set("maxmemory", int(int(r.info("memory")["used_memory"]) * 100 / percent))
+        try:
+            yield
+        finally:
+            self.reset_redis()
+
+    @contextmanager
+    def redis_policy(self, policy: str):
+        """Redis running another maxmemory-policy (the limit unchanged)."""
+        self._redis().config_set("maxmemory-policy", policy)
         try:
             yield
         finally:
@@ -253,10 +304,12 @@ class StackFaults:
         if settings not in ("", "0"):
             leaks.append("kato_app has per-user ClickHouse settings")
         r = self._redis()
-        if r.config_get("maxmemory-policy").get("maxmemory-policy") != "allkeys-lru":
-            leaks.append("Redis maxmemory-policy is not allkeys-lru")
+        if r.config_get("maxmemory-policy").get("maxmemory-policy") != "noeviction":
+            leaks.append("Redis maxmemory-policy is not noeviction")
         if int(r.config_get("maxmemory").get("maxmemory", 0)) != 536870912:
             leaks.append("Redis maxmemory is not 512mb")
+        if next(r.scan_iter(f"{self.FILLER_PREFIX}*", count=1000), None) is not None:
+            leaks.append("Redis still holds redis_full() filler keys")
         acl = r.execute_command("ACL", "GETUSER", "kato_app")
         if "selectors" in acl:
             idx = acl.index("selectors")

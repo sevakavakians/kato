@@ -6,9 +6,12 @@ Comprehensive guide to design patterns used throughout the KATO codebase.
 
 KATO leverages proven design patterns to achieve:
 - **Maintainability**: Clear separation of concerns
-- **Testability**: Easy to mock and test components
+- **Testability**: Components can be built and driven in-process, as the benchmarks do
 - **Scalability**: Components can be replaced or extended
 - **Reliability**: Consistent error handling and state management
+
+Every excerpt below is from the code, shortened where it says so. Signatures
+are written out with their bodies left out.
 
 ## Core Design Patterns
 
@@ -16,363 +19,363 @@ KATO leverages proven design patterns to achieve:
 
 **Pattern**: Constructor-based dependency injection for loose coupling.
 
-**Location**: Throughout `workers/` and `api/`
+**Location**: Throughout `workers/`, `informatics/` and `storage/`
 
 **Implementation**:
 ```python
-# workers/kato_processor.py
+# workers/kato_processor.py, KatoProcessor.__init__(), shortened
 class KatoProcessor:
-    def __init__(
-        self,
-        name: str,
-        processor_id: str,
-        settings: Settings = None,  # Injected dependency
-        **genome_manifest
-    ):
-        # Accept settings via dependency injection
+    def __init__(self, name: str, processor_id: str, settings=None, **genome_manifest):
+        # Accept settings via dependency injection, fallback to get_settings() for compatibility
         if settings is None:
-            settings = get_settings()  # Fallback for compatibility
+            settings = get_settings()
         self.settings = settings
-
-        # Inject settings into sub-components
-        self.pattern_processor = PatternProcessor(settings=self.settings)
-        self.vector_processor = VectorProcessor(settings=self.settings)
+        ...
+        self.vector_processor = VectorProcessor(self.procs_for_searches, **minimal_manifest)
+        self.pattern_processor = PatternProcessor(settings=self.settings, **minimal_manifest)
+        ...
+        self.memory_manager = MemoryManager(self.pattern_processor, self.vector_processor)
+        self.pattern_operations = PatternOperations(
+            self.pattern_processor, self.vector_processor,
+            self.memory_manager
+        )
+        self.observation_processor = ObservationProcessor(
+            self.vector_processor, self.pattern_processor,
+            self.memory_manager, self.pattern_operations,
+            self.pattern_processor.sort, self.pattern_processor.max_pattern_length,
+            DEFAULT_PROCESS_PREDICTIONS
+        )
 ```
+
+The settings go on down: `PatternProcessor` passes them to
+`SuperKnowledgeBase(self.kb_id, settings=self.settings)`. The storage writers
+get their client and `kb_id` from the caller:
+`ClickHouseWriter(kb_id, clickhouse_client)`, `RedisWriter(kb_id, redis_client)`.
 
 **Benefits**:
-- Easy testing with mock objects
+- Components can be built outside the service
 - Configuration flexibility
-- No global state dependencies
+- One settings object per process. The processors pass it down; some modules
+  call `get_settings()` where they use it instead (`redis_writer.py:349`,
+  `pattern_search.py:691`, `pattern_processor.py:55`, `connection_manager.py:88`)
 
-**Example Test**:
+**Example**: the benchmarks build a `PatternProcessor` with injected settings
+and drive it in-process (`benchmarks/test_prediction_path.py`):
 ```python
-def test_processor_with_custom_settings():
-    """Test processor with injected settings."""
-    mock_settings = Mock(spec=Settings)
-    mock_settings.processing.enable_filter_metrics = False
+from kato.config.settings import get_settings
+from kato.workers.pattern_processor import PatternProcessor
 
-    processor = KatoProcessor(
-        name="test",
-        processor_id="test_123",
-        settings=mock_settings
-    )
-
-    assert processor.settings.processing.enable_filter_metrics is False
+settings = get_settings()
+pp = PatternProcessor(
+    settings=settings,
+    name=processor_id,
+    kb_id=processor_id,
+    max_pattern_length=0,
+    persistence=7,
+    max_predictions=100,
+    recall_threshold=0.1,
+    use_token_matching=True,
+)
 ```
+
+It needs the stores: run it from the test venv with the live-test stack's
+addresses loaded (`eval "$(tests/livestack/stack.sh env)"`).
 
 ### 2. Adapter Pattern
 
-**Pattern**: Unified interface for different storage backends.
+**Pattern**: One class per store, so the rest of KATO does not speak each
+store's protocol.
 
 **Location**: `storage/` module
 
-**Implementation**:
+**Implementation**: each writer is bound to one node (`kb_id`) and one client,
+and exposes KATO operations rather than queries:
 ```python
 # storage/clickhouse_writer.py
 class ClickHouseWriter:
-    """Adapter for ClickHouse pattern storage."""
+    def __init__(self, kb_id: str, clickhouse_client, batch_size: int = None): ...
+    def write_pattern(self, pattern_object) -> bool: ...
+    def get_pattern_data(self, pattern_name: str, *, strict: bool = False) -> dict[str, Any] | None: ...
+    def get_pattern_metadata_batch(self, names: list[str], *, strict: bool = False) -> dict[str, dict]: ...
+    def count_patterns(self, *, strict: bool = False) -> int: ...
+    def delete_all_patterns(self) -> bool: ...
 
-    def __init__(self, kb_id: str, settings: Settings):
-        self.kb_id = kb_id
-        self.client = Client(
-            host=settings.clickhouse.host,
-            port=settings.clickhouse.port,
-            database=settings.clickhouse.database
-        )
-
-    async def store_pattern(self, pattern: Pattern) -> None:
-        """Store pattern (unified interface)."""
-        await self.patterns_table.insert([pattern.to_dict()])
-
-    async def get_pattern(self, pattern_name: str) -> Optional[Pattern]:
-        """Retrieve pattern (unified interface)."""
-        result = await self.patterns_table.select_one(
-            where=f"name = '{pattern_name}' AND kb_id = '{self.kb_id}'"
-        )
-        return Pattern.from_dict(result) if result else None
-
-# storage/qdrant_manager.py
-class QdrantManager:
-    """Adapter for Qdrant vector storage."""
-
-    def __init__(self, settings: Settings):
-        self.client = QdrantClient(
-            host=settings.database.qdrant_host,
-            port=settings.database.qdrant_port
-        )
-
-    def store_vector(self, collection: str, vector: list[float], payload: dict):
-        """Store vector (unified interface)."""
-        self.client.upsert(
-            collection_name=collection,
-            points=[PointStruct(id=str(uuid4()), vector=vector, payload=payload)]
-        )
-
-    def search_vectors(self, collection: str, query: list[float], limit: int):
-        """Search vectors (unified interface)."""
-        return self.client.search(collection_name=collection, query_vector=query, limit=limit)
+# storage/redis_writer.py
+class RedisWriter:
+    def __init__(self, kb_id: str, redis_client): ...
+    def increment_frequency(self, pattern_name: str) -> int: ...
+    def get_frequency_batch(self, pattern_names: list[str], *, strict: bool = False) -> dict[str, int]: ...
+    def batch_update_symbol_stats(self, symbol_counts: dict[str, int], pattern_name: str,
+                                  is_new_pattern: bool, total_symbol_count: int) -> None: ...
+    def get_global_metadata(self, *, strict: bool = False) -> dict[str, int]: ...
 ```
 
-**Benefits**:
-- Easy to swap storage backends
-- Consistent API across different databases
-- Simplified testing with mock adapters
-
-**Usage**:
+Vectors go through an abstract interface with one implementation, Qdrant:
 ```python
-# Workers don't care about storage implementation
-pattern_processor.storage.store_pattern(pattern)  # Could be ClickHouse, Redis, etc.
-vector_processor.storage.store_vector(vector)     # Could be Qdrant, Pinecone, etc.
+# storage/vector_store_interface.py
+class VectorStore(ABC):
+    @abstractmethod
+    async def create_collection(self, collection_name: str, vector_dim: int, **kwargs) -> bool: ...
+    @abstractmethod
+    async def add_vector(self, collection_name: str, vector_id: str, vector: np.ndarray,
+                         payload: dict[str, Any] | None = None) -> bool: ...
+    @abstractmethod
+    async def search(self, collection_name: str, query_vector: np.ndarray, limit: int = 10,
+                     filter: dict[str, Any] | None = None, include_vectors: bool = False,
+                     **kwargs) -> list[VectorSearchResult]: ...
+    ...
+
+# storage/qdrant_store.py
+class QdrantStore(VectorStore): ...
+```
+
+`VectorStoreFactory` (`storage/vector_store_factory.py`) registers
+`QdrantStore` under `"qdrant"` and selects it by `KATO_VECTOR_DB_BACKEND`. The
+configuration accepts only `qdrant` (`SUPPORTED_BACKENDS` in
+`config/vectordb_config.py`, which raises for any other backend).
+
+**Benefits**:
+- Storage details stay in `storage/`
+- A vector backend would be added by implementing `VectorStore`, registering it
+  and adding it to `SUPPORTED_BACKENDS`
+- Every writer is scoped to one `kb_id`, which keeps nodes isolated
+
+**Usage**: workers reach the writers through the node's knowledge base, and
+vectors through the node's `VectorIndexer`:
+```python
+# informatics/knowledge_base.py, SuperKnowledgeBase.learnPattern()
+self.clickhouse_writer.write_pattern(pattern_object)
+
+# workers/vector_processor.py, VectorProcessor.learn_from()
+failed = set(self.vector_indexer.assignNewlyLearnedToWorkers(
+    list(staged.values())
+) or [])
 ```
 
 ### 3. Strategy Pattern
 
-**Pattern**: Configurable algorithms for pattern matching.
+**Pattern**: Configurable algorithms, chosen per session.
 
-**Location**: `searches/pattern_search.py`
+**Location**: `filters/`, `searches/pattern_search.py`, `representations/prediction.py`
 
-**Implementation**:
+**Implementation**: the filter pipeline's stages are strategies behind one
+abstract base, looked up by name in a registry:
 ```python
-class SimilarityStrategy(ABC):
-    """Abstract strategy for similarity calculation."""
+# filters/base.py
+class PatternFilter(ABC):
+    def __init__(self, config: Any, state: List[str]): ...
 
     @abstractmethod
-    def calculate_similarity(
-        self,
-        pattern_event: list[str],
-        query_event: list[str]
-    ) -> float:
-        pass
+    def get_db_query(self) -> str | None: ...        # a ClickHouse-side stage
 
-class TokenLevelStrategy(SimilarityStrategy):
-    """Token-level matching (default, 9x faster)."""
+    @abstractmethod
+    def filter_python(self, candidates: Set[str], patterns_cache: Dict[str, Any]) -> Set[str]: ...
 
-    def calculate_similarity(
-        self,
-        pattern_event: list[str],
-        query_event: list[str]
-    ) -> float:
-        pattern_set = set(pattern_event)
-        query_set = set(query_event)
-        intersection = pattern_set & query_set
-        union = pattern_set | query_set
-        return len(intersection) / len(union) if union else 0.0
-
-class CharacterLevelStrategy(SimilarityStrategy):
-    """Character-level matching (fuzzy text)."""
-
-    def calculate_similarity(
-        self,
-        pattern_event: list[str],
-        query_event: list[str]
-    ) -> float:
-        from rapidfuzz import fuzz
-        pattern_str = " ".join(pattern_event)
-        query_str = " ".join(query_event)
-        return fuzz.ratio(pattern_str, query_str) / 100.0
-
-class PatternSearcher:
-    """Context that uses strategy."""
-
-    def __init__(self, use_token_matching: bool = True):
-        # Select strategy based on configuration
-        if use_token_matching:
-            self.similarity_strategy = TokenLevelStrategy()
-        else:
-            self.similarity_strategy = CharacterLevelStrategy()
-
-    def search_patterns(self, query_stm: list[list[str]]) -> list[Pattern]:
-        for pattern in candidates:
-            # Delegate to strategy
-            similarity = self.similarity_strategy.calculate_similarity(
-                pattern.events[0],
-                query_stm[0]
-            )
+# filters/__init__.py
+FilterPipelineExecutor.register_filter('jaccard', JaccardFilter)
+FilterPipelineExecutor.register_filter('minhash', MinHashFilter)
+FilterPipelineExecutor.register_filter('bloom', BloomFilterStage)
+FilterPipelineExecutor.register_filter('rapidfuzz', RapidFuzzFilter)
 ```
 
+A session's `filter_pipeline` lists the stages in order;
+`FilterPipelineExecutor.execute_pipeline()` runs them. The default is `[]`.
+
+Two other per-session choices are plain parameters rather than classes:
+- `use_token_matching` selects the similarity inside
+  `InformationExtractor.extract_prediction_info()`: difflib's matching blocks
+  (token-level) or `fuzz.ratio` of the joined strings (character-level).
+- `rank_sort_algo` names the field that
+  `rank_predictions(predictions, metric, limit)` sorts on (`potential` by
+  default).
+
 **Benefits**:
-- Easy to add new matching algorithms
-- Runtime algorithm selection
+- A filter stage is added by subclassing `PatternFilter` and registering it
+- Runtime algorithm selection, per session
 - Clear separation of algorithm logic
 
 ### 4. Repository Pattern
 
 **Pattern**: Abstraction over data access logic.
 
-**Location**: `storage/` and `informatics/knowledge_base.py`
+**Location**: `informatics/knowledge_base.py` and `storage/metadata_router.py`
 
-**Implementation**:
+**Implementation**: `SuperKnowledgeBase` is a node's long-term memory. It holds
+the three writers and is the only place that writes a learned pattern to both
+stores:
 ```python
-# informatics/knowledge_base.py
-class KnowledgeBaseRepository:
-    """Repository for pattern data access."""
-
-    def __init__(self, storage: ClickHouseWriter):
-        self.storage = storage
-
-    async def find_by_length(self, min_length: int, max_length: int) -> list[Pattern]:
-        """Find patterns by length range."""
-        return await self.storage.find_patterns(
-            where=f"length >= {min_length} AND length <= {max_length}"
-        )
-
-    async def find_by_observation_count(self, min_count: int) -> list[Pattern]:
-        """Find frequently observed patterns."""
-        return await self.storage.find_patterns(
-            where=f"observation_count >= {min_count}"
-        )
-
-    async def increment_observation_count(self, pattern_name: str) -> None:
-        """Increment pattern observation counter."""
-        await self.storage.update_pattern(
-            pattern_name,
-            updates={"observation_count": "observation_count + 1"}
-        )
+# informatics/knowledge_base.py, SuperKnowledgeBase.__init__(), shortened
+self.clickhouse_writer = ClickHouseWriter(self.id, clickhouse_client)
+self.redis_writer = RedisWriter(self.id, redis_client)
+self.metadata_router = MetadataRouter(
+    kb_id=self.id,
+    redis_writer=self.redis_writer,
+    clickhouse_writer=self.clickhouse_writer,
+)
 ```
+
+Its two pattern operations:
+- `learnPattern(pattern_object, emotives=None, metadata=None, persistence=None)`:
+  a Redis `SETNX` of `{kb_id}:frequency:{name}` claims a new pattern; the
+  winner writes the `patterns_data` row (`clickhouse_writer.write_pattern`),
+  the emotives and metadata (`metadata_router.upsert_pattern_metadata`) and the
+  symbol statistics (`redis_writer.batch_update_symbol_stats(...,
+  is_new_pattern=True, ...)`). A re-learn increments the frequency
+  (`redis_writer.increment_frequency`, Redis `INCR`), merges the emotives and
+  metadata when the learn has any, and updates the symbol statistics too
+  (`batch_update_symbol_stats(..., is_new_pattern=False, ...)`). Both branches
+  then add the learn's averaged emotives to each symbol's affinity
+  (`_update_symbol_affinity`).
+- `getPattern(pattern, by="name")`: the `patterns_data` row, the
+  `patterns_metadata` emotives and metadata, and the Redis frequency, as one
+  dict.
+
+`MetadataRouter` is the single entry point for per-pattern metadata: emotives,
+metadata and precomputed metrics from ClickHouse `patterns_metadata`, merged
+with the frequency from Redis. A pattern has a frequency, the number of times
+it was learned; there is no observation count.
 
 **Benefits**:
 - Business logic separated from storage details
-- Easy to change query strategies
-- Simplified testing with repository mocks
+- The two-store write order is in one place
+- Readers get one dict whatever store each field comes from
 
 ### 5. Singleton Pattern
 
 **Pattern**: Single shared instance for configuration and connections.
 
-**Location**: `config/settings.py`
+**Location**: `config/settings.py`, `storage/connection_manager.py`
 
 **Implementation**:
 ```python
 # config/settings.py
-from functools import lru_cache
+_settings: Settings | None = None
 
-@lru_cache()
 def get_settings() -> Settings:
-    """Get singleton Settings instance."""
-    return Settings()
+    """Get global settings instance (singleton pattern)."""
+    global _settings
+
+    if _settings is None:
+        _settings = Settings()
+        ...  # log configuration warnings
+
+    return _settings
 
 # Usage throughout codebase
 settings = get_settings()  # Always returns same instance
 ```
 
+```python
+# storage/connection_manager.py
+class OptimizedConnectionManager:
+    def __new__(cls):
+        """Singleton pattern to ensure connection reuse."""
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = super().__new__(cls)
+        return cls._instance
+```
+
+`get_redis_client()` and `get_clickhouse_client()` return that manager's
+clients, one of each per process, which the knowledge base and the searchers
+use. `get_vector_store()` returns one named `QdrantStore` per process. Not every
+client is the manager's: the session manager, the distributed STM log, the
+WebSocket broadcaster, the `QdrantStore` and the purge each build their own
+(listed under Tight Coupling, in Anti-Patterns to Avoid).
+
 **Benefits**:
 - Single source of truth for configuration
 - Environment variables parsed only once
-- Reduced memory footprint
-
-**Note**: Thread-safe due to Python's GIL and `lru_cache`.
+- The data path's Redis and ClickHouse connections are pooled once per process
 
 ### 6. Factory Pattern
 
-**Pattern**: Object creation abstraction for sessions and processors.
+**Pattern**: Object creation abstraction for processors and sessions.
 
-**Location**: `sessions/session_manager.py`
+**Location**: `processors/processor_manager.py`, `sessions/redis_session_manager.py`
 
-**Implementation**:
+**Implementation**: `ProcessorManager.get_processor()` builds a node's
+`KatoProcessor` on first use and caches it, one per node (shortened):
 ```python
-# sessions/session_manager.py
-class SessionManager:
-    """Factory for creating and managing sessions."""
+# processors/processor_manager.py
+async def get_processor(self, node_id: str, session_config: SessionConfiguration | None = None) -> KatoProcessor:
+    processor_id = self._get_processor_id(node_id)   # the node's kb_id
 
-    async def create_session(
-        self,
-        node_id: str,
-        config: dict = None,
-        metadata: dict = None,
-        ttl_seconds: int = 3600
-    ) -> Session:
-        """Factory method for session creation."""
+    # Check if processor exists and is not expired
+    if processor_id in self.processors:
+        ...
+        return processor
 
-        # Generate unique session ID
-        session_id = f"session_{uuid4().hex}"
+    processor = KatoProcessor(
+        name=f"Node-{node_id}",
+        processor_id=processor_id,
+        settings=self.settings
+    )
 
-        # Create configuration
-        session_config = SessionConfiguration(config or {})
+    # Initialize async components
+    await processor.initialize_async_components()
 
-        # Create KatoProcessor
-        processor = KatoProcessor(
-            name=node_id,
-            processor_id=session_id,
-            settings=self.settings
-        )
+    self.processors[processor_id] = {
+        'processor': processor,
+        'node_id': node_id,
+        ...
+    }
 
-        # Create session object
-        session = Session(
-            session_id=session_id,
-            node_id=node_id,
-            processor=processor,
-            session_config=session_config,
-            created_at=datetime.now(timezone.utc),
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds),
-            metadata=metadata or {}
-        )
+    # Enforce max processors limit (LRU eviction)
+    if len(self.processors) > self.max_processors:
+        self._evict_oldest()
 
-        # Store in Redis
-        await self._store_session(session)
-
-        return session
+    return processor
 ```
+
+A session holds no processor. `RedisSessionManager.create_session(node_id,
+config=None, metadata=None, ttl_seconds=None)` creates a `SessionState`
+(session id `session-<uuid hex>-<ms timestamp>`) and saves it to Redis; each
+request fetches the node's processor with `get_processor(session.node_id, ...)`.
+`VectorStoreFactory.create_store()` builds the vector store.
 
 **Benefits**:
 - Centralized creation logic
 - Consistent initialization
-- Easy to add creation hooks (logging, monitoring)
+- One processor per node, shared by its sessions and bounded by an LRU limit
 
 ### 7. Observer Pattern
 
-**Pattern**: Event-driven updates for pattern observation counts.
+**Pattern**: Event-driven updates to subscribers.
 
-**Location**: `workers/pattern_processor.py`
+**Location**: `websocket/event_broadcaster.py`, `storage/redis_streams.py`
 
-**Implementation**:
+**Implementation**: WebSocket clients on `/ws/events` are the subscribers of
+`EventBroadcaster`. The session manager publishes `session.created` and
+`session.destroyed` events to it (shortened):
 ```python
-class PatternObserver(ABC):
-    """Abstract observer for pattern events."""
-
-    @abstractmethod
-    def on_pattern_observed(self, pattern_name: str) -> None:
-        pass
-
-class ObservationCountUpdater(PatternObserver):
-    """Updates observation counts in database."""
-
-    def __init__(self, storage: ClickHouseWriter):
-        self.storage = storage
-
-    def on_pattern_observed(self, pattern_name: str) -> None:
-        self.storage.increment_observation_count(pattern_name)
-
-class MetricsCacheUpdater(PatternObserver):
-    """Updates metrics cache for analytics."""
-
-    def __init__(self, cache: MetricsCache):
-        self.cache = cache
-
-    def on_pattern_observed(self, pattern_name: str) -> None:
-        self.cache.increment_pattern_frequency(pattern_name)
-
-class PatternProcessor:
-    """Subject that notifies observers."""
-
-    def __init__(self):
-        self.observers: list[PatternObserver] = []
-
-    def add_observer(self, observer: PatternObserver) -> None:
-        self.observers.append(observer)
-
-    def _notify_pattern_observed(self, pattern_name: str) -> None:
-        for observer in self.observers:
-            observer.on_pattern_observed(pattern_name)
-
-    def match_pattern(self, pattern: Pattern) -> None:
-        # ... matching logic ...
-        self._notify_pattern_observed(pattern.pattern_name)
+# sessions/redis_session_manager.py, create_session()
+broadcaster = get_event_broadcaster()
+event = {
+    "event_type": "session.created",
+    "timestamp": datetime.now(timezone.utc).isoformat(),
+    "data": {
+        "session_id": session_id,
+        "node_id": node_id,
+        "created_at": session.created_at.isoformat()
+    }
+}
+await broadcaster.broadcast_event(event)
 ```
+
+With Redis, `broadcast_event()` publishes the event on a pub/sub channel, and
+every worker delivers what it receives to the WebSocket connections it holds.
+
+The endpoints also log each node's STM operations (observe, learn, autolearn,
+clear) to Redis streams, `stm:events:{kb_id}` and `stm:global`, through the
+processor's `publish_observed`, `publish_learned` and `publish_cleared`; any
+worker can read them (`kato/storage/redis_streams.py`).
 
 **Benefits**:
 - Decoupled event handling
-- Easy to add new event listeners
-- Clear separation of concerns
+- Events reach the clients of every worker
+- A failed broadcast does not fail the request that raised it
 
 ### 8. Facade Pattern
 
@@ -380,191 +383,183 @@ class PatternProcessor:
 
 **Location**: `workers/kato_processor.py`
 
-**Implementation**:
+**Implementation**: the core operations (observe, learn, predict, clear-all,
+pattern reads) go through `KatoProcessor`, which delegates to its components
+and keeps no session state of its own (shortened):
 ```python
 class KatoProcessor:
-    """Facade providing simplified API over complex subsystems."""
+    def get_pattern(self, pattern_id):
+        """Retrieve pattern information by pattern ID - delegates to pattern operations"""
+        return self.pattern_operations.get_pattern(pattern_id)
 
-    def __init__(self, name: str, processor_id: str, settings: Settings = None):
-        # Initialize complex subsystems
-        self.memory_manager = MemoryManager(...)
-        self.pattern_processor = PatternProcessor(...)
-        self.vector_processor = VectorProcessor(...)
-        self.observation_processor = ObservationProcessor(...)
-        self.pattern_operations = PatternOperations(...)
+    def clear_all_memory(self):
+        """Clear all memory - delegates to memory manager"""
+        self.memory_manager.clear_all_memory(self.pattern_processor, self.vector_processor)
 
-    def observe(self, data: dict) -> dict:
-        """Simplified observation API (hides subsystem complexity)."""
-        # Delegates to multiple subsystems
-        processed = self.observation_processor.process_observation(data)
-        self.memory_manager.add_to_stm(processed['event'])
+    async def learn(self, *, session_state: 'SessionState',
+                    config: SessionConfiguration | None = None) -> str:
+        stm = [list(event) for event in session_state.stm]
+        return self.pattern_operations.learn_pattern_from(
+            stm,
+            session_state.emotives_accumulator,
+            session_state.metadata_accumulator,
+        )
 
-        # Auto-learn trigger
-        if self._should_auto_learn():
-            self.learn()
+    async def observe(self, observation: dict, *, session_state: 'SessionState',
+                      config: SessionConfiguration) -> dict:
+        new_emotives_acc, _ = MemoryManager.process_emotives(
+            session_state.emotives_accumulator,
+            observation.get('emotives', {})
+        )
+        new_metadata_acc = MemoryManager.process_metadata(
+            session_state.metadata_accumulator,
+            observation.get('metadata', {})
+        )
+        result = await self.observation_processor.process_observation(
+            observation,
+            config=config,
+            stm=session_state.stm,
+            emotives=new_emotives_acc,
+            metadata=new_metadata_acc,
+            vector_staging_ttl=session_state.ttl_seconds,
+        )
+        ...
+        return new_state   # stm, time, accumulators, percept_data, predictions, ...
 
-        return {"observed": True, "stm_length": len(self.memory_manager.stm)}
+    async def get_predictions(self, *, session_state: 'SessionState',
+                              config: SessionConfiguration,
+                              unique_id: str = None) -> PredictionResult:
+        if unique_id:
+            # Retrieve stored predictions from database (no state needed)
+            return PredictionResult(self.pattern_operations.get_predictions(unique_id), [])
 
-    def learn(self) -> Pattern:
-        """Simplified learning API."""
-        stm = self.memory_manager.get_stm()
-        emotives = self.memory_manager.get_emotives()
-        return self.pattern_processor.learn_pattern(stm, emotives)
-
-    def get_predictions(self, threshold: float = None) -> list[dict]:
-        """Simplified prediction API."""
-        stm = self.memory_manager.get_stm()
-        threshold = threshold or DEFAULT_RECALL_THRESHOLD  # session default
-        return self.pattern_processor.search_patterns(stm, threshold)
+        # Generate new predictions from the session's STM (no processor state involved)
+        return await self.pattern_operations.get_predictions_with_config(
+            stm=session_state.stm,
+            config=config
+        )
 ```
+
+The facade is not complete. Several endpoints reach past it into the
+components:
+- retire, un-retire and purge call `processor.pattern_processor.retire_patterns`,
+  `un_retire_patterns` and `purge_retired_patterns` (`api/endpoints/sessions.py:727`,
+  `:838`, `:889-892`; the purge also passes `processor.vector_processor.vector_indexer`)
+- the retired-pattern filter of a session's stored predictions and of
+  cognition data, `processor.pattern_processor.filter_retired_predictions`
+  (`sessions.py:731`, `:896`, `:1360`)
+- the node's configuration and maximum persistence, through
+  `processor.pattern_processor.superkb` (`sessions.py:182`, `:749`) and its
+  `clickhouse_writer` (`:801`)
+- the symbol endpoints, through `processor.pattern_processor.superkb.redis_writer`
+  (`api/endpoints/kato_ops.py:210`, `:241`, `:280`)
 
 **Benefits**:
 - Simple API for external consumers
 - Internal complexity hidden
-- Easy to refactor subsystems without breaking API
+- The core operations can be refactored without changing the endpoints
 
-### 9. Command Pattern
+### 9. Request Pipeline (No Command Objects)
 
-**Pattern**: Encapsulate operations as objects.
+**Pattern**: KATO has no command classes. The endpoints that change a session
+(observe, learn, retire, purge) follow one shape: take the session's lock,
+read the session, get the node's processor, make one stateless processor call,
+apply its result to the session, save it (`_commit_session`).
 
 **Location**: `api/endpoints/sessions.py`
 
-**Implementation**:
+**Implementation**: `learn_in_session()`, shortened (the learn receipt and the
+recovery hints left out):
 ```python
-class Command(ABC):
-    """Abstract command."""
-
-    @abstractmethod
-    async def execute(self) -> dict:
-        pass
-
-class ObserveCommand(Command):
-    """Command to observe data."""
-
-    def __init__(self, processor: KatoProcessor, data: dict):
-        self.processor = processor
-        self.data = data
-
-    async def execute(self) -> dict:
-        return self.processor.observe(self.data)
-
-class LearnCommand(Command):
-    """Command to learn pattern."""
-
-    def __init__(self, processor: KatoProcessor):
-        self.processor = processor
-
-    async def execute(self) -> dict:
-        pattern = self.processor.learn()
-        return pattern.to_dict()
-
-class PredictCommand(Command):
-    """Command to get predictions."""
-
-    def __init__(self, processor: KatoProcessor, threshold: float):
-        self.processor = processor
-        self.threshold = threshold
-
-    async def execute(self) -> dict:
-        predictions = self.processor.get_predictions(self.threshold)
-        return {"predictions": predictions}
-
-# API endpoint as command invoker
-@router.post("/sessions/{session_id}/observe")
-async def observe(session_id: str, data: ObservationData):
-    processor = await get_processor(session_id)
-    command = ObserveCommand(processor, data.dict())
-    return await command.execute()
+@router.post("/{session_id}/learn", response_model=LearnResult)
+async def learn_in_session(session_id: str):
+    manager = app_state.session_manager
+    lock = await manager.get_session_lock(session_id)
+    if not lock:
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+    async with lock:
+        session = await manager.get_session(session_id)
+        if not session:
+            raise HTTPException(404, detail=f"Session {session_id} not found or expired")
+        if not session.stm:
+            raise HTTPException(400, detail="Cannot learn from empty STM")
+        processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+        ...
+        pattern_name = await processor.learn(session_state=session, config=session.session_config)
+        ...
+        session.apply_learn_result()
+        await _commit_session(session, operation="learn", ...)
+        await processor.publish_learned(session_id=session_id, pattern_name=pattern_name,
+                                        events_learned=learned_event_count)
+    return LearnResult(status="learned", pattern_name=pattern_name, ...)
 ```
 
+Not every endpoint has that shape (`api/endpoints/sessions.py`):
+- `clear-stm` and `clear-all` take no session lock. They read the session and
+  clear its STM with `session_manager.clear_session_stm()` (`:910-929`,
+  `:932-956`).
+- `finalize-training` takes no lock and saves no session (`:661-691`).
+- `GET /predictions` reads the session before it takes the lock, and saves
+  nothing (`:1239-1299`).
+- `un-retire` takes the lock and saves nothing (`:810-846`).
+- `observe-sequence` makes several processor calls under one lock: an observe
+  per observation, and learns after each or at the end (`:1080`, `:1100`,
+  `:1142`).
+
 **Benefits**:
-- Operations can be queued, logged, or undone
-- Easy to add middleware (logging, validation)
-- Consistent error handling
+- The endpoints that change a session handle its state the same way
+- Typed errors keep their HTTP status (`kato/exceptions/handlers.py`)
+- The session lock orders a session's requests within a worker
 
-### 10. Builder Pattern
+### 10. Staged Construction (No Builder)
 
-**Pattern**: Step-by-step construction of complex objects.
+**Pattern**: KATO has no builder class. A `Prediction` is a `dict`, built in one
+constructor call from the matcher's output and then filled in, in stages, by
+`PatternProcessor._predict_pattern()`.
 
-**Location**: `representations/prediction.py`
+**Location**: `representations/prediction.py`, `workers/pattern_processor.py`
 
 **Implementation**:
 ```python
-class PredictionBuilder:
-    """Builder for Prediction objects."""
-
-    def __init__(self):
-        self._past = []
-        self._present = []
-        self._future = []
-        self._missing = []
-        self._extras = []
-        self._metrics = {}
-
-    def set_past(self, events: list[list[str]]) -> 'PredictionBuilder':
-        self._past = events
-        return self
-
-    def set_present(self, events: list[list[str]]) -> 'PredictionBuilder':
-        self._present = events
-        return self
-
-    def set_future(self, events: list[list[str]]) -> 'PredictionBuilder':
-        self._future = events
-        return self
-
-    def calculate_missing(self, pattern_events: list[list[str]], stm: list[list[str]]):
-        """Calculate missing symbols."""
-        self._missing = self._calculate_missing_impl(pattern_events, stm)
-        return self
-
-    def calculate_extras(self, stm: list[list[str]], pattern_events: list[list[str]]):
-        """Calculate extra symbols."""
-        self._extras = self._calculate_extras_impl(stm, pattern_events)
-        return self
-
-    def set_metrics(
-        self,
-        similarity: float,
-        potential: float,
-        confidence: float,
-        evidence: float
-    ) -> 'PredictionBuilder':
-        self._metrics = {
-            "similarity": similarity,
-            "potential": potential,
-            "confidence": confidence,
-            "evidence": evidence
-        }
-        return self
-
-    def build(self) -> Prediction:
-        """Construct final Prediction object."""
-        return Prediction(
-            past=self._past,
-            present=self._present,
-            future=self._future,
-            missing=self._missing,
-            extras=self._extras,
-            **self._metrics
-        )
-
-# Usage
-prediction = (PredictionBuilder()
-    .set_past(past_events)
-    .set_present(present_events)
-    .set_future(future_events)
-    .calculate_missing(pattern.events, stm)
-    .calculate_extras(stm, pattern.events)
-    .set_metrics(similarity=0.85, potential=14.21, confidence=0.91, evidence=0.15)
-    .build()
+# searches/pattern_search.py, PatternSearcher._build_predictions_batch(), shortened
+pred = Prediction(
+    pattern_data,              # name, pattern_data, length; frequency 1, emotives {} for now
+    matching_intersection,
+    past, present,
+    missing,
+    extras,
+    similarity,
+    number_of_blocks,
+    fuzzy_matches=anomalies,
+    stm_events=stm_events,
+    weighted_similarity=weighted_similarity,
+    alignment=alignment,
 )
 ```
 
+The constructor computes the fields that need only the match: `past`,
+`present`, `future`, `missing`, `extras`, `evidence`, `confidence`, `snr`,
+`fragmentation`. Then `_predict_pattern()`, for every candidate:
+1. `_attach_frequencies()` sets `frequency` (Redis).
+2. `score_ensemble()` sets `bayesian_prior`, `bayesian_likelihood`,
+   `good_odds`, `potential`, `bayesian_posterior` and `predictive_information`.
+3. `rank_predictions()` ranks and cuts to `max_predictions`.
+
+And for the predictions returned (for every candidate, before step 3, when the
+session ranks by a metric of `PATTERN_METRICS`): `attach_pattern_metadata()` sets `emotives`
+and `metadata`, and the loop after it sets `entropy`, `normalized_entropy`,
+`global_normalized_entropy`, `itfdf_similarity`, `confluence` and
+`tfidf_score`, and removes `pattern_data`.
+
 **Benefits**:
-- Clear construction steps
-- Immutable final object
-- Fluent interface for readability
+- Fields that need every candidate are set only once every candidate exists
+- Nothing is cut before it is scored, so no value depends on `max_predictions`
+- The expensive per-prediction reads cover only what is returned, unless the
+  session ranks by one of those metrics (`PATTERN_METRICS`: `entropy`,
+  `normalized_entropy`, `global_normalized_entropy`, `tfidf_score`,
+  `itfdf_similarity`, `confluence`); then every candidate gets its metadata and
+  metrics before the ranking (`pattern_processor.py:67-70`, `:1662-1664`,
+  `:1748-1749`)
 
 ## Architectural Patterns
 
@@ -584,7 +579,7 @@ prediction = (PredictionBuilder()
 │  Service Layer (KatoProcessor)      │  ← Business logic
 │  - Orchestration                    │
 │  - Workflow coordination            │
-│  - Transaction management           │
+│  - Session state in, result out     │
 └──────────────┬──────────────────────┘
                │
 ┌──────────────▼──────────────────────┐
@@ -596,9 +591,9 @@ prediction = (PredictionBuilder()
                │
 ┌──────────────▼──────────────────────┐
 │  Data Access Layer (Storage)        │  ← Database operations
-│  - ClickHouse adapter               │
-│  - Qdrant adapter                   │
-│  - Redis adapter                    │
+│  - ClickHouseWriter                 │
+│  - QdrantStore                      │
+│  - RedisWriter                      │
 └─────────────────────────────────────┘
 ```
 
@@ -632,58 +627,66 @@ prediction = (PredictionBuilder()
 ## Anti-Patterns to Avoid
 
 ### ❌ God Object
-**Bad**: Single class doing everything
-```python
-class KatoProcessor:
-    def observe(self): ...
-    def learn(self): ...
-    def predict(self): ...
-    def store_in_clickhouse(self): ...  # ❌ Storage responsibility
-    def search_vectors(self): ...       # ❌ Vector search responsibility
-    def calculate_metrics(self): ...    # ❌ Metrics responsibility
-```
+**Bad**: Single class doing everything: one processor class that also writes
+to ClickHouse, searches vectors and computes metrics.
 
-**Good**: Separation of concerns
+**Good**: Separation of concerns. `KatoProcessor` holds components and
+delegates to them (`workers/kato_processor.py`):
 ```python
-class KatoProcessor:
-    def __init__(self):
-        self.storage = StorageAdapter()       # Delegate storage
-        self.vector_search = VectorSearcher() # Delegate vector ops
-        self.metrics = MetricsCalculator()    # Delegate metrics
+self.vector_processor = VectorProcessor(self.procs_for_searches, **minimal_manifest)
+self.pattern_processor = PatternProcessor(settings=self.settings, **minimal_manifest)
+...
+self.memory_manager = MemoryManager(self.pattern_processor, self.vector_processor)
+self.pattern_operations = PatternOperations(
+    self.pattern_processor, self.vector_processor,
+    self.memory_manager
+)
 ```
+Storage is in `SuperKnowledgeBase` and the writers, vector search in
+`VectorIndexer`, metrics in `informatics/prediction_metrics.py`.
 
 ### ❌ Tight Coupling
-**Bad**: Direct dependencies on concrete classes
-```python
-class PatternProcessor:
-    def __init__(self):
-        self.storage = ClickHouseStorage()  # ❌ Concrete dependency
-```
+**Bad**: Direct dependencies on concrete classes: a component that builds its
+own database connection.
 
-**Good**: Depend on abstractions
+**Good**: Receive what you use. A writer is given its client; the knowledge
+base takes them from the shared connection manager
+(`informatics/knowledge_base.py`, `SuperKnowledgeBase.__init__()`):
 ```python
-class PatternProcessor:
-    def __init__(self, storage: StorageInterface):  # ✓ Abstract interface
-        self.storage = storage
+clickhouse_client = get_clickhouse_client()
+redis_client = get_redis_client()
+...
+self.clickhouse_writer = ClickHouseWriter(self.id, clickhouse_client)
+self.redis_writer = RedisWriter(self.id, redis_client)
 ```
+Vector stores go further: callers depend on the abstract `VectorStore`.
+
+Some components still build their own clients:
+- `RedisSessionManager` (`sessions/redis_session_manager.py:168`, an async
+  client, at most 50 connections)
+- `DistributedSTMManager` and the shared distributed-STM client
+  (`storage/redis_streams.py:159`, `:458`, at most 20 connections each)
+- `EventBroadcaster` (`websocket/event_broadcaster.py:107`, for pub/sub)
+- `QdrantStore` (`storage/qdrant_store.py:110`, its own `QdrantClient`)
+- the purge (`workers/pattern_processor.py:776`, a ClickHouse client of its
+  own from `build_clickhouse_client(name='purge')`)
 
 ### ❌ Circular Dependencies
-**Bad**: Modules importing each other
-```python
-# workers/pattern_processor.py
-from workers.memory_manager import MemoryManager  # ❌
+**Bad**: Modules importing each other at import time.
 
-# workers/memory_manager.py
-from workers.pattern_processor import PatternProcessor  # ❌ Circular!
+**Good**: KATO breaks the cycles that would otherwise exist in two ways. A
+type needed only for annotations is imported under `TYPE_CHECKING`
+(`workers/kato_processor.py`):
+```python
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from kato.sessions.session_manager import SessionState
 ```
-
-**Good**: Introduce abstraction layer
+And the endpoints import the application state inside the function, at call
+time (`api/endpoints/sessions.py`):
 ```python
-# workers/interfaces.py
-class MemoryInterface(ABC): ...
-
-# workers/pattern_processor.py
-from workers.interfaces import MemoryInterface  # ✓
+from kato.services.kato_fastapi import app_state
 ```
 
 ## Related Documentation

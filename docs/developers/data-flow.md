@@ -82,7 +82,7 @@ POST /sessions/{session_id}/observe
 
 {
   "strings": ["hello", "world"],
-  "vectors": [[0.1, 0.2, ..., 0.768]],  # Optional: 768-dim embeddings
+  "vectors": [[0.1, 0.2, ..., 0.768]],  # Optional: embeddings, any dimension from 1 to 65,536
   "emotives": {"joy": 0.8, "energy": 0.5},  # Optional: emotional context
   "metadata": {"source": "chat", "user_id": "123"}  # Optional: tags
 }
@@ -110,20 +110,27 @@ class ObservationData(BaseModel):
 ### Session Lookup
 
 ```python
-# kato/api/endpoints/sessions.py::observe_in_session()
-session = await app_state.session_manager.get_session(session_id)
-if not session:
+# kato/api/endpoints/sessions.py::observe_in_session(), shortened
+lock = await app_state.session_manager.get_session_lock(session_id)
+if not lock:
     raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
-# The node's processor, shared by every session of the node
-processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+async with lock:
+    session = await app_state.session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(404, detail=f"Session {session_id} not found or expired")
 
-result = await processor.observe(
-    observation,
-    session_state=session,
-    config=session.session_config
-)
-session.apply_observe_result(result)
+    # The node's processor, shared by every session of the node
+    processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
+
+    observation = _observation(data, f"obs-{uuid.uuid4().hex}", 'session')
+    result = await processor.observe(
+        observation,
+        session_state=session,
+        config=session.session_config
+    )
+    session.apply_observe_result(result)
+    await _commit_session(session, operation="observe", ...)   # saved to Redis
 ```
 
 ## Stage 2: Observation Processing
@@ -138,7 +145,7 @@ session's accumulators, so that an auto-learned pattern is stored with them,
 then hands the STM and accumulators to the observation processor:
 
 ```python
-new_emotives_acc, new_current_emotives = MemoryManager.process_emotives(
+new_emotives_acc, _ = MemoryManager.process_emotives(
     session_state.emotives_accumulator,
     observation.get('emotives', {})
 )
@@ -172,8 +179,11 @@ node shares. In order, it:
 
 1. Validates the observation (`validate_observation()`).
 2. Turns vectors into `VCTR|` symbols (`process_vectors()`) and copies the
-   strings (`process_strings()`). Each list is sorted when the session's
-   `sort_symbols` is true.
+   strings (`process_strings()`). Each list is sorted when the node's
+   `sort_symbols` is true. `sort_symbols`, `vector_event_mode` and
+   `vector_search_limit` are the node's (`SuperKnowledgeBase.node_config()`,
+   set with `POST /sessions/{session_id}/node-config`), because they decide the
+   symbols of the event and so the name of a pattern learned from it.
 3. Combines them, vector symbols first: `combined_symbols = v_identified + symbols`.
 4. Appends the event to the STM (see STM Update below).
 5. Computes predictions over the new STM, if `process_predictions` is on.
@@ -181,34 +191,38 @@ node shares. In order, it:
 
 ### Vector Processing Detail
 
-**Location**: `workers/vector_processor.py::process_vectors()`
+**Location**: `workers/observation_processor.py::process_vectors()`, which calls
+`workers/vector_processor.py::VectorProcessor.process()` (the work is in
+`_process()`)
+
+`_process()`, shortened (argument checks, the diagnostics, and the call with a
+`vector_search_limit` other than the default left out):
 
 ```python
-def process_vectors(self, vectors: list[list[float]], node_id: str) -> list[str]:
-    """Convert vector embeddings to symbolic names."""
+self._check_dimensions(vector_data)   # the node's dimension, set by its first vector
 
-    vector_names = []
-    for vector in vectors:
-        # Validate dimensions: the node's, set by the first vector sent to it
-        if len(vector) != node_dimension:
-            raise VectorDimensionError(
-                f"this node's vectors have {node_dimension} dimensions, got {len(vector)}")
+vector_data = [array(v) for v in vector_data]
+percept_vector = reduce(lambda x,y: x+y, vector_data)   # one vector per observation
+percept_vector = VectorObject(percept_vector)            # name: VCTR|<sha1 of the vector>
+if vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY:
+    self._stage(percept_vector, staging_ttl)
+    return [percept_vector.name], diagnostics
 
-        # Generate hash-based name
-        vector_hash = self._hash_vector(vector)
-        vector_name = f"VCTR|{vector_hash}"
-
-        # Store in Qdrant
-        self.qdrant_manager.upsert_vector(
-            collection_name=f"vectors_{node_id}",
-            vector=vector,
-            payload={"vector_name": vector_name}
-        )
-
-        vector_names.append(vector_name)
-
-    return vector_names
+nearest_vectors = self.vector_indexer.findNearestPoints(percept_vector)   # Qdrant
+self._stage(percept_vector, staging_ttl)
+if nearest_vectors:
+    if percept_vector.name not in nearest_vectors:
+        nearest_vectors += [percept_vector.name]
+    symbols = sorted(set(nearest_vectors))
+else:
+    symbols = [percept_vector.name]
 ```
+
+The observation's vectors are summed into one vector. `_stage()` keeps it in
+Redis (`{kb_id}:vector_staging:{name}`, `kato/storage/vector_staging.py`); it
+reaches Qdrant only when a learn names it (`VectorProcessor.learn_from()`). The
+symbols are its own name and, in the default `neighbors_plus_self` mode, the
+names of the nearest vectors already stored.
 
 ### STM Update
 
@@ -226,7 +240,10 @@ if vector_data or string_data:
         working_stm.append(list(combined_symbols))
 ```
 
-Appending never drops an event: the STM grows until a learn. `STM_MODE` only
+Appending never drops an event: the STM grows until a learn, up to a cap. When
+the session is saved, `SessionState.enforce_limits()`
+(`kato/sessions/session_manager.py`) keeps its newest `max_stm_size` events
+(1000), and the newest 1000 entries of each accumulator. `STM_MODE` only
 matters after an auto-learn (below): `CLEAR` empties the STM, `ROLLING` keeps
 its last `max_pattern_length - 1` events. A manual learn always clears it.
 
@@ -243,15 +260,21 @@ POST /sessions/{session_id}/learn
 
 **Location**: `workers/observation_processor.py::check_auto_learning()`, run on
 every observation. It is stateless: it gets the session's STM and returns the
-STM to keep.
+STM to keep. Shortened (logging, the `max_pattern_length <= 0` return and the
+mode check left out):
 
 ```python
 stm_length = len(stm)
 if stm_length < max_pattern_length:
     return None, stm, False, None
 
-pattern_name = self.pattern_operations.learn_pattern_from(
-    stm, emotives, metadata, persistence=persistence) or None
+refused_pattern = None
+try:
+    pattern_name = self.pattern_operations.learn_pattern_from(
+        stm, emotives, metadata, persistence=persistence) or None
+except RetiredPatternError as e:
+    pattern_name = None
+    refused_pattern = f"PTRN|{e.context['pattern_name']}"
 
 if stm_mode == 'ROLLING' and stm_length > 1:
     # ROLLING: keep the last N-1 events, so the window slides on
@@ -307,13 +330,15 @@ Redis SETNX {kb_id}:frequency:{name} = 1   (one worker wins a new pattern)
       │     ClickHouse kato.patterns_data: one row (name without 'PTRN|',
       │       pattern_data, length, token_set, MinHash/LSH signatures)
       │     ClickHouse kato.patterns_metadata: emotives window and metadata
-      │     Redis symbol statistics: symbols:freq, symbols:pmf (+1 pattern)
+      │     Redis symbol statistics: symbols:freq, symbols:pmf (+1 pattern),
+      │       symbol_to_patterns, global counters (+1 unique pattern)
       │     Redis affinity: averaged emotives, per symbol
       └─ re-learn
             Redis INCR {kb_id}:frequency:{name}
-            ClickHouse kato.patterns_metadata: emotives appended (the newest
-              `persistence` entries kept), metadata merged by set union
-            Redis symbol statistics: symbols:freq
+            ClickHouse kato.patterns_metadata, if this learn has emotives or
+              metadata: emotives appended (the newest entries kept, at most
+              the node's max_persistence), metadata merged by set union
+            Redis symbol statistics: symbols:freq, global counters
             Redis affinity: averaged emotives, per symbol
 ```
 
@@ -323,193 +348,227 @@ Every key and column: [Database Schema Reference](../reference/database-schema.m
 
 ### Prediction Request
 
-```python
+```http
 GET /sessions/{session_id}/predictions
 ```
 
-### Matching Process
+### Entry Points
 
-**Location**: `searches/pattern_search.py::search_patterns()`
+Two requests predict, and both end in `PatternProcessor.predictPattern()`
+(`workers/pattern_processor.py`):
 
-```python
-def search_patterns(
-    self,
-    query_stm: list[list[str]],
-    threshold: float,
-    max_predictions: int
-) -> list[Prediction]:
-    """Find patterns matching current STM."""
+- **Observe**: `ObservationProcessor.process_observation()` calls
+  `PatternProcessor.predict_from(working_stm, unique_id, ...)` when
+  `process_predictions` is on. The predictions are also stored in Redis at
+  `{kb_id}:prediction:{unique_id}` for `SESSION_TTL`, the server's session
+  TTL (not the session's own `ttl_seconds`; `redis_writer.py:349`), which
+  `GET /predictions?unique_id=...` reads back.
+- **GET /predictions**: `KatoProcessor.get_predictions()` →
+  `PatternOperations.get_predictions_with_config()` →
+  `PatternProcessor.get_predictions_async(stm, config)`.
 
-    # Step 1: Candidate retrieval
-    candidates = self._get_candidates(query_stm)
+Both flatten the STM into `state` (`list(chain(*stm))`) and call
+`_predict_with_config(state, stm_events, config)`. It resolves the session's
+`PredictionSettings` (`_prediction_settings(config)`: the session's
+`PatternSearcher`, `max_predictions`, `rank_sort_algo`, `use_token_matching`,
+`persistence`) and awaits `predictPattern(state, stm_events=..., settings=...)`.
+`predictPattern()` makes recently learned rows queryable
+(`clickhouse_writer.ensure_visible(...)`) on the event loop, then runs
+`_predict_pattern()` on a thread (`run_in_thread`).
 
-    # Step 2: Similarity calculation
-    scored_patterns = []
-    for pattern in candidates:
-        similarity = self._calculate_similarity(
-            pattern.events,
-            query_stm,
-            use_token_matching=self.use_token_matching
-        )
+### Candidate Selection
 
-        if similarity >= threshold:
-            scored_patterns.append((pattern, similarity))
-
-    # Step 3: Ranking
-    ranked = self._rank_patterns(scored_patterns)
-
-    # Step 4: Format predictions
-    predictions = []
-    for pattern, similarity in ranked[:max_predictions]:
-        prediction = self._format_prediction(pattern, query_stm, similarity)
-        predictions.append(prediction)
-
-    return predictions
-```
-
-### Candidate Retrieval
+**Location**: `workers/pattern_processor.py::_predict_pattern()`, shortened
+(logging and error handling left out):
 
 ```python
-def _get_candidates(self, query_stm: list[list[str]]) -> list[Pattern]:
-    """Retrieve candidate patterns from storage."""
+if len(state) == 1:
+    causal_patterns = self._single_symbol_candidates(
+        state[0], settings, stm_events=stm_events)
+else:
+    # Compute and set affinity weights on pattern searcher before matching
+    searcher.affinity_weights = self._compute_affinity_weights(state, searcher=searcher)
 
-    # ClickHouse query with multi-stage filter pipeline
-    # Stage 1: MinHash/LSH bloom filter for fast rejection
-    # Stage 2: Length-based filtering
-    # Stage 3: Token overlap filtering
-    candidates = self.clickhouse_client.search_patterns(
-        query_stm=query_stm,
-        kb_id=self.kb_id,
-        min_length=len(query_stm)
-    )
-
-    return candidates
+    causal_patterns = searcher.causalBelief(
+        state, self.target_class_candidates, stm_events, max_workers, batch_size)
+...
+causal_patterns = self.filter_retired_predictions(causal_patterns)
 ```
+
+**One symbol**: `_single_symbol_candidates()` skips the filter pipeline. It
+selects every pattern that holds the symbol, in any event, and applies no
+recall threshold:
+
+```sql
+SELECT name, pattern_data, length
+FROM kato.patterns_data
+WHERE kb_id = %(kb_id)s AND has(token_set, %(symbol)s)
+```
+
+**Two or more symbols**: `PatternSearcher.causalBelief()`
+(`searches/pattern_search.py`):
+
+1. `getCandidatesViaFilterPipeline(state)` runs
+   `FilterPipelineExecutor.execute_pipeline()` (`filters/executor.py`). The
+   session's `filter_pipeline` names the stages (`minhash`, `jaccard`, `bloom`,
+   `rapidfuzz`). Empty, the default, it runs `_get_all_patterns()`: every
+   pattern of the node, less those a recall bound (`filters/recall_bounds.py`)
+   proves cannot reach `recall_threshold`. The rows are kept in the executor's
+   `patterns_cache`.
+2. `_match_and_build()` splits the candidates into batches of `batch_size`
+   (100) and matches them with `_match_batch()` on a thread pool (a process
+   pool only when `PROCESS_POOL_CANDIDATE_THRESHOLD` is set and exceeded).
+3. `_build_predictions()` builds a `Prediction` for each match.
+4. Matches below `recall_threshold` and retired patterns are dropped.
 
 ### Similarity Calculation
 
-**Token-Level Matching** (Default):
+**Location**: `searches/pattern_search.py::_match_batch()` and
+`InformationExtractor.extract_prediction_info()`
+
+**Token-Level Matching** (default): RapidFuzz's LCS score (`_lcs_ratio_scorer`)
+only discards candidates that cannot reach the threshold. The similarity comes
+from difflib's matching blocks of the flattened pattern and the flattened STM,
+and so do `matches`, `past`, `present`, `future`, `missing` and `extras`:
+
 ```python
-def _token_similarity(pattern_event: list[str], query_event: list[str]) -> float:
-    """Calculate token overlap similarity."""
-    pattern_set = set(pattern_event)
-    query_set = set(query_event)
-
-    intersection = pattern_set & query_set
-    union = pattern_set | query_set
-
-    return len(intersection) / len(union) if union else 0.0
+# InformationExtractor.extract_prediction_info(), shortened
+matcher = difflib.SequenceMatcher()
+matcher.set_seq1(pattern)
+matcher.set_seq2(state)
+matching_blocks = matcher.get_matching_blocks()
+...
+similarity = matcher.ratio()
+if similarity < cutoff:
+    return None
 ```
 
-**Character-Level Matching** (Fuzzy):
-```python
-def _character_similarity(pattern_str: str, query_str: str) -> float:
-    """Calculate string similarity using RapidFuzz."""
-    from rapidfuzz import fuzz
+**Character-Level Matching** (fuzzy, `use_token_matching: false`): the
+similarity is RapidFuzz's `fuzz.ratio` of the joined strings; the other fields
+still come from the token-level matching blocks:
 
-    return fuzz.ratio(pattern_str, query_str) / 100.0
+```python
+# InformationExtractor.extract_prediction_info()
+pattern_str = ' '.join(pattern)
+state_str = ' '.join(state)
+similarity = fuzz.ratio(pattern_str, state_str) / 100.0
 ```
 
 ## Stage 5: Prediction Generation
 
 ### Prediction Structure
 
-**Location**: `representations/prediction.py::Prediction`
+**Location**: `representations/prediction.py::Prediction`, a `dict`. Its
+constructor, shortened:
 
 ```python
-class Prediction:
-    """Structured prediction output."""
-
-    # Temporal alignment with pattern
-    past: list[list[str]]      # Events before first match
-    present: list[list[str]]   # Events containing matches (complete events)
-    future: list[list[str]]    # Events after last match
-
-    # Comparison with STM
-    missing: list[list[str]]   # Unobserved symbols (aligned with present)
-    extras: list[list[str]]    # Unexpected symbols (aligned with STM)
-
-    # Metrics
-    similarity: float          # Overall similarity score
-    potential: float          # Ranking score (weighted sum of eleven match terms)
-    good_odds: float          # Posterior log-odds against chance, in bits
-    confidence: float         # Evidence-based confidence
-    evidence: float           # Share of the pattern observed
+class Prediction(dict):
+    "Pattern prediction."
+    def __init__(self, _pattern, matching_intersection, past, present, missing, extras, similarity, number_of_blocks, fuzzy_matches=None, stm_events=None, weighted_similarity=None, alignment=None):
+        super().__init__(self)
+        self['type'] = 'prototypical'
+        self['name'] = _pattern['name']
+        self['frequency'] = _pattern['frequency']
+        ...
+        self['matches'] = matching_intersection
+        ...
+        self['potential'] = float(0)
+        self['evidence'] = float(len(self['matches'])/_pattern["length"]) if _pattern["length"] > 0 else 0.0
+        self['similarity'] = similarity
+        self['fragmentation'] = float(number_of_blocks - 1)
+        ...
+        if alignment is not None and stm_events:
+            pattern_positions, state_positions = alignment
+            (self['past'], self['present'], self['future'],
+             self['missing'], self['extras']) = segment_by_alignment(
+                sequence, stm_events, pattern_positions, state_positions)
+        ...
+        __present_length__ = sum([len(_event) for _event in self['present']])
+        self['confidence'] = float(len(self['matches'])/__present_length__) if __present_length__ > 0 else 0.0
 ```
 
-### Prediction Formatting
+- `past`, `present`, `future`: the pattern's events before, containing and
+  after the matches; `present` holds whole events
+- `missing`: unobserved symbols, one list per `present` event
+- `extras`: unexpected symbols, one list per STM event
+- `evidence`: the share of the pattern's symbols that matched; `confidence`:
+  the share of `present`'s symbols that matched
 
-```python
-def _format_prediction(
-    self,
-    pattern: Pattern,
-    query_stm: list[list[str]],
-    similarity: float
-) -> Prediction:
-    """Format pattern as prediction."""
+`frequency` is a placeholder (1) until `_predict_pattern()` reads it.
 
-    # Find matching region
-    match_start, match_end = self._find_match_region(pattern.events, query_stm)
+### Scoring and Ranking
 
-    # Extract temporal components
-    past = pattern.events[:match_start]
-    present = pattern.events[match_start:match_end+1]
-    future = pattern.events[match_end+1:]
+**Location**: `workers/pattern_processor.py::_predict_pattern()`, after
+candidate selection:
 
-    # Calculate missing/extras
-    missing = self._calculate_missing(present, query_stm)
-    extras = self._calculate_extras(query_stm, present)
+1. `_attach_frequencies(causal_patterns)`: every candidate's frequency, from
+   `{kb_id}:frequency:{name}` in Redis (`MGET`, 5000 names at a time).
+2. `score_ensemble(causal_patterns, observation, node)`
+   (`informatics/prediction_metrics.py`) sets `bayesian_prior`,
+   `bayesian_likelihood`, `good_odds`, `potential`, `bayesian_posterior` and
+   `predictive_information` on every candidate, and returns
+   `future_potentials`, `chance_posterior` and `ends_here`. `potential` is a
+   weighted sum of eleven terms (`potential()`).
+3. `rank_predictions(predictions, settings.rank_sort_algo,
+   settings.max_predictions)` (`representations/prediction.py`) sorts on the
+   ranking key, then the pattern name, and cuts to `max_predictions`.
+4. For the predictions returned: emotives and metadata from ClickHouse
+   `patterns_metadata` (`searcher.attach_pattern_metadata()`), the emotives
+   averaged over the newest `persistence` entries (at most the node's
+   `max_persistence`), and `entropy`,
+   `normalized_entropy`, `global_normalized_entropy`, `itfdf_similarity`,
+   `confluence` and `tfidf_score`. `pattern_data` is removed.
 
-    # Calculate metrics
-    potential = self._calculate_potential(pattern)
-    confidence = self._calculate_confidence(pattern)
-    evidence = pattern.observation_count / self.max_observations
-
-    return Prediction(
-        past=past,
-        present=present,
-        future=future,
-        missing=missing,
-        extras=extras,
-        similarity=similarity,
-        potential=potential,
-        confidence=confidence,
-        evidence=evidence,
-        pattern_name=pattern.pattern_name
-    )
-```
+A session that ranks by one of the metrics of step 4 gets it computed for every
+candidate before step 3.
 
 ### Response Format
+
+The response for the [worked example](../reference/prediction-object.md#worked-example)
+of the Prediction Object Reference: a node has learned
+`login, browse, checkout` five times, `login, browse, logout` three times and
+`login, reset_password, logout` twice, and the session has observed `login`,
+then `browse`. Shortened: the first prediction and some of its fields, with
+the values rounded as the worked example gives them. The response's top-level
+`processor_id`, `time` and `unique_id` (`kato/api/schemas/prediction.py:59-63`)
+are left out too.
 
 ```json
 {
   "predictions": [
     {
-      "past": [["coffee"], ["morning"]],
-      "present": [["commute", "train"]],
-      "future": [["arrive", "work"]],
-      "missing": [["bus"]],
-      "extras": [[]],
-      "similarity": 0.85,
-      "potential": 14.21,
-      "good_odds": 6.3,
-      "confidence": 0.91,
-      "evidence": 0.15,
-      "pattern_name": "PTRN|abc123"
+      "name": "a629167ef78bdb4dee0784c40fe2b39a4ffd207d",
+      "frequency": 5,
+      "matches": ["login", "browse"],
+      "past": [],
+      "present": [["login"], ["browse"]],
+      "future": [["checkout"]],
+      "missing": [[], []],
+      "extras": [[], []],
+      "similarity": 0.8,
+      "evidence": 0.6666666666666666,
+      "confidence": 1.0,
+      "snr": 1.0,
+      "good_odds": 2.34,
+      "bayesian_posterior": 0.555,
+      "potential": 17.20
     }
   ],
   "future_potentials": [
-    {"next_event": ["arrive", "work"], "probability": 1.0, "supporting_patterns": 1}
+    {"next_event": ["checkout"], "probability": 0.5859, "supporting_patterns": 1},
+    {"next_event": ["logout"], "probability": 0.414, "supporting_patterns": 1},
+    {"next_event": ["reset_password"], "probability": 0.0001, "supporting_patterns": 1}
   ],
   "ends_here": 0.0,
-  "chance_posterior": 0.012,
-  "stm": [["commute", "train"]],
-  "stm_length": 1
+  "chance_posterior": 0.1093,
+  "session_id": "session-<uuid hex>-<ms timestamp>",
+  "count": 3
 }
 ```
 
-Every candidate above the recall threshold is scored before the list is ranked
-and cut to `max_predictions`, so `future_potentials`, `ends_here`, `chance_posterior` and
+`name` is the bare SHA1 of the pattern's events. Every candidate above the
+recall threshold is scored before the list is ranked and cut to
+`max_predictions`, so `future_potentials`, `ends_here`, `chance_posterior` and
 each returned prediction's values do not depend on the cut. The fields and
 their formulas are in the
 [Prediction Object Reference](../reference/prediction-object.md).
@@ -518,25 +577,26 @@ their formulas are in the
 
 ### 1. Vector Processing
 
-**Optimization**: Hash-based deduplication
-```python
-# Store only unique vectors
-vector_cache = {}
-for vector in vectors:
-    vector_hash = self._hash_vector(vector)
-    if vector_hash not in vector_cache:
-        self.qdrant_manager.upsert_vector(...)
-        vector_cache[vector_hash] = vector_name
-```
+**Optimization**: content-addressed names. A vector's name is the SHA1 of its
+content (`vector_name()` in `representations/vector_object.py`), and its Qdrant
+point id is `uuid5(NAMESPACE_DNS, name)`. The same vector observed again, by any
+session, has the same staging key and the same point, so it is stored once.
 
 ### 2. Pattern Matching
 
-**Optimization**: Bloom filters for fast rejection
+**Optimization**: cheap rejection before difflib. With RapidFuzz installed,
+`_match_batch()` passes the candidates to `process.extract()` with the LCS
+prefilter and a `score_cutoff`, so only the candidates that can reach the
+threshold get the difflib pass:
+
 ```python
-# Quick check before expensive similarity calculation
-if not self.bloom_filter.might_contain(query_tokens):
-    continue  # Skip this pattern
+# searches/pattern_search.py::_match_batch()
+score_cutoff = recall_threshold * 100 - 1e-6
+matches = process.extract(query, choices, scorer=scorer,
+                          score_cutoff=score_cutoff, limit=None)
 ```
+
+A one-symbol STM skips the filter pipeline (`_single_symbol_candidates()`).
 
 ### 3. Database Queries
 
@@ -549,14 +609,16 @@ if not self.bloom_filter.might_contain(query_tokens):
 
 ### 4. Caching
 
-**Optimization**: Redis cache for frequent predictions
-```python
-# Cache prediction results
-cache_key = f"predictions:{session_id}:{stm_hash}"
-cached = redis.get(cache_key)
-if cached:
-    return json.loads(cached)
-```
+**Optimization**: two things are cached in each worker, and reused only while
+they are current:
+- The node's symbol table: `OptimizedQueryManager.get_all_symbols_optimized()`
+  reloads it when `{kb_id}:stats:version` has changed.
+- One `PatternSearcher` per session (`PatternProcessor._prediction_settings()`),
+  rebuilt when the session's configuration changes.
+
+Predictions are not cached. `{kb_id}:prediction:{unique_id}` holds the
+predictions of one observation, for `GET /predictions?unique_id=...`; it is not
+read when predicting.
 
 ## Error Handling Flow
 
@@ -600,27 +662,13 @@ except VectorDimensionError as e:
 
 ## Performance Metrics
 
-### Typical Flow Timings
+### Where the Time Goes
 
-```
-Observation Processing:  5-15ms
-  ├─ Validation:         1ms
-  ├─ Vector processing:  2-5ms
-  ├─ STM update:         1ms
-  └─ Response:           1ms
-
-Pattern Learning:        50-200ms
-  ├─ Hash generation:    5ms
-  ├─ ClickHouse write:   20-80ms
-  ├─ Redis metadata:     5-20ms
-  └─ Index update:       5-50ms
-
-Pattern Matching:        100-500ms
-  ├─ Candidate retrieval: 50-200ms
-  ├─ Similarity calc:     30-200ms
-  ├─ Ranking:            10-50ms
-  └─ Formatting:         10-50ms
-```
+Measured numbers, and the tools that measure them, are in
+[`benchmarks/README.md`](../../benchmarks/README.md):
+`benchmarks/test_service_scaling.py` times predictions end to end over the HTTP
+API, and `benchmarks/bottleneck_runner.py` breaks the learn and predict paths
+down in-process. Compare a run against a run of your own on the same machine.
 
 ## Related Documentation
 

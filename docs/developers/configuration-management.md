@@ -328,6 +328,7 @@ one and where it is set:
 | USE_TOKEN_MATCHING / KATO_USE_TOKEN_MATCHING, FUZZY_TOKEN_THRESHOLD / KATO_FUZZY_TOKEN_THRESHOLD | Session config: `use_token_matching`, `fuzzy_token_threshold` |
 | PERSISTENCE, SORT_SYMBOLS | Node config (`POST /sessions/{session_id}/node-config`): `max_persistence` (default 5), `sort_symbols` (default true) |
 | INDEXER_TYPE | Not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search |
+| KATO_VECTOR_DIM | Not a setting: the first vector a node receives sets its dimension, 1 to 65,536 |
 
 The session defaults are constants in `kato/config/session_config.py`
 (`DEFAULT_MAX_PATTERN_LENGTH`, `DEFAULT_RECALL_THRESHOLD` and so on), and the

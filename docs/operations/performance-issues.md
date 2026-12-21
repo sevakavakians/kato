@@ -158,8 +158,8 @@ client = QdrantClient(host="qdrant-kb", port=6333)
 client.update_collection(
     collection_name="vectors_kato-1",
     hnsw_config=HnswConfigDiff(
-        m=16,  # Reduce from 32
-        ef_construct=100  # Reduce from 200
+        m=8,  # KATO creates 16
+        ef_construct=64  # KATO creates 128
     )
 )
 
@@ -502,8 +502,8 @@ curl -X POST http://localhost:8000/admin/cleanup-vectors?days=90
 client.update_collection(
     collection_name="vectors_kato-1",
     hnsw_config=HnswConfigDiff(
-        m=8,  # from 16
-        ef_construct=50  # from 100
+        m=8,  # KATO creates 16
+        ef_construct=50  # KATO creates 128
     )
 )
 ```

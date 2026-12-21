@@ -206,8 +206,8 @@ How a session learns and predicts is set per session
 KATO refuses to start when `MAX_PATTERN_LENGTH`, `STM_MODE`, `RECALL_THRESHOLD`,
 `MAX_PREDICTIONS`, `PROCESS_PREDICTIONS`, `RANK_SORT_ALGO`,
 `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD`, `PERSISTENCE`,
-`SORT_SYMBOLS` or `INDEXER_TYPE` is set, and the error names each one and where
-it is set.
+`SORT_SYMBOLS`, `INDEXER_TYPE` or `KATO_VECTOR_DIM` is set, and the error names
+each one and where it is set.
 
 ### Production .env
 

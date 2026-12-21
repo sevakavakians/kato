@@ -286,29 +286,25 @@ services:
 
 #### HNSW Configuration
 
-**Update collection settings**:
+KATO creates each node's collection (`vectors_{kb_id}`) when the node first
+stores a vector, with HNSW `m=16`, `ef_construct=128` and
+`full_scan_threshold=10000`. KATO has no setting for these: a vector config
+file that sets `index` stops it at startup. To tune a node's existing
+collection, change it in Qdrant. `update_collection` keeps the vectors and
+rebuilds the index; do not use `recreate_collection`, which deletes them.
+
 ```python
 from qdrant_client import QdrantClient
-from qdrant_client.models import VectorParams, HnswConfigDiff
+from qdrant_client.models import HnswConfigDiff
 
 client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
 
-client.recreate_collection(
-    collection_name=f"vectors_{processor_id}",
-    vectors_config=VectorParams(
-        size=768,
-        distance="Cosine"
-    ),
+client.update_collection(
+    collection_name=f"vectors_{kb_id}",
     hnsw_config=HnswConfigDiff(
-        m=16,  # Number of edges per node (default: 16)
-        ef_construct=100,  # Construction time accuracy (default: 100)
-        full_scan_threshold=10000,  # Switch to full scan below this (default: 10000)
-        max_indexing_threads=0,  # 0 = auto (use all cores)
+        m=32,  # Edges per node (KATO creates 16)
+        ef_construct=200,  # Construction accuracy (KATO creates 128)
     ),
-    optimizers_config={
-        "indexing_threshold": 20000,  # Start indexing after this many vectors
-        "memmap_threshold": 50000  # Use memory mapping above this
-    }
 )
 ```
 
@@ -322,9 +318,9 @@ client.recreate_collection(
 
 **Production Recommendations**:
 ```python
-# Standard (balanced)
+# Standard (balanced): what KATO creates
 m=16
-ef_construct=100
+ef_construct=128
 
 # High accuracy (slower)
 m=32

@@ -105,6 +105,7 @@ set, as an environment variable or in a `KATO_CONFIG_FILE` `learning` or
 | `PERSISTENCE` | Node: `max_persistence` (1-100, default 5) |
 | `SORT_SYMBOLS` | Node: `sort_symbols` (default true) |
 | `INDEXER_TYPE` | Not a setting: a node stores its vectors in its Qdrant collection and matches them by nearest-neighbour search |
+| `KATO_VECTOR_DIM` | Not a setting: the first vector a node receives sets its dimension, 1 to 65,536 |
 
 ## Performance Configuration
 
@@ -173,11 +174,15 @@ Read by `kato/config/vectordb_config.py`.
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `KATO_VECTOR_DB_BACKEND` | string | `qdrant` | Vector database backend. Only `qdrant` is supported; any other value stops KATO at startup |
-| `KATO_VECTOR_DIM` | integer | auto | Embedding dimensionality (auto-detected when unset) |
 | `KATO_SIMILARITY_METRIC` | string | `euclidean` | Similarity metric for vector search |
 | `KATO_QUANTIZATION_ENABLED` | boolean | `false` | Enable Qdrant quantization |
 | `KATO_QUANTIZATION_TYPE` | string | `scalar` | Quantization type (scalar, product, binary) |
-| `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file (overrides the env-derived config) |
+| `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file (overrides the env-derived config). A file that sets `index` or `vector_dim` stops KATO at startup: neither is read |
+
+A node's vector dimension is not a setting: the first vector a node receives
+sets it, from 1 to 65,536. KATO refuses to start while `KATO_VECTOR_DIM` is
+set. Every node's Qdrant collection is created with HNSW `m=16`,
+`ef_construct=128` and `full_scan_threshold=10000`.
 
 ## Session-Level Configuration (not environment variables)
 

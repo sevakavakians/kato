@@ -190,12 +190,12 @@ def test_create_and_update_refuse_node_and_server_values(key, value):
     created = requests.post(f"{base_url}/sessions", json={
         "node_id": f"test_{uuid.uuid4().hex[:8]}", "config": {key: value}, "ttl_seconds": 60})
     assert created.status_code == 400, created.text
-    assert key in created.json()["detail"]["validation_errors"]
+    assert key in created.json()["error"]["context"]["validation_errors"]
 
     session_id = _create_session(base_url)
     try:
         updated = requests.post(f"{base_url}/sessions/{session_id}/config", json={"config": {key: value}})
         assert updated.status_code == 400, updated.text
-        assert key in updated.json()["detail"]["validation_errors"]
+        assert key in updated.json()["error"]["context"]["validation_errors"]
     finally:
         requests.delete(f"{base_url}/sessions/{session_id}")

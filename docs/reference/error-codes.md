@@ -16,6 +16,7 @@ HTTP status codes and error responses in KATO API.
 |------|--------|---------------|
 | 400 | Bad Request | Invalid configuration value, vector dimension mismatch, learn with an empty STM |
 | 404 | Not Found | Session expired/not found, pattern not found, unknown path |
+| 405 | Method Not Allowed | The path exists, the method does not (`METHOD_NOT_ALLOWED`) |
 | 409 | Conflict | Learning a pattern that is retired on the node (`RETIRED_PATTERN`) |
 | 422 | Unprocessable Entity | Request body fails validation: a wrong type, a malformed vector |
 
@@ -28,57 +29,29 @@ HTTP status codes and error responses in KATO API.
 
 ## Error Response Format
 
-Errors do not share one body. There are five shapes; a client tells them apart
-by the top-level key (`detail` or `error`) and, for `detail`, by its type.
-
-| Shape | Used for |
-|-------|----------|
-| `{"detail": "<message>"}` | Empty STM (400), pattern not found (404), `GET /sessions/{session_id}` for an unknown session (404), unknown path (404) |
-| `{"detail": {...}}` | Vector dimension mismatch (400), configuration validation (400) |
-| `{"detail": [...]}` | Request validation (422) |
-| `{"error": {"code": "SESSION_NOT_FOUND", ...}}` | Unknown or expired session on every other `/sessions/{session_id}` path (404) |
-| `{"error": {"type", "code", "message", "recoverable", "context", ...}}` | KATO errors: `RETIRED_PATTERN` (409), `STORAGE_ERROR` (503), `DATA_CONSISTENCY_ERROR` (500) and the others |
-
-### Message
-
-```json
-{
-  "detail": "Cannot learn from empty STM"
-}
-```
-
-### Vector Dimension Error (400)
-
-```json
-{
-  "detail": {
-    "error": "VectorDimensionError",
-    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
-    "expected_dimension": 768,
-    "actual_dimension": 512,
-    "vector_name": null
-  }
-}
-```
-
-### Session Not Found (404)
+Every error has one body:
 
 ```json
 {
   "error": {
     "code": "SESSION_NOT_FOUND",
     "message": "Session session-abc123... not found or expired",
-    "session_id": "session-abc123..."
+    "context": {"session_id": "session-abc123..."}
   }
 }
 ```
 
-### KATO Error
+- `code` is a stable, machine-readable string. Branch on it, not on `message`.
+- `message` says what went wrong, for a person.
+- `context` is an object naming what the error is about. It is `{}` when there
+  is nothing more to say.
 
-`type` is the exception class and `code` its machine-readable code.
-`recoverable` says whether repeating the request can succeed, `context` names
-what failed, and `timestamp` is when, in Unix seconds. Some errors add
-`recovery_suggestions`.
+KATO's own errors (`STORAGE_ERROR`, `RETIRED_PATTERN`, `DATA_CONSISTENCY_ERROR`
+and the others) add members alongside:
+- `type`: the exception class;
+- `recoverable`: whether repeating the request can succeed;
+- `timestamp`: when, in Unix seconds;
+- `recovery_suggestions`, for some of them: what to do next.
 
 ```json
 {
@@ -105,6 +78,22 @@ what failed, and `timestamp` is when, in Unix seconds. Some errors add
 }
 ```
 
+### Codes
+
+| Code | Status | Meaning | `context` |
+|------|--------|---------|-----------|
+| `SESSION_NOT_FOUND` | 404 | The session does not exist or expired, on every `/sessions/{session_id}` path | `session_id`; `persisted` when the session expired during a request that stored something |
+| `BAD_REQUEST` | 400 | The request cannot be served as sent, for example a learn with an empty STM | `{}` |
+| `INVALID_CONFIGURATION` | 400 | A session configuration value is invalid or not a session setting | `validation_errors`: setting -> reason |
+| `VECTOR_DIMENSION_ERROR` | 400 | A vector's dimension differs from the node's | `expected_dimension`, `actual_dimension`, `vector_name`; `observation_index` in an observe-sequence |
+| `VALIDATION_ERROR` | 422 | The request fails validation: a wrong type, a missing field, a malformed vector | `validation_errors`: a list of `loc`, `field`, `message`, `type`, `input` |
+| `NOT_FOUND` | 404 | No such pattern, metric or path | `{}` |
+| `METHOD_NOT_ALLOWED` | 405 | The path exists, the method does not | `{}` |
+| `RETIRED_PATTERN` | 409 | Learning a pattern that is retired on the node | `pattern_name`, `kb_id` |
+| `STORAGE_ERROR` | 503 | Redis, ClickHouse or Qdrant could not answer, or Redis is full; safe to repeat | `storage_type`, `operation`, `resource_id` |
+| `DATA_CONSISTENCY_ERROR` | 500 | Part of the request took effect; do not repeat it unchanged | `persisted`, `safe_recovery` |
+| `INTERNAL_ERROR` | 500 | An unexpected server error | `exception_type` |
+
 ## Common Errors
 
 ### Session Expired
@@ -113,19 +102,18 @@ what failed, and `timestamp` is when, in Unix seconds. Some errors add
 
 **Cause**: Session TTL expired or manually deleted
 
-**Response**: on every session path except `GET /sessions/{session_id}`:
+**Response** (on every session path, `GET /sessions/{session_id}` included):
 
 ```json
 {
   "error": {
     "code": "SESSION_NOT_FOUND",
     "message": "Session {session_id} not found or expired",
-    "session_id": "{session_id}"
+    "context": {"session_id": "{session_id}"}
   }
 }
 ```
 
-`GET /sessions/{session_id}` answers `{"detail": "Session {session_id} not found or expired"}`.
 `GET /sessions/{session_id}/exists` is not an error: it answers `200` with
 `"exists": false`.
 
@@ -141,7 +129,11 @@ what failed, and `timestamp` is when, in Unix seconds. Some errors add
 
 ```json
 {
-  "detail": "Cannot learn from empty STM"
+  "error": {
+    "code": "BAD_REQUEST",
+    "message": "Cannot learn from empty STM",
+    "context": {}
+  }
 }
 ```
 
@@ -160,15 +152,20 @@ an empty or larger vector is a [malformed vector](#malformed-vector) (422).
 
 ```json
 {
-  "detail": {
-    "error": "VectorDimensionError",
-    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
-    "expected_dimension": 768,
-    "actual_dimension": 512,
-    "vector_name": null
+  "error": {
+    "code": "VECTOR_DIMENSION_ERROR",
+    "message": "Vector dimension mismatch: this node's vectors have 768 dimensions, got 512",
+    "context": {
+      "expected_dimension": 768,
+      "actual_dimension": 512,
+      "vector_name": null
+    }
   }
 }
 ```
+
+In an observe-sequence, `context.observation_index` is the observation that
+held the vector.
 
 **Solution**: Send vectors of one dimension to each node (one embedding model per
 node). For vectors of another dimension, use another node.
@@ -181,19 +178,25 @@ node). For vectors of another dimension, use another node.
 or holds something other than numbers. The request is refused before anything
 runs: in an observe-sequence, none of its observations is processed.
 
-**Response** (FastAPI's request-validation body; `loc` names the vector):
+**Response** (a request validation error; `loc` names the vector):
 
 ```json
 {
-  "detail": [
-    {
-      "type": "too_short",
-      "loc": ["body", "vectors", 0],
-      "msg": "List should have at least 1 item after validation, not 0",
-      "input": [],
-      "ctx": {"field_type": "List", "min_length": 1, "actual_length": 0}
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "context": {
+      "validation_errors": [
+        {
+          "loc": ["body", "vectors", 0],
+          "field": "body.vectors.0",
+          "message": "List should have at least 1 item after validation, not 0",
+          "type": "too_short",
+          "input": []
+        }
+      ]
     }
-  ]
+  }
 }
 ```
 
@@ -205,21 +208,29 @@ In an observe-sequence, `loc` is `["body", "observations", i, "vectors", j]`.
 
 **Code**: 422
 
-**Cause**: A field of the request body has the wrong type or is missing, for
+**Cause**: A field of the request has the wrong type or is missing, for
 example `"strings": "hello"` instead of a list
 
-**Response** (one entry per problem; `loc` names the field):
+**Response** (one entry per problem; `loc` names the field, `field` is the
+same, dotted):
 
 ```json
 {
-  "detail": [
-    {
-      "type": "list_type",
-      "loc": ["body", "strings"],
-      "msg": "Input should be a valid list",
-      "input": "hello"
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "context": {
+      "validation_errors": [
+        {
+          "loc": ["body", "strings"],
+          "field": "body.strings",
+          "message": "Input should be a valid list",
+          "type": "list_type",
+          "input": "hello"
+        }
+      ]
     }
-  ]
+  }
 }
 ```
 
@@ -235,7 +246,11 @@ example `"strings": "hello"` instead of a list
 
 ```json
 {
-  "detail": "Pattern PTRN|abc123... not found"
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Pattern PTRN|abc123... not found",
+    "context": {}
+  }
 }
 ```
 
@@ -279,10 +294,13 @@ example `"strings": "hello"` instead of a list
 
 ```json
 {
-  "detail": {
-    "error": "Configuration validation failed",
-    "validation_errors": {
-      "recall_threshold": "Must be a number greater than 0.0 and at most 1.0. A threshold of 0 accepts every pattern regardless of similarity and is never a useful setting."
+  "error": {
+    "code": "INVALID_CONFIGURATION",
+    "message": "Configuration validation failed",
+    "context": {
+      "validation_errors": {
+        "recall_threshold": "Must be a number greater than 0.0 and at most 1.0. A threshold of 0 accepts every pattern regardless of similarity and is never a useful setting."
+      }
     }
   }
 }
@@ -294,11 +312,11 @@ example `"strings": "hello"` instead of a list
 
 **Code**: 503
 
-**Cause**: Redis, ClickHouse or Qdrant could not answer. Nothing durable
-happened, or the operation is safe to repeat.
+**Cause**: Redis, ClickHouse or Qdrant could not answer, or Redis is full and
+refuses writes. Nothing durable happened, or the operation is safe to repeat.
 
-**Response**: a [KATO error](#kato-error) with `code` `STORAGE_ERROR`;
-`context.storage_type` names the store.
+**Response**: a KATO error with `code` `STORAGE_ERROR`; `context.storage_type`
+names the store.
 
 **Solution**: Repeat the same request
 
@@ -311,17 +329,9 @@ import requests
 
 
 def kato_error(response):
-    """Return (code, message) for any of KATO's error bodies."""
-    body = response.json()
-    if "error" in body:                  # KATO error, or SESSION_NOT_FOUND
-        return body["error"].get("code"), body["error"].get("message")
-    detail = body.get("detail")
-    if isinstance(detail, list):         # 422 request validation
-        return "VALIDATION_ERROR", "; ".join(
-            f"{'.'.join(map(str, item['loc']))}: {item['msg']}" for item in detail)
-    if isinstance(detail, dict):         # vector dimension, configuration
-        return detail.get("error"), detail.get("message") or detail.get("validation_errors")
-    return None, detail                  # a plain message
+    """(code, message, context) of a KATO error response."""
+    error = response.json()["error"]
+    return error["code"], error["message"], error["context"]
 
 
 response = requests.post(
@@ -330,34 +340,22 @@ response = requests.post(
 )
 if response.ok:
     data = response.json()
-elif response.status_code == 404:
-    # Session expired - create new one
-    session = create_session()
-elif response.status_code == 503:
-    # A store could not answer: safe to repeat
-    response = requests.post(
-        f"http://localhost:8000/sessions/{session_id}/observe",
-        json={"strings": ["hello"]}
-    )
 else:
-    code, message = kato_error(response)
-    raise RuntimeError(f"{response.status_code} {code}: {message}")
+    code, message, context = kato_error(response)
+    if code == "SESSION_NOT_FOUND":
+        session = create_session()          # expired: start a new one
+    elif code == "STORAGE_ERROR":
+        response = requests.post(           # a store could not answer: safe to repeat
+            f"http://localhost:8000/sessions/{session_id}/observe",
+            json={"strings": ["hello"]}
+        )
+    else:
+        raise RuntimeError(f"{response.status_code} {code}: {message} {context}")
 ```
 
 ### JavaScript
 
 ```javascript
-function errorMessage(body) {
-  if (body.error) return body.error.message;          // KATO error, SESSION_NOT_FOUND
-  if (Array.isArray(body.detail)) {                   // 422 request validation
-    return body.detail.map(d => `${d.loc.join('.')}: ${d.msg}`).join('; ');
-  }
-  if (body.detail && typeof body.detail === 'object') {
-    return body.detail.message ?? JSON.stringify(body.detail.validation_errors);
-  }
-  return body.detail;                                 // a plain message
-}
-
 try {
   const response = await fetch(
     `http://localhost:8000/sessions/${sessionId}/observe`,
@@ -369,14 +367,13 @@ try {
   );
 
   if (!response.ok) {
-    const body = await response.json();
+    const {error} = await response.json();
 
-    if (response.status === 404) {
-      // Session expired
+    if (error.code === 'SESSION_NOT_FOUND') {
       const newSession = await createSession();
       return retryObserve(newSession.session_id);
     }
-    throw new Error(`${response.status}: ${errorMessage(body)}`);
+    throw new Error(`${response.status} ${error.code}: ${error.message}`);
   }
 
   return await response.json();

@@ -614,7 +614,7 @@ class TestSessionErrorHandling:
                 resp = await client.post('/sessions', json={
                     'node_id': f'test_ttl_limit_{uuid.uuid4().hex[:8]}', 'ttl_seconds': ttl})
                 assert resp.status_code == 422, (ttl, resp.text)
-                assert ['body', 'ttl_seconds'] in [e['loc'] for e in resp.json()['detail']], resp.text
+                assert ['body', 'ttl_seconds'] in [e['loc'] for e in resp.json()['error']['context']['validation_errors']], resp.text
 
             session = await kato_client.create_session(ttl_seconds=SESSION_TTL_MAX)
             try:
@@ -623,7 +623,7 @@ class TestSessionErrorHandling:
                 resp = await client.post(f"/sessions/{session['session_id']}/extend",
                                          params={'ttl_seconds': SESSION_TTL_MAX + 1})
                 assert resp.status_code == 422, resp.text
-                assert ['query', 'ttl_seconds'] in [e['loc'] for e in resp.json()['detail']], resp.text
+                assert ['query', 'ttl_seconds'] in [e['loc'] for e in resp.json()['error']['context']['validation_errors']], resp.text
             finally:
                 await kato_client.delete_session(session['session_id'])
 

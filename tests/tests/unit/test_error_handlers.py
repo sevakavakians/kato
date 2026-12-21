@@ -119,20 +119,14 @@ def test_kato_exceptions_map_to_their_status(path, expected_status, expected_cod
     assert body["error"]["code"] == expected_code
 
 
-def test_http_exception_keeps_fastapi_default_shape():
-    """HTTPException responses stay flat ``{"detail": ...}``.
-
-    ``setup_error_handlers`` deliberately leaves HTTPException and
-    RequestValidationError on FastAPI's defaults: route handlers raise
-    HTTPException throughout the codebase and clients depend on that shape.
-    Taking them over is an API-visible change and is opt-in via
-    ``include_http_handlers=True``.
-    """
+def test_http_exception_has_the_one_error_shape():
+    """An HTTPException answers ``{"error": {"code", "message", "context"}}``
+    like every other error (item 114): its code follows the status."""
     with TestClient(_app_with_handlers(), raise_server_exceptions=False) as client:
         response = client.get("/http-404")
 
     assert response.status_code == 404
-    assert response.json() == {"detail": "plain not found"}
+    assert response.json() == {"error": {"code": "NOT_FOUND", "message": "plain not found", "context": {}}}
 
 
 def test_unexpected_exception_does_not_leak_detail():
@@ -147,20 +141,34 @@ def test_unexpected_exception_does_not_leak_detail():
         body["error"]["message"] == "An unexpected error occurred"
 
 
-def test_opt_in_http_handlers_change_the_shape():
-    """include_http_handlers=True switches HTTPException to the structured envelope."""
+def test_a_structured_detail_names_its_code_and_context():
+    """A dict detail gives its own code and message; the rest is the context."""
     app = FastAPI()
-    setup_error_handlers(app, include_http_handlers=True)
+    setup_error_handlers(app)
 
-    @app.get("/http-404")
-    async def http_404():
-        raise HTTPException(status_code=404, detail="plain not found")
+    @app.get("/config-400")
+    async def config_400():
+        raise HTTPException(status_code=400, detail={
+            "code": "INVALID_CONFIGURATION", "message": "Configuration validation failed",
+            "validation_errors": {"recall_threshold": "too high"}})
 
     with TestClient(app, raise_server_exceptions=False) as client:
-        response = client.get("/http-404")
+        response = client.get("/config-400")
 
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "NOT_FOUND"
+    assert response.status_code == 400
+    assert response.json() == {"error": {
+        "code": "INVALID_CONFIGURATION", "message": "Configuration validation failed",
+        "context": {"validation_errors": {"recall_threshold": "too high"}}}}
+
+
+def test_starlette_errors_have_the_one_error_shape():
+    """An unknown path and a wrong method, which Starlette raises itself."""
+    with TestClient(_app_with_handlers(), raise_server_exceptions=False) as client:
+        missing = client.get("/no/such/path")
+        wrong = client.delete("/http-404")
+
+    assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOUND"
+    assert wrong.status_code == 405 and wrong.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
 
 
 def _recorded_requests(path: str) -> dict:

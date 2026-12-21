@@ -63,9 +63,9 @@ def _collection_dimension(live_stack, kb_id: str) -> int | None:
 
 
 def _refused_field(resp) -> list:
-    """Where a 422 says the request is wrong: FastAPI's {"detail": [{"loc": ...}]},
+    """Where a 422 says the request is wrong: its one validation error's `loc`,
     the same body as for any other malformed vector."""
-    (error,) = resp.json()["detail"]
+    (error,) = resp.json()["error"]["context"]["validation_errors"]
     return error["loc"]
 
 
@@ -144,9 +144,9 @@ def test_second_dimension_is_refused_in_one_session(live_stack):
     resp = s.observe(["ten"], vectors=[_vec(10)])
     expect_fixed(BUG, resp.status_code == 400,
                  f"a 10-dimension vector after a 4-dimension one was answered {resp.status_code}, not 400")
-    detail = resp.json()["detail"]
-    assert detail["error"] == "VectorDimensionError"
-    assert (detail["expected_dimension"], detail["actual_dimension"]) == (4, 10)
+    err = resp.json()["error"]
+    assert err["code"] == "VECTOR_DIMENSION_ERROR"
+    assert (err["context"]["expected_dimension"], err["context"]["actual_dimension"]) == (4, 10)
     assert s.observe(["four again"], vectors=[_vec(4, seed=0.9)]).status_code == 200
 
 
@@ -190,7 +190,7 @@ def test_second_dimension_is_refused_mid_sequence(live_stack):
                          {"strings": ["b"], "vectors": [_vec(10)]}])
     expect_fixed(BUG, resp.status_code == 400,
                  f"a sequence of a 4- then a 10-dimension vector was answered {resp.status_code}, not 400")
-    assert resp.json()["detail"]["observation_index"] == 1
+    assert resp.json()["error"]["context"]["observation_index"] == 1
 
 
 def test_every_vector_a_learned_pattern_names_is_stored(live_stack):
@@ -263,7 +263,7 @@ def test_clear_all_frees_the_dimension_of_a_node_that_never_learned(live_stack):
     expect_fixed(BUG, resp.status_code == 400,
                  f"after clear-all and a 10-dimension vector, a 4-dimension one was answered "
                  f"{resp.status_code}, not 400")
-    assert resp.json()["detail"]["expected_dimension"] == 10
+    assert resp.json()["error"]["context"]["expected_dimension"] == 10
 
 
 def test_a_learned_node_keeps_its_dimension_through_clear_all(live_stack):
@@ -274,4 +274,4 @@ def test_a_learned_node_keeps_its_dimension_through_clear_all(live_stack):
     assert cleared.status_code == 200, cleared.text
     resp = s.observe(["ten"], vectors=[_vec(10)])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"]["expected_dimension"] == 4
+    assert resp.json()["error"]["context"]["expected_dimension"] == 4

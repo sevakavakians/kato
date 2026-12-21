@@ -341,9 +341,9 @@ def test_vector_of_another_dimension_is_rejected(kato_fixture):
 
     response = exc_info.value.response
     assert response.status_code == 400
-    detail = response.json()['detail']
-    assert detail['error'] == 'VectorDimensionError'
-    assert (detail['expected_dimension'], detail['actual_dimension']) == (4, 1000)
+    err = response.json()['error']
+    assert err['code'] == 'VECTOR_DIMENSION_ERROR'
+    assert (err['context']['expected_dimension'], err['context']['actual_dimension']) == (4, 1000)
 
 
 def test_empty_vector_is_rejected(kato_fixture):

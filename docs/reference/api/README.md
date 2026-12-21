@@ -138,9 +138,8 @@ Content-Type: application/json
 Successful responses (2xx) are JSON whose fields depend on the endpoint; each
 endpoint's page shows its body. (`GET /metrics-prom` answers Prometheus text.)
 
-Error responses (4xx/5xx) come in five shapes, told apart by the top-level key
-(`error` or `detail`) and, for `detail`, by its type: see
-[Error Response Format](../error-codes.md#error-response-format).
+Error responses (4xx/5xx) have one shape, `{"error": {"code", "message",
+"context"}}`: see [Error Response Format](../error-codes.md#error-response-format).
 
 ## Common HTTP Status Codes
 
@@ -239,27 +238,28 @@ See [../error-codes.md](../error-codes.md) for complete error reference.
 
 ### Common Errors
 
-**Session Not Found (404)**, on a `/sessions/{session_id}/...` path:
+**Session Not Found (404)**, on every session path:
 ```json
 {
   "error": {
     "code": "SESSION_NOT_FOUND",
     "message": "Session {session_id} not found or expired",
-    "session_id": "{session_id}"
+    "context": {"session_id": "{session_id}"}
   }
 }
 ```
-`GET /sessions/{session_id}` itself answers `{"detail": "Session {session_id} not found or expired"}`.
 
 **Vector Dimension Mismatch (400)**:
 ```json
 {
-  "detail": {
-    "error": "VectorDimensionError",
-    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
-    "expected_dimension": 768,
-    "actual_dimension": 512,
-    "vector_name": null
+  "error": {
+    "code": "VECTOR_DIMENSION_ERROR",
+    "message": "Vector dimension mismatch: this node's vectors have 768 dimensions, got 512",
+    "context": {
+      "expected_dimension": 768,
+      "actual_dimension": 512,
+      "vector_name": null
+    }
   }
 }
 ```
@@ -267,7 +267,11 @@ See [../error-codes.md](../error-codes.md) for complete error reference.
 **Empty STM (400)**:
 ```json
 {
-  "detail": "Cannot learn from empty STM"
+  "error": {
+    "code": "BAD_REQUEST",
+    "message": "Cannot learn from empty STM",
+    "context": {}
+  }
 }
 ```
 

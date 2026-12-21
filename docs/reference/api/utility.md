@@ -71,7 +71,7 @@ GET /pattern/{pattern_id}?node_id={node_id}
 
 **Errors**:
 - `404 Not Found`: the node has no pattern of that name.
-  `{"detail": "Pattern afd6d60dae412df84351dde7ecfd8c223ddc3557 not found"}`
+  `NOT_FOUND`, with the message `"Pattern afd6d60dae412df84351dde7ecfd8c223ddc3557 not found"`
   (the name as it was sent)
 - `503 Service Unavailable` (`STORAGE_ERROR`): ClickHouse or Redis could not
   read the pattern, its emotives and metadata, its frequency or its retirement

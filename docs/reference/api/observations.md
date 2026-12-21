@@ -75,12 +75,14 @@ POST /sessions/{session_id}/observe
 
 ```json
 {
-  "detail": {
-    "error": "VectorDimensionError",
-    "message": "VECTOR_DIMENSION_ERROR: Vector dimension mismatch: this node's vectors have 768 dimensions, got 512 | Context: {'expected_dimension': 768, 'actual_dimension': 512}",
-    "expected_dimension": 768,
-    "actual_dimension": 512,
-    "vector_name": null
+  "error": {
+    "code": "VECTOR_DIMENSION_ERROR",
+    "message": "Vector dimension mismatch: this node's vectors have 768 dimensions, got 512",
+    "context": {
+      "expected_dimension": 768,
+      "actual_dimension": 512,
+      "vector_name": null
+    }
   }
 }
 ```

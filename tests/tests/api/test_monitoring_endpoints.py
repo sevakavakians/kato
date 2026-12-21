@@ -183,7 +183,7 @@ class TestMonitoringEndpoints:
 
         if response.status_code == 404:
             data = response.json()
-            assert "detail" in data
+            assert data["error"]["code"] == "NOT_FOUND"
 
     def test_session_placeholder_endpoint(self):
         """Test current session creation placeholder"""

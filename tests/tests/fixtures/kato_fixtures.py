@@ -308,7 +308,7 @@ class KATOFastAPIFixture:
             # Check if it's due to insufficient data
             try:
                 error_data = response.json()
-                detail = error_data.get('detail', '').lower()
+                detail = error_data.get('error', {}).get('message', '').lower()
                 if 'insufficient' in detail or \
                    'at least' in detail or \
                    'empty stm' in detail or \

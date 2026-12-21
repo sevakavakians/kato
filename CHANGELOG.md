@@ -116,6 +116,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     an unknown metric name is a 404 listing the known ones.
   - `performance.error_rate` covers the last 5 minutes;
     `error_rate_total` covers all time.
+- **Every error has one body: `{"error": {"code", "message", "context"}}`.**
+  Errors came in five shapes: a `{"detail": "<message>"}` string, a
+  `{"detail": {...}}` object, FastAPI's `{"detail": [...]}` list for 422s, the
+  session middleware's `{"error": {..., "session_id"}}` and KATO's own
+  envelope, so an unknown session alone answered two ways. Now `code` is a
+  stable string to branch on, `message` is for a person and `context` (an
+  object, `{}` when empty) names what the error is about; KATO's own errors
+  add `type`, `recoverable`, `timestamp` and, for some, `recovery_suggestions`.
+  - An unknown or expired session is `SESSION_NOT_FOUND` with
+    `context.session_id` on every session path, `GET /sessions/{session_id}`
+    included.
+  - Request validation (422) is `VALIDATION_ERROR`; `context.validation_errors`
+    lists `loc`, `field`, `message`, `type` and `input` per problem.
+  - An invalid session configuration (400) is `INVALID_CONFIGURATION` with
+    `context.validation_errors`; a vector of another dimension (400) is
+    `VECTOR_DIMENSION_ERROR` with `expected_dimension`, `actual_dimension` and
+    `vector_name` (and `observation_index` in an observe-sequence) in
+    `context`, and a message without the code and context appended.
+  - Every other error's code follows its status: `BAD_REQUEST`, `NOT_FOUND`,
+    `METHOD_NOT_ALLOWED`, `INTERNAL_ERROR` and so on. The generic 500 no
+    longer has a `details` member.
+  - `setup_error_handlers` has no `include_http_handlers` switch: the
+    handlers for HTTP errors and request validation are always on.
+  - The reference client (`examples/python-client.py`) recognises a session
+    404 in the new body, and still in the bodies of servers before 9.0.
 - **A full Redis refuses writes instead of evicting.** `config/redis.conf`
   now sets `maxmemory-policy noeviction` (was `allkeys-lru`). Under
   `allkeys-lru` a full Redis evicted keys of any kind without an error: in a
@@ -165,6 +190,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on each node after the upgrade with
   `POST /sessions/{session_id}/node-config` `{"max_persistence": N}`; nodes
   that leave it unset use 5.
+- **Error bodies**: clients that read `detail` read `error` instead:
+  `error.message` for the text, `error.code` to branch on, `error.context`
+  for the details (`validation_errors`, `expected_dimension`, `session_id`).
+  A client that branched on the top-level key no longer needs to.
 - **Redis**: a Redis started from `config/redis.conf` uses `noeviction` from
   its next start. Size `maxmemory` with headroom, because a full Redis now
   stops learning (503s) instead of silently dropping data. A Redis you run

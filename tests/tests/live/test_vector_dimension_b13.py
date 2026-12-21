@@ -31,7 +31,7 @@ def test_a_vector_of_another_dimension_is_rejected(live_stack):
     resp = s.observe(["v3"], vectors=[_vec(512, 2)])
     expect_fixed("B13", resp.status_code == 400,
                  f"a 512-dimension vector on a 768-dimension node answered {resp.status_code}")
-    detail = resp.json().get("detail", {})
+    detail = resp.json().get("error", {}).get("context", {})
     assert detail.get("expected_dimension") == 768 and detail.get("actual_dimension") == 512, detail
     assert _staged(live_stack, s.kb_id) == staged_before, "the rejected vector was staged"
 

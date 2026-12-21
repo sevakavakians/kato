@@ -4524,3 +4524,17 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-21 12:53 EST
 - Item 92 (DECISION-091) recorded IMPLEMENTED AND VERIFIED (commits d948b30, 5aba2fe, a199eb0, a90af76; red->green DRAIN-92, equivalence 0 differences, full suite 1763 passed with the known test_many_concurrent_sessions flake, live suite 302 passed; evidence and the drain-redundancy observation in DECISIONS.md); PR to be opened stacked on #84, awaiting owner merge approval; no release. Item 114 (DECISION-092) set as the next task, not started. Docs only, no git.
 **Human Alert**: owner merge approval needed for the item 92 PR.
+
+## 2026-12-21 13:05 EST
+- Item 92: PR #85 opened (base fix/102-redis-noeviction, planning commit 87b1060); status updated in SESSION_STATE.md, DECISIONS.md (DECISION-091), SPRINT_BACKLOG.md.
+- Item 114 (DECISION-092) marked IN PROGRESS on fix/114-one-error-shape (stacked on fix/92-drain-off-event-loop); now the Current Task. Measured error shapes (live-test stack, code of fix/92) and the 10-point plan added to DECISION-092; breaking, no release (deferred 9.0.0).
+- Out-of-repo follow-ups recorded for the owner: kato-dashboard frontend (`response.data.detail`), kato-tutorials client, deferred kato-lm client update.
+**Human Alert**: owner merge approval needed for the PR stack #82, #83, #84, #85 (in order; #84 changes the deployment's Redis policy once main is pulled).
+
+## 2026-12-21 14:05 EST
+- PR #82 (item 115, DECISION-087) MERGED into main as 959aba4; item 115 CLOSED, DECISION-087 COMPLETE; no release (9.0.0). Branch deletion and retargeting #83 await the owner.
+- Item 112 / DECISION-088: PR #86 open (044ade9, correction 1239cf4); follow-ups and unfixed findings recorded.
+- Item 114 / DECISION-092 IMPLEMENTED AND VERIFIED (49c08bd, 31e7bd9, 75d554b, 5a300d4, 15a8f97); PR to be opened, stacked on #85; breaking, no release.
+- DECISION-090: test fault tightened in 71033f4; backlog item 121 raised to P2 with live evidence (reachable at Redis's exact limit).
+- Housekeeping for the owner: three leaked empty Redis volumes (4754c06023d1, e6a19e76689a, e07ecc6ae12a).
+**Human Alert**: owner merge approval needed for #83, #84, #85, #86 and the 114 PR; item 121 now P2 owner decision.

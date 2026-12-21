@@ -113,7 +113,10 @@ GET /patterns/count?node_id={node_id}&flush={flush}
 ```
 
 The count is of *unique* patterns. Re-learning an identical sequence increments
-that pattern's frequency rather than adding to this count.
+that pattern's frequency rather than adding to this count. It counts pattern
+names, so a pattern with a second stored row (see
+[database schema](../database-schema.md#patterns_data-main-pattern-storage))
+still counts once.
 
 Pass the bare node identifier: the service name is appended to form the storage
 `kb_id`, which is what the response echoes back (`user_alice` → `user_alice_kato`

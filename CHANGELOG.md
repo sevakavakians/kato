@@ -147,6 +147,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that leave it unset use 5.
 
 ### Fixed
+- **A pattern learned again after Redis lost it is not stored twice.** A learn
+  takes a pattern for new when Redis has no frequency for it. After a Redis
+  loss or an eviction, ClickHouse still held the pattern, and the learn wrote a
+  second, identical `patterns_data` row: `GET /patterns/count` then counted the
+  pattern twice, and `finalize-training` processed it twice. The learn now
+  checks ClickHouse first and writes no second row; the pattern's frequency
+  starts again at 1, as for every pattern Redis lost. If ClickHouse cannot
+  answer the check, the learn answers 503 and stores nothing. `GET
+  /patterns/count` and `finalize-training` count each pattern once, including
+  on a node that already holds a second row. An ordinary re-learn is unchanged:
+  it adds 1 to the frequency and writes no row.
 - **`GET /sessions/{id}/percept-data` reports the last observation's own
   emotives.** Its `strings`, `vectors` and `metadata` were the last
   observation's, but `emotives` was the average of every emotive the session

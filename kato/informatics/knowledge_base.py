@@ -273,24 +273,57 @@ class SuperKnowledgeBase:
                         self.redis_writer.release_new_pattern_claim(pattern_object.name)
                         raise
 
+                # The same holds for the pattern's own row. Redis can lose a
+                # frequency key (a Redis loss, an eviction) while ClickHouse
+                # keeps the row, and patterns_data is a plain MergeTree: it
+                # keeps a second, identical row, which GET /patterns/count and
+                # finalize-training then counted as a second pattern.
+                #
+                # The metadata row read above tells the two cases apart for
+                # free. Every learn writes it right after the pattern's row, so
+                # a pattern without one is new to ClickHouse too: the common
+                # case, and it costs no extra lookup. A pattern with one was
+                # stored before and Redis lost it: only then look for the row,
+                # by the whole sorting key. Strict, like the read above: a
+                # failed check must not read as "absent" and write the second
+                # row.
+                already_stored = False
+                if existing_meta:
+                    try:
+                        already_stored = self.clickhouse_writer.pattern_exists(
+                            pattern_object.name, pattern_object.length, strict=True)
+                    except StorageError:
+                        self.redis_writer.release_new_pattern_claim(pattern_object.name)
+                        raise
+
                 # Sole winner of the new-pattern race. Persist row + initial metadata.
-                try:
-                    self.clickhouse_writer.write_pattern(pattern_object)
-                except Exception as e:
-                    # The insert was refused, so nothing of this learn is stored
-                    # but the claim. Give the claim back and drop the row the
-                    # writer kept buffered: the answer is a 503 (retry), so the
-                    # retry must take this path again, and the row must not be
-                    # written later by another learn's flush on this worker
-                    # (patterns_data keeps duplicate rows).
-                    self.clickhouse_writer.discard_buffered(pattern_object.name)
-                    self.redis_writer.release_new_pattern_claim(pattern_object.name)
-                    raise StorageError(
-                        storage_type="clickhouse",
-                        operation="insert patterns_data",
-                        resource_id=self.id,
-                        message=f"Could not store pattern {pattern_object.name} in ClickHouse: {e}",
-                    ) from e
+                if already_stored:
+                    # Redis had not counted it, so the Redis side below still
+                    # runs as for a new pattern: its frequency starts again at
+                    # 1 and its symbol statistics are counted.
+                    logger.warning(
+                        "Pattern %s of %s is stored in ClickHouse but Redis had no "
+                        "frequency for it -- possible Redis data loss or eviction. "
+                        "Not writing a second row; its frequency restarts at 1.",
+                        pattern_object.name, self.id)
+                else:
+                    try:
+                        self.clickhouse_writer.write_pattern(pattern_object)
+                    except Exception as e:
+                        # The insert was refused, so nothing of this learn is stored
+                        # but the claim. Give the claim back and drop the row the
+                        # writer kept buffered: the answer is a 503 (retry), so the
+                        # retry must take this path again, and the row must not be
+                        # written later by another learn's flush on this worker
+                        # (patterns_data keeps duplicate rows).
+                        self.clickhouse_writer.discard_buffered(pattern_object.name)
+                        self.redis_writer.release_new_pattern_claim(pattern_object.name)
+                        raise StorageError(
+                            storage_type="clickhouse",
+                            operation="insert patterns_data",
+                            resource_id=self.id,
+                            message=f"Could not store pattern {pattern_object.name} in ClickHouse: {e}",
+                        ) from e
                 # NOTE: write_pattern uses server-side async_insert with
                 # wait_for_async_insert=0, so the patterns_data row may lag the
                 # call by up to async_insert_busy_timeout_ms before it is

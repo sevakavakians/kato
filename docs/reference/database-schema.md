@@ -12,6 +12,8 @@ Database: `kato`. Every pattern table is partitioned by `kb_id` for node isolati
 
 Engine: `MergeTree()`, partitioned by `kb_id`, ordered by `(kb_id, length, name)`, granularity 8192.
 
+One row per pattern. The engine keeps duplicate rows, and after a Redis loss or an eviction ClickHouse still holds the patterns Redis forgot. So when a learn takes a pattern for new (Redis has no frequency for it) but the pattern has a `patterns_metadata` row (every learn writes one), the learn looks for its `patterns_data` row by the sorting key and writes none if it is there. A pattern with no metadata row is new to ClickHouse too and is written without the lookup. A node can still hold a second, identical row of a pattern, written by an older KATO that did not check. Every reader counts names, not rows: predictions, `GET /patterns/count`, `finalize-training`, `scripts/rehydrate_redis.py` and `scripts/check_store_parity.py`; a purge deletes every row of the name.
+
 | Field | Type | Description | Example |
 |---|---|---|---|
 | `kb_id` | String | Knowledge base / node identifier (partition key) | `"node_weather_bot"` |

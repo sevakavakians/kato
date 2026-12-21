@@ -338,9 +338,12 @@ def test_rehydrate_counts_a_pattern_stored_twice_once(live_stack):
     node = new_node("test_s101")
     _teach(live_stack, node, [PATTERNS[0]])
     kb_id = live_stack.session(node).kb_id
-    # Learned again after a Redis loss, the pattern is claimed as new and written again.
-    _lose_redis(kb_id)
-    _teach(live_stack, node, [PATTERNS[0]])
+    # A second row of the pattern, as an older KATO wrote one when the pattern was
+    # learned again after a Redis loss (KATO no longer does: item 115).
+    live_stack.ch(
+        "INSERT INTO kato.patterns_data SELECT * FROM kato.patterns_data "
+        "WHERE kb_id = {kb:String} LIMIT 1", {"kb": kb_id})
+    live_stack.flush_async_inserts()
     assert live_stack.count("patterns_data", kb_id) == 2
 
     _lose_redis(kb_id)

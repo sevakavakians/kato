@@ -157,6 +157,10 @@ for the snapshot.
   frequency in Redis ...` for predictions
 - Retired patterns appear in predictions again
 - Emotives and metadata are still there (they are in ClickHouse)
+- KATO keeps learning. A pattern learned again before the recovery starts
+  again at frequency 1; ClickHouse already holds it, so the learn writes no
+  second row and logs `Pattern <name> of <kb_id> is stored in ClickHouse but
+  Redis had no frequency for it`
 
 **Recovery Steps**:
 
@@ -190,7 +194,8 @@ for the snapshot.
    and `--redis-url` for your deployment. It sets every frequency to 1 and
    rebuilds the symbol statistics (frequency, pattern-member frequency, the
    symbol-to-pattern index) and the global counters. A pattern stored twice in
-   ClickHouse (learned again after the loss, before the rehydrate) counts once.
+   ClickHouse counts once (an older KATO wrote a second row when a pattern was
+   learned again after a loss).
    It then moves the node's stats version, so every running worker reloads its
    symbol table: KATO can keep running meanwhile. It writes nothing else;
    emotives, metadata and the precomputed metrics are in ClickHouse and need

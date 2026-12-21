@@ -340,6 +340,22 @@ def pin_all_workers(base_url: str, n: int, attempts: int = 400) -> dict[int, Pin
     return pinned
 
 
+def pin_two_to_one_worker(base_url: str, attempts: int = 400) -> tuple[PinnedWorker, PinnedWorker]:
+    """Two connections served by the same worker: one can wait on a request
+    while the other asks that worker something else."""
+    opened: dict[int, PinnedWorker] = {}
+    try:
+        for _ in range(attempts):
+            worker = _open_pinned(base_url)
+            if worker.pid in opened:
+                return opened.pop(worker.pid), worker
+            opened[worker.pid] = worker
+        raise RuntimeError(f"no two connections reached one worker in {attempts} attempts")
+    finally:
+        for w in opened.values():
+            w.close()
+
+
 def canary(stack: LiveStack) -> None:
     """Observe, learn and predict on a fresh node; raise if KATO is not healthy."""
     s = stack.session(new_node("test_canary"))

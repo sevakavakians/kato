@@ -34,6 +34,8 @@ MOVED_SETTINGS = {
     'FUZZY_TOKEN_THRESHOLD': _SESSION.format(field='fuzzy_token_threshold'),
     'INDEXER_TYPE': ("not a setting: a node stores its vectors in its Qdrant collection "
                      "and matches them by nearest-neighbour search"),
+    'KATO_VECTOR_DIM': ("not a setting: the first vector a node receives sets its "
+                        "dimension, 1 to 65,536"),
 }
 
 

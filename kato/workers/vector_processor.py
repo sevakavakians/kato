@@ -15,6 +15,7 @@ from kato.config.session_config import (
     VALID_VECTOR_EVENT_MODES,
     VECTOR_EVENT_MODE_SELF_ONLY,
 )
+from kato.exceptions import StorageError
 from kato.representations.vector_object import VectorObject
 from kato.searches.vector_search_engine import VectorIndexer
 from kato.storage.vector_staging import vector_names_in
@@ -78,10 +79,18 @@ class VectorProcessor:
         or in an event this STM no longer holds, is not this learn's to index.
         Nearest-neighbour symbols are already in Qdrant and are not staged.
 
-        A vector that cannot be indexed stays staged, so the next learn that
-        names it retries. One that is neither staged nor indexed -- its staging
-        expired before the learn -- is logged as an error: the pattern is still
-        learned, but that symbol has no vector behind it.
+        The learn indexes its vectors before anything else is written, so a
+        vector Qdrant does not store stops it with a StorageError (503):
+        nothing is learned, the session keeps its STM, and the vector stays
+        staged, so the retry indexes it. The same holds when Qdrant cannot say
+        which vectors it already holds. One that is neither staged nor indexed
+        -- its staging expired before the learn -- cannot be recovered by a
+        retry: it is logged as an error, and the pattern is learned with that
+        symbol having no vector behind it.
+
+        Raises:
+            StorageError: Qdrant did not store a staged vector, or could not
+                be asked which vectors it holds.
         """
         names = vector_names_in(stm)
         if not names:
@@ -90,14 +99,35 @@ class VectorProcessor:
 
         staged = staging.fetch(names)
         if staged:
-            failed = set(self.vector_indexer.assignNewlyLearnedToWorkers(
-                list(staged.values())
-            ) or [])
+            try:
+                failed = set(self.vector_indexer.assignNewlyLearnedToWorkers(
+                    list(staged.values())
+                ) or [])
+            except Exception as error:
+                failed = set(staged)
+                logger.error(f"Indexing {len(staged)} vector(s) in Qdrant failed: {type(error).__name__}: {error}")
             staging.discard([name for name in staged if name not in failed])
+            if failed:
+                raise StorageError(
+                    storage_type="qdrant",
+                    operation="index_vectors",
+                    message=(f"Qdrant did not store {len(failed)} of this learn's {len(staged)} "
+                             f"vector(s), so nothing was learned. They stay staged: retry the learn."),
+                    context={"vectors_not_stored": sorted(failed)[:10]},
+                )
 
         unstaged = [name for name in names if name not in staged]
         if unstaged:
-            missing = set(unstaged) - set(self.vector_indexer.existing_names(unstaged))
+            try:
+                indexed = set(self.vector_indexer.existing_names(unstaged))
+            except Exception as error:
+                raise StorageError(
+                    storage_type="qdrant",
+                    operation="check_vectors",
+                    message=(f"Qdrant could not say which of this learn's {len(unstaged)} vector(s) "
+                             f"it holds, so nothing was learned: retry the learn."),
+                ) from error
+            missing = set(unstaged) - indexed
             if missing:
                 logger.error(
                     f"{len(missing)} vector(s) named in the learned STM are neither "

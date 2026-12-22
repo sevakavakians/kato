@@ -13,12 +13,14 @@ import sys
 from unittest.mock import Mock
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from fixtures.fake_redis import FakeRedis  # noqa: E402
 
 from kato.config.session_config import VECTOR_EVENT_MODE_SELF_ONLY  # noqa: E402
+from kato.exceptions import StorageError  # noqa: E402
 from kato.representations.vector_object import VectorObject  # noqa: E402
 from kato.storage.vector_staging import VectorStaging, vector_names_in  # noqa: E402
 from kato.workers.vector_processor import VectorProcessor  # noqa: E402
@@ -96,14 +98,38 @@ def test_staging_round_trips_dtype_so_the_name_still_matches():
         assert np.array_equal(restored.vector, array)
 
 
-def test_a_vector_that_fails_to_index_stays_staged_for_the_next_learn():
+def test_a_vector_that_fails_to_index_stops_the_learn_and_stays_staged():
+    """Item 126: a 503 the caller can retry, not a learn that loses the vector."""
     processor = make_processor()
     symbols = observe(processor, [1.0, 2.0, 3.0])
     processor.vector_indexer.assignNewlyLearnedToWorkers.return_value = symbols
 
-    processor.learn_from([symbols, ['label']])
+    with pytest.raises(StorageError) as refused:
+        processor.learn_from([symbols, ['label']])
+
+    assert refused.value.context['storage_type'] == 'qdrant'
+    assert list(processor.vector_staging.fetch(symbols)) == symbols
+
+
+def test_an_indexer_that_raises_stops_the_learn_and_keeps_the_vectors_staged():
+    processor = make_processor()
+    symbols = observe(processor, [1.0, 2.0, 3.0])
+    processor.vector_indexer.assignNewlyLearnedToWorkers.side_effect = ConnectionError("Qdrant is down")
+
+    with pytest.raises(StorageError):
+        processor.learn_from([symbols, ['label']])
 
     assert list(processor.vector_staging.fetch(symbols)) == symbols
+
+
+def test_a_failed_existence_check_stops_the_learn():
+    processor = make_processor()
+    processor.vector_indexer.existing_names.side_effect = ConnectionError("Qdrant is down")
+
+    with pytest.raises(StorageError) as refused:
+        processor.learn_from([['VCTR|' + 'c' * 40], ['label']])
+
+    assert refused.value.context['operation'] == 'check_vectors'
 
 
 def test_observe_extends_the_staged_vectors_of_the_stm():

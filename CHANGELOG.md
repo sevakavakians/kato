@@ -247,6 +247,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/operations/helm-grants.md`).
 
 ### Fixed
+- **A learn whose vector Qdrant cannot store is a 503.** With Qdrant down, a
+  learn holding a vector answered 200 "learned" while the vector stayed in
+  staging; unless a later learn named it before the staging expired, the
+  pattern kept a `VCTR|` symbol with no vector behind it, which similarity
+  search never finds. The learn (and an observe that auto-learns) now answers
+  `503 STORAGE_ERROR` with `storage_type` `qdrant` before anything is written:
+  the session keeps its STM, the vector stays staged, and the retry stores it.
 - **A stalled store holds only the request that is waiting for it.** The
   learn (manual and automatic), an observe's read of the node configuration,
   `GET /pattern/{id}`, `GET /patterns/count`, retire, un-retire, clear-all and

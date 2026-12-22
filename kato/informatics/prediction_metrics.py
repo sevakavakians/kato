@@ -345,8 +345,16 @@ def potential_terms(
     return dict(zip(POTENTIAL_WEIGHTS, _potential_term_values(prediction, observation, node), strict=False))
 
 
-def potential(prediction: Mapping[str, Any], observation: Observation, node: NodeStatistics) -> float:
+def potential(
+    prediction: Mapping[str, Any],
+    observation: Observation,
+    node: NodeStatistics,
+    weights: Sequence[float] | None = None,
+) -> float:
     """`potential`: the weighted sum of potential_terms, added in POTENTIAL_WEIGHTS order.
+
+    `weights` are a session's own (its `potential_weights`), one per term in
+    POTENTIAL_WEIGHTS order; None means the fitted POTENTIAL_WEIGHTS.
 
     The default ranking key. It is computed from the prediction's own fields
     and the node's counts, so it does not depend on which other candidates
@@ -354,7 +362,8 @@ def potential(prediction: Mapping[str, Any], observation: Observation, node: Nod
     unobserved future of a pattern grows.
     """
     score = 0.0
-    for weight, term in zip(_POTENTIAL_WEIGHT_VALUES, _potential_term_values(prediction, observation, node), strict=False):
+    weights = _POTENTIAL_WEIGHT_VALUES if weights is None else weights
+    for weight, term in zip(weights, _potential_term_values(prediction, observation, node), strict=True):
         score += weight * term
     return score
 
@@ -608,6 +617,7 @@ def score_ensemble(
     predictions: Sequence[dict[str, Any]],
     observation: Observation,
     node: NodeStatistics,
+    potential_weights: Sequence[float] | None = None,
 ) -> EnsembleScores:
     """Set the scores that need every candidate, and return the ensemble's own.
 
@@ -616,7 +626,8 @@ def score_ensemble(
     against. Sets `bayesian_prior`, `bayesian_likelihood`, `good_odds`,
     `potential`, `bayesian_posterior` and `predictive_information` on each, in
     place, and returns `future_potentials`, the chance posterior, `ends_here`
-    and the totals used.
+    and the totals used. `potential_weights` are the session's weights for
+    `potential` (None: the fitted POTENTIAL_WEIGHTS).
 
     Ranking and cutting to `max_predictions` come after this, never before: the
     posterior, `future_potentials` and `predictive_information` are sums over
@@ -634,7 +645,7 @@ def score_ensemble(
         prediction['bayesian_prior'] = prior
         prediction['bayesian_likelihood'] = evidence_bits
         prediction['good_odds'] = good_odds(prior, evidence_bits)
-        prediction['potential'] = potential(prediction, observation, node)
+        prediction['potential'] = potential(prediction, observation, node, potential_weights)
         odds_bits.append(prediction['good_odds'])
 
     order = _name_order(predictions)

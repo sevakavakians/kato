@@ -7,6 +7,7 @@ approach of having multiple Docker containers with different configurations.
 """
 
 import logging
+import math
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -63,7 +64,8 @@ CONFIG_KEYS = (
     'max_pattern_length', 'persistence', 'recall_threshold',
     'return_vector_search_results', 'max_predictions',
     'process_predictions',
-    'use_token_matching', 'fuzzy_token_threshold', 'stm_mode', 'rank_sort_algo', 'affinity_emotive',
+    'use_token_matching', 'fuzzy_token_threshold', 'stm_mode', 'rank_sort_algo', 'potential_weights',
+    'affinity_emotive',
     # Filter pipeline fields
     'filter_pipeline',
     'jaccard_threshold', 'jaccard_min_overlap',
@@ -71,6 +73,15 @@ CONFIG_KEYS = (
     'bloom_false_positive_rate', 'max_candidates_per_stage',
 )
 CONFIG_FIELDS = frozenset(CONFIG_KEYS)
+
+# The terms `potential` adds, in order: a session's `potential_weights` gives
+# one weight for each, in this order (kato/informatics/prediction_metrics.py,
+# POTENTIAL_WEIGHTS, holds the fitted defaults and the terms' definitions).
+POTENTIAL_TERMS = (
+    'snr', 'fragmentation', 'inverse_fragmentation', 'last_event_matched',
+    'last_event_share', 'recency_07', 'recency_09', 'tversky',
+    'cosine_idf_present', 'evidence_to_end', 'log_frequency',
+)
 
 # Keys a session configuration refuses, with where each is set. A node value
 # shapes what the node stores (event order and vector symbols are part of a
@@ -163,6 +174,14 @@ def config_value_errors(values: dict[str, Any]) -> dict[str, str]:
     check('rank_sort_algo', lambda v: isinstance(v, str) and v in VALID_RANK_SORT_ALGORITHMS,
           f'Must be one of: {", ".join(VALID_RANK_SORT_ALGORITHMS)}')
 
+    weights = values.get('potential_weights')
+    if weights is not None and not (
+            isinstance(weights, list) and len(weights) == len(POTENTIAL_TERMS)
+            and all(_is_number(w) and not isinstance(w, bool) and math.isfinite(w) for w in weights)):
+        errors['potential_weights'] = (
+            f'Must be a list of {len(POTENTIAL_TERMS)} finite numbers: the weights of '
+            f'{", ".join(POTENTIAL_TERMS)}, in that order')
+
     pipeline = values.get('filter_pipeline')
     if pipeline is not None:
         if not isinstance(pipeline, list) or not all(isinstance(v, str) for v in pipeline):
@@ -218,6 +237,9 @@ class SessionConfiguration:
     use_token_matching: bool | None = None  # Token-level vs character-level matching
     fuzzy_token_threshold: float | None = None  # 0.0-1.0 (fuzzy token matching threshold, 0=disabled)
     rank_sort_algo: str | None = None  # Ranking algorithm for predictions (e.g., 'potential', 'similarity')
+    # The weights `potential` gives its terms, one per POTENTIAL_TERMS entry in
+    # that order (None = the fitted defaults, prediction_metrics.POTENTIAL_WEIGHTS)
+    potential_weights: list[float] | None = None
     affinity_emotive: str | None = None  # Emotive name for affinity-weighted matching (None = disabled)
 
     # Filter Pipeline Configuration

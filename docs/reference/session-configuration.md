@@ -40,6 +40,7 @@ These shape what a node stores, so they are set per node with `POST /sessions/{s
 | `use_token_matching` | boolean | true\|false | true | Token-level (true) vs character-level (false) matching. Selects the algorithm only; character-level matching belongs on a node with `sort_symbols` false |
 | `fuzzy_token_threshold` | float | 0.0-1.0 | 0.0 | Fuzzy token matching threshold (0.0=disabled, exact matching only) |
 | `rank_sort_algo` | string | See below | potential | Prediction ranking metric |
+| `potential_weights` | list of 11 numbers | finite numbers | the fitted weights | The weights `potential` gives its eleven terms (see below) |
 
 ### Prediction Ranking
 
@@ -81,6 +82,19 @@ Which key to use when, measured on eight kinds of data: [Ranking Benchmark](rank
 {
   "rank_sort_algo": "similarity",
   "max_predictions": 10
+}
+```
+
+### Potential Weights
+
+`potential`, the default ranking key, is a weighted sum of eleven terms with weights fitted once offline. `potential_weights` replaces those weights for the session: a list of eleven finite numbers, one per term, in this order: `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency`. Any other value (another length, a string, a boolean, NaN or infinity) is a 400 naming `potential_weights`, on session create and on config update alike. `null` restores the fitted weights, and `GET /sessions/{session_id}/config` shows them when the session has none of its own.
+
+The weights also shape `future_potentials`, `ends_here` and `predictive_information`, which are computed from `e^potential` over the candidates. The terms and the fitted weights are described in [Predictive Potential Function](../research/potential-function.md#a-sessions-own-weights).
+
+**Example** (rank on frequency alone):
+```json
+{
+  "potential_weights": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
 }
 ```
 

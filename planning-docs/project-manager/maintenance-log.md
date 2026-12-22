@@ -4564,3 +4564,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Item 100 / DECISION-093 marked IMPLEMENTED AND VERIFIED (fix/100-retirements-durable, commits a5ad964, 946af1e, aa2c93b); PR to be opened stacked on #88, awaiting the owner's merge approval; no release. SESSION_STATE.md, DECISIONS.md, SPRINT_BACKLOG.md updated; no active implementation work.
 - Item 120 recurred: three more empty Redis volumes (88c8c512bb5a..., 7c36bccb0c53..., 89a59d91bbfe..., created 16:52 EST), left for the owner.
 - **Human Alert**: owner merge approval needed for #88 and the item 100 PR; Helm chart number; items 116-120 and 122-123 await decisions.
+
+## 2026-12-21 19:04 EST (merges of #88 and #89)
+- PR #88 (item 121, DECISION-094) MERGED into main as 1e21f27; PR #89 (item 100, DECISION-093) retargeted to main, then MERGED as 6e49eb1; both owner-approved; no release (deferred 9.0.0). Branch fix/121-learn-retry-safe deleted locally and on GitHub; fix/100-retirements-durable deleted locally and on GitHub at 19:04 EST (owner-approved); fix/114-one-error-shape deleted earlier today; main is the only branch left.
+- DECISIONS.md: DECISION-093 and DECISION-094 marked COMPLETE (merged), verification records kept. SPRINT_BACKLOG.md: items 100 and 121 marked DONE, CLOSED. SESSION_STATE.md: Current Task replaced (main at 6e49eb1, no open PRs from this work); prior task demoted.
+- 9.0.0 deployment note recorded: kato.retired_patterns is created at KATO startup and is in init.sql; the deployment runs 8.1.0, unchanged until 9.0.0 is deployed.
+- **Human Alert**: owner decisions pending: Helm chart number (recommended 0.2.0), items 116-120 and 122-123; remove leaked empty Docker volumes (item 120). Deferred: item 91 and the kato-lm client update.

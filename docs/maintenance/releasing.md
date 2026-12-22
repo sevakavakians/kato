@@ -189,6 +189,15 @@ If you need full control over the release process:
 # - charts/kato/Chart.yaml (appVersion)
 ```
 
+Then check the Helm chart's own `version` in `charts/kato/Chart.yaml`. Neither
+script changes it. Raise it by hand when anything under `charts/kato/`
+(templates, values, schema, scripts) changed since the chart was last
+published, following the bump rules in `charts/kato/COMPATIBILITY.md`. To see
+the published number, run `helm show chart oci://ghcr.io/sevakavakians/charts/kato`.
+A `v*` tag publishes the chart as `kato-<version>.tgz` under the number in
+`Chart.yaml`, so tagging without raising it publishes the changed chart again
+under the old number.
+
 ### Step 2: Update CHANGELOG
 
 Move `[Unreleased]` entries to new version section:
@@ -500,6 +509,7 @@ Copy this for each release:
 
 ### Release
 - [ ] Version bumped (pyproject.toml, __init__.py, Chart.yaml appVersion)
+- [ ] Chart.yaml `version` raised if `charts/kato/` changed since the chart was last published
 - [ ] Git tag created
 - [ ] Changes pushed to GitHub
 - [ ] Container built and pushed (linux/amd64 and linux/arm64)

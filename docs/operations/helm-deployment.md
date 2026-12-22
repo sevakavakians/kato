@@ -122,11 +122,11 @@ See [helm-grants.md](./helm-grants.md) for the exact ClickHouse/Redis/Qdrant gra
 
 ## Step 3 — Install
 
-From the OCI registry (recommended):
+From the OCI registry (recommended). `<chart-version>` is the chart's version. To see the latest, run `helm show chart oci://ghcr.io/sevakavakians/charts/kato` (it prints `version` and the KATO `appVersion`); see [COMPATIBILITY.md](../../charts/kato/COMPATIBILITY.md) for which chart runs which KATO release.
 
 ```bash
 helm install kato oci://ghcr.io/sevakavakians/charts/kato \
-  --version 0.1.0 \
+  --version <chart-version> \
   --namespace kato --create-namespace \
   -f values.yaml \
   --atomic --timeout 5m
@@ -135,7 +135,7 @@ helm install kato oci://ghcr.io/sevakavakians/charts/kato \
 From a local `.tgz` (air-gapped — see [helm-air-gapped.md](./helm-air-gapped.md)):
 
 ```bash
-helm install kato ./kato-0.1.0.tgz \
+helm install kato ./kato-<chart-version>.tgz \
   --namespace kato --create-namespace \
   -f values.yaml \
   --atomic --timeout 5m
@@ -165,7 +165,7 @@ helm test kato -n kato
 
 ```bash
 helm upgrade kato oci://ghcr.io/sevakavakians/charts/kato \
-  --version 0.2.0 \
+  --version <chart-version> \
   --namespace kato \
   -f values.yaml \
   --atomic --timeout 5m

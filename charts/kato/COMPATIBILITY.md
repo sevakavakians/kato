@@ -3,15 +3,21 @@
 The chart `version` and the KATO `appVersion` are versioned independently:
 
 - **`appVersion`** (KATO container image tag) is bumped in lockstep with KATO releases via `bump-version.sh`.
-- **`version`** (chart version) is bumped manually in the same commit when chart templates or values change. Patch bump for fixes/docs, minor for additive values, major for breaking renames.
+- **`version`** (chart version) is bumped manually in the same commit when chart templates or values change. Patch bump for fixes/docs, minor for added values or for removing deprecated ones (see the breaking change policy below), major for breaking renames.
 
 The chart at any version is supported as long as the pinned `appVersion` line is supported by KATO.
 
-## Compatibility matrix
+## Which KATO release a chart version runs
 
-| Chart version | Supported KATO `appVersion` | Notes |
-|---------------|-----------------------------|-------|
-| `0.1.x`       | `3.10.1` – `3.10.x`         | Initial release. Requires KATO ≥ 3.10.1 because `/metrics-prom` and the image's non-root `USER` were added in 3.10.2. |
+Each chart version runs the KATO release in its `appVersion`: the image tag it
+uses when `image.tag` is not set. To see both numbers for a published chart:
+
+```bash
+helm show chart oci://ghcr.io/sevakavakians/charts/kato --version <chart-version>
+```
+
+Leave out `--version` to see the latest chart. `CHANGELOG.md` records what
+changed in the chart with each KATO release.
 
 ## Breaking change policy
 
@@ -21,4 +27,4 @@ The chart at any version is supported as long as the pinned `appVersion` line is
 
 ## Choosing a chart version
 
-If you pin a KATO image tag explicitly via `image.tag`, choose the chart row whose `appVersion` range includes your tag. If you do not set `image.tag`, the chart's default `appVersion` is used.
+If you pin a KATO image tag with `image.tag`, use the chart version whose `appVersion` is that release. A chart passes the settings its own `appVersion` reads, and KATO refuses to start when it is given a server setting that has moved to the session or the node, so a chart from another release can fail to start KATO. If you do not set `image.tag`, the chart's `appVersion` is used.

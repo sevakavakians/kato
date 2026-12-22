@@ -4590,3 +4590,17 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-22 10:11 EST (branch deleted)
 - Branch chore/helm-chart-0.2.0 deleted locally and on GitHub at 10:11 EST with the owner approval (checked with git ls-remote and git branch --list); main is the only branch left. DECISIONS.md, SESSION_STATE.md and the 09:56 EST entry above updated; the branch-deletion item removed from the open owner items.
+
+## 2026-12-22 10:42 EST (owner decisions on items 116-120, 122-124; DECISION-096 started)
+- Trigger: owner decision ("Go with your recommendations on all of them", ~10:40 EST) plus task start. Read planning-docs/README.md, SESSION_STATE.md and the item 116-124 backlog entries first. No git commands run; edits only. Branch fix/120-topology-volumes was cut from main c52d3c9.
+- DECISIONS.md: added a summary entry and DECISION-096 (item 120, DECIDED, IN PROGRESS), DECISION-097 (item 119), DECISION-098 (item 124), DECISION-099 (item 117), DECISION-100 (item 118), DECISION-101 (item 122), DECISION-102 (item 123, CLOSED, no code change: B5 a944564 already bounds `stm:global`, not in 8.1.0; 9.0.0 release-time check), DECISION-103 (item 116). All DECIDED, none but 096 started.
+- SPRINT_BACKLOG.md: items 116, 117, 118, 119, 120, 122, 123, 124 each point to their decision with the chosen option; item 123 marked DONE, CLOSED.
+- SESSION_STATE.md: Current Task replaced (DECISION-096 in progress, work order 123, 120, 119, 124, 117, 118, 122, 116 with branches, open owner decisions now only approvals; item 91 and the kato-lm client update still deferred; 9.0.0 release-time notes); the prior task was demoted to Previous Task. Older history unchanged.
+- Order note: the decisions are numbered in the owner's list order (096 item 120, 097 item 119, 098 item 124, 099 item 117, 100 item 118, 101 item 122, 102 item 123, 103 item 116), which is also the work order apart from 123 being closed first.
+- Human Alert: none new. Owner housekeeping: leaked empty Docker volumes (item 120) remain the owner's call; item 123's manual XTRIM is the owner's call only if the deployment is used heavily before 9.0.
+
+## 2026-12-22 10:47 EST (DECISION-096 verified; DECISION-097 started)
+- Trigger: task completion (item 120) and task start (item 119), from the coordinator's report. Edits only, no git commands.
+- DECISIONS.md: DECISION-096 now IMPLEMENTED AND VERIFIED (f8c9254; test TOPO-120 red then green; 19-test module, 0 new dangling volumes; ruff clean); DECISION-097 IN PROGRESS with the checked facts and plan.
+- SPRINT_BACKLOG.md items 120 and 119 and SESSION_STATE.md Current Task updated to match.
+- Human Alert: none new; the PR for item 120 awaits the owner's merge approval.

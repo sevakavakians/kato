@@ -245,10 +245,12 @@ namespace is `KATO_MONITOR_NAMESPACE`, falling back to `SERVICE_NAME`.
   `/cache/stats` shows `flush_failures`.
 - **A worker whose event loop is blocked** cannot flush. Its gauges expire
   after three flush intervals, so it drops out of `live_workers`, and its
-  numbers arrive when it unblocks. A ClickHouse stall can do this through the
-  calls KATO still makes on the event loop, such as an observe's read of the
-  node configuration. A prediction's drain of ClickHouse's async insert queue
-  runs on the prediction's own thread and gives up after 2 seconds with a 503.
+  numbers arrive when it unblocks. A stalled ClickHouse does not block it:
+  the learn, an observe's read of the node configuration, predictions and the
+  pattern, retire and clear-all endpoints wait for their stores on threads,
+  and a prediction's drain of ClickHouse's async insert queue gives up after
+  2 seconds with a 503. An observe's nearest-vector search still waits for
+  Qdrant on the event loop.
 - **No Redis at all** (no `REDIS_URL`). Each worker reports its own numbers,
   with `scope: "worker"`.
 - **A full Redis.** Under the shipped `noeviction` a full Redis refuses the

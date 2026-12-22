@@ -590,6 +590,17 @@ class ClickHouseWriter:
         try:
             row = self._prepare_row(pattern_object)
 
+            if self.batch_size <= 1:
+                # Unbuffered (the default, and every request path): this call
+                # inserts its own row and touches no shared state. Learns run
+                # off the event loop, several at a time on one worker, so a
+                # shared buffer could have one learn's flush send another's
+                # row twice, or clear it unsent.
+                self._insert_rows([list(row.values())], list(row.keys()))
+                logger.debug(f"Inserted pattern {pattern_object.name}")
+                return True
+
+            # Batched: for a single caller that loads many patterns.
             # Set column names on first write
             if self._column_names is None:
                 self._column_names = list(row.keys())
@@ -643,35 +654,42 @@ class ClickHouseWriter:
 
         count = len(self._write_buffer)
         try:
-            # async_insert=1: server-side batches inserts across all clients
-            #   (multi-worker safe; batches flush at ~1 MiB or busy_timeout
-            #   ~200ms). wait_for_async_insert=0 returns immediately after
-            #   enqueueing to the server-side buffer — visibility lags the
-            #   call by up to busy_timeout but holds no HTTP connection
-            #   hostage. finalize_training calls flush_if_pending (no-op for
-            #   the client buffer) and then queries ClickHouse with a small
-            #   post-training delay, so missing-at-query-time is not a concern.
-            self.client.insert(
-                'kato.patterns_data',
-                self._write_buffer,
-                column_names=self._column_names,
-                settings={
-                    'async_insert': 1,
-                    'wait_for_async_insert': 0,
-                },
-            )
-            logger.debug(f"Flushed {count} patterns to ClickHouse (kb_id={self.kb_id})")
+            self._insert_rows(self._write_buffer, self._column_names)
             self._write_buffer.clear()
             return count
-        except Exception as e:
-            import traceback
-            logger.error(f"Failed to flush {count} patterns to ClickHouse: {type(e).__name__}: {e}")
-            logger.error(f"Traceback: {traceback.format_exc()}")
+        except Exception:
             # Prevent unbounded buffer growth on persistent failures
             if len(self._write_buffer) > self.max_buffer_size:
                 dropped = len(self._write_buffer) - self.max_buffer_size
                 self._write_buffer = self._write_buffer[dropped:]
                 logger.error(f"Write buffer exceeded max size, dropped {dropped} oldest entries (kept {self.max_buffer_size})")
+            raise
+
+    def _insert_rows(self, rows: list[list], column_names: list[str]) -> None:
+        """Insert pattern rows into kato.patterns_data; raises if the insert fails.
+
+        async_insert=1: the server batches inserts across all clients
+        (multi-worker safe; batches flush at ~1 MiB or the busy timeout).
+        wait_for_async_insert=0 returns once the rows are in the server's
+        buffer, so they become queryable up to the busy timeout later;
+        ensure_visible drains that buffer before a prediction that needs them.
+        """
+        try:
+            self.client.insert(
+                'kato.patterns_data',
+                rows,
+                column_names=column_names,
+                settings={
+                    'async_insert': 1,
+                    'wait_for_async_insert': 0,
+                },
+            )
+            logger.debug(f"Inserted {len(rows)} pattern row(s) into ClickHouse (kb_id={self.kb_id})")
+        except Exception as e:
+            import traceback
+            logger.error(f"Failed to insert {len(rows)} pattern row(s) into ClickHouse: "
+                         f"{type(e).__name__}: {e}")
+            logger.error(f"Traceback: {traceback.format_exc()}")
             raise
 
     def delete_all_patterns(self) -> bool:

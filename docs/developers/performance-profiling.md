@@ -555,7 +555,13 @@ return await run_in_thread(
 
 `run_in_thread()` (`kato/searches/pattern_search.py`) waits for the thread
 even when the request is cancelled, so the session's next request cannot reach
-its `PatternSearcher` while the old thread still uses it. Inside the thread,
+its `PatternSearcher` while the old thread still uses it. The learn
+(`KatoProcessor.learn`, and the auto-learn in `check_auto_learning`), the
+observe path's read of the node configuration, and the pattern, retire,
+un-retire, clear-all and finalize-training endpoints use it too: none of them
+makes a store call on the event loop. Learns therefore run concurrently on one
+worker, so they share no write buffer: `ClickHouseWriter.write_pattern`
+inserts each row from its own call at the default `batch_size=1`. Inside the thread,
 `_match_and_build()` matches batches of candidates on a thread pool.
 
 ### 5. Batch Processing

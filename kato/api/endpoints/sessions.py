@@ -54,6 +54,7 @@ from kato.exceptions import (
     VectorDimensionError,
 )
 from kato.monitoring import recorder
+from kato.searches.pattern_search import run_in_thread
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 logger = logging.getLogger('kato.api.sessions')
@@ -737,7 +738,8 @@ async def retire_session_patterns(session_id: str, data: PatternBatchRequest):
         processor = await app_state.processor_manager.get_processor(
             session.node_id, session.session_config
         )
-        result = processor.pattern_processor.retire_patterns(data.pattern_ids)
+        # ClickHouse and Redis writes: in a thread (see KatoProcessor.learn).
+        result = await run_in_thread(processor.pattern_processor.retire_patterns, data.pattern_ids)
 
         # The session may be holding a prediction snapshot that names something
         # just retired; re-filter it rather than serve a stale list.
@@ -848,7 +850,8 @@ async def un_retire_session_patterns(session_id: str, data: PatternBatchRequest)
         processor = await app_state.processor_manager.get_processor(
             session.node_id, session.session_config
         )
-        result = processor.pattern_processor.un_retire_patterns(data.pattern_ids)
+        # ClickHouse and Redis writes: in a thread (see KatoProcessor.learn).
+        result = await run_in_thread(processor.pattern_processor.un_retire_patterns, data.pattern_ids)
 
     return UnRetirePatternsResponse(
         status="okay",
@@ -962,7 +965,7 @@ async def clear_session_all_memory(session_id: str):
     # retry with the same request.
     # NO LOCK NEEDED - clear_all_memory is a database side-effect operation (clears LTM)
     processor = await app_state.processor_manager.get_processor(session.node_id, session.session_config)
-    processor.clear_all_memory()
+    await processor.clear_all_memory_async()
     # The node's own STM log went with its memory; record the clear globally.
     await processor.publish_cleared(session_id=session_id, scope="all")
 

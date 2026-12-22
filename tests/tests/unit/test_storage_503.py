@@ -272,21 +272,39 @@ class RefusingClient:
         self.inserts.append([row[column_names.index('name')] for row in rows])
 
 
-def test_discard_buffered_drops_only_that_patterns_row():
+def test_a_failed_unbuffered_write_is_never_written_later():
+    """At batch_size 1, the default, each write inserts its own row: a failed
+    insert leaves nothing buffered for a later learn to send (item 122)."""
     client = RefusingClient()
     writer = ClickHouseWriter('kb', client)
     first, second = Pattern([['alpha']]), Pattern([['beta']])
 
     with pytest.raises(RuntimeError):
         writer.write_pattern(first)
-    assert len(writer._write_buffer) == 1, "a failed flush keeps the row"
-
-    assert writer.discard_buffered(first.name) == 1
-    assert writer._write_buffer == []
+    assert writer._write_buffer == [], "an unbuffered write keeps nothing to send later"
+    assert writer.discard_buffered(first.name) == 0
 
     client.refuse = False
     writer.write_pattern(second)
-    assert client.inserts == [[second.name]], "the discarded row is not written later"
+    assert client.inserts == [[second.name]], "the failed row is not written later"
+
+
+def test_discard_buffered_drops_only_that_patterns_row():
+    client = RefusingClient()
+    writer = ClickHouseWriter('kb', client, batch_size=2)
+    first, second, third = Pattern([['alpha']]), Pattern([['beta']]), Pattern([['gamma']])
+
+    writer.write_pattern(first)
+    with pytest.raises(RuntimeError):
+        writer.write_pattern(second)
+    assert len(writer._write_buffer) == 2, "a failed flush keeps its rows"
+
+    assert writer.discard_buffered(first.name) == 1
+    assert len(writer._write_buffer) == 1
+
+    client.refuse = False
+    writer.write_pattern(third)
+    assert client.inserts == [[second.name, third.name]], "the discarded row is not written later"
 
 
 def test_discard_buffered_keeps_other_rows():

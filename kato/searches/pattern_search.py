@@ -720,8 +720,10 @@ class PatternSearcher:
             pattern_name: Unique pattern identifier (e.g., 'PTRN|<hash>').
             new_pattern: Pattern data as flattened list of symbols.
         """
-        self.patterns_count += 1
         self.patterns_cache[pattern_name] = new_pattern
+        # Counted, not incremented: learns run in threads, and a re-learn adds
+        # no pattern to the cache.
+        self.patterns_count = len(self.patterns_cache)
 
         logger.debug(f"Added new pattern {pattern_name} to the pattern cache")
 
@@ -738,8 +740,8 @@ class PatternSearcher:
         if name not in self.patterns_cache:
             return False
 
-        del self.patterns_cache[name]
-        self.patterns_count -= 1
+        self.patterns_cache.pop(name, None)
+        self.patterns_count = len(self.patterns_cache)
 
         logger.debug(f"Deleted pattern {name}")
         return True

@@ -4,6 +4,7 @@ Handles processing of incoming observations including strings, vectors, and emot
 Extracted from KatoProcessor for better modularity.
 """
 
+import functools
 import logging
 from typing import Any
 
@@ -19,6 +20,7 @@ from kato.exceptions import (
     ValidationError,
     VectorDimensionError,
 )
+from kato.searches.pattern_search import run_in_thread
 
 logger = logging.getLogger('kato.workers.observation_processor')
 
@@ -279,7 +281,7 @@ class ObservationProcessor:
         if metadata_data:
             logger.debug(f"Processed {len(metadata_data)} metadata keys")
 
-    def check_auto_learning(
+    async def check_auto_learning(
         self,
         stm: list[list[str]],
         emotives: list[dict[str, float]],
@@ -342,8 +344,11 @@ class ObservationProcessor:
         # (patterns need two symbols) but the STM is cleared, as it always was.
         refused_pattern = None
         try:
-            pattern_name = self.pattern_operations.learn_pattern_from(
-                stm, emotives, metadata, persistence=persistence) or None
+            # The learn writes to Qdrant, ClickHouse and Redis: in a thread, so
+            # a stalled store holds this request only (see KatoProcessor.learn).
+            pattern_name = await run_in_thread(functools.partial(
+                self.pattern_operations.learn_pattern_from,
+                stm, emotives, metadata, persistence=persistence)) or None
         except RetiredPatternError as e:
             pattern_name = None
             refused_pattern = f"PTRN|{e.context['pattern_name']}"
@@ -437,7 +442,9 @@ class ObservationProcessor:
             vector_event_mode = DEFAULT_VECTOR_EVENT_MODE
             vector_search_limit = DEFAULT_VECTOR_SEARCH_LIMIT
             if string_data or vector_data:
-                node = self.pattern_processor.superkb.node_config()['values']
+                # A ClickHouse read: in a thread, so a stalled ClickHouse holds
+                # this request only, not every request of the worker.
+                node = (await run_in_thread(self.pattern_processor.superkb.node_config))['values']
                 sort_symbols = node['sort_symbols']
                 vector_event_mode = node['vector_event_mode']
                 vector_search_limit = node['vector_search_limit']
@@ -511,7 +518,7 @@ class ObservationProcessor:
                 # Pass config values to check_auto_learning
                 logger.debug(f"About to check auto-learning with max_pattern_length={max_pattern_length}")
                 (auto_learned_pattern, working_stm, auto_learn_triggered,
-                 auto_learn_refused_pattern) = self.check_auto_learning(
+                 auto_learn_refused_pattern) = await self.check_auto_learning(
                     working_stm,
                     learn_emotives,
                     learn_metadata,

@@ -365,6 +365,11 @@ class PatternProcessor:
         return pattern.name
 
     async def finalize_training(self) -> dict[str, Any]:
+        """Post-training step, run in a thread: its ClickHouse and Redis calls
+        would otherwise hold the event loop (see _finalize_training)."""
+        return await run_in_thread(self._finalize_training)
+
+    def _finalize_training(self) -> dict[str, Any]:
         """
         Post-training step: compute and store pattern-intrinsic metrics.
 

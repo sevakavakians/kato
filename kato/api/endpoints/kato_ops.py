@@ -19,6 +19,7 @@ from kato.api.schemas.kato_ops import (
     SymbolStatsResponse,
 )
 from kato.exceptions import KatoV2Exception
+from kato.searches.pattern_search import run_in_thread
 
 router = APIRouter(tags=["kato-ops"])
 logger = logging.getLogger('kato.api.kato_ops')
@@ -49,7 +50,9 @@ async def get_pattern(
     processor = await app_state.processor_manager.get_processor(node_id)
 
     try:
-        pattern = processor.get_pattern(pattern_id)
+        # ClickHouse and Redis reads: in a thread, so a stalled store holds
+        # this request only.
+        pattern = await run_in_thread(processor.get_pattern, pattern_id)
         # get_pattern answers "not found" with a non-empty dict whose status is
         # 'error', so testing for emptiness alone never reached the 404.
         if not pattern or pattern.get('status') != 'okay':
@@ -95,12 +98,10 @@ async def get_pattern_count(
     processor = await app_state.processor_manager.get_processor(node_id)
 
     try:
-        # Called directly, not through asyncio.to_thread. The thread was there
-        # because flush_async_insert_queue() used to sleep 0.5s when it lacked the
-        # FLUSH privilege; it no longer sleeps -- it latches the refusal and
-        # returns. A flush also drains the ClickHouse writer's client-side buffer,
-        # which learns fill and flush on the event loop, so it stays here.
-        count = processor.get_pattern_count(flush)
+        # ClickHouse calls (the queue drain and the count): in a thread, so a
+        # stalled ClickHouse holds this request only. Learns no longer share
+        # the writer's client-side buffer, so nothing here races them.
+        count = await run_in_thread(processor.get_pattern_count, flush)
         return {"pattern_count": count, "node_id": processor.id}
     except KatoV2Exception:
         # A store that cannot answer is a 503 (StorageError), not a 500.

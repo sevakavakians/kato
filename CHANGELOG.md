@@ -101,7 +101,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `IndexConfig` class and the `EXAMPLE_CONFIGS` presets are removed, and so
   are the preset files in `config/vectordb_examples/`, none of which loaded:
   each set keys the vector config rejects, so KATO logged a warning and
-  ignored the file.
+  ignored the file. The same holds for the other vector settings nothing
+  read: `KATO_GPU_ENABLED` and `KATO_GPU_DEVICES` are refused (KATO does no
+  GPU work), and so are a vector config file's `gpu`, `connection_pool_size`,
+  `enable_filtering`, `enable_payload`, `enable_async`,
+  `auto_create_collection`, `qdrant.grpc_port`, `qdrant.collection_name` and
+  `qdrant.vector_size`. The Python `GPUConfig` class and
+  `QdrantConfig.get_grpc_url()` are removed.
 - **A vector configuration KATO cannot use stops it at startup.** A
   `KATO_VECTOR_CONFIG_FILE` that named no file was skipped silently, and one
   that could not be parsed or set an unknown key was logged and skipped, so
@@ -177,8 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RANK_SORT_ALGO`, `KATO_USE_TOKEN_MATCHING`, `KATO_FUZZY_TOKEN_THRESHOLD`,
   `SORT_SYMBOLS`, `INDEXER_TYPE` and `KATO_VECTOR_DIM` (and their
   `learning`/`processing` keys in a config file) before starting 9.0, or KATO
-  refuses to start. Remove `index` and `vector_dim` from a vector config file
-  for the same reason. A `KATO_VECTOR_CONFIG_FILE` must name a file that
+  refuses to start. Unset `KATO_GPU_ENABLED` and `KATO_GPU_DEVICES` too, and
+  remove `index`, `vector_dim`, `gpu`, `connection_pool_size`, the `enable_*`
+  flags, `auto_create_collection` and the Qdrant section's `grpc_port`,
+  `collection_name` and `vector_size` from a vector config file for the same
+  reason. A `KATO_VECTOR_CONFIG_FILE` must name a file that
   loads, with only keys KATO knows, and the vector configuration must pass
   validation; KATO used to skip such a file or fall back to defaults, and now
   refuses to start. Clients that

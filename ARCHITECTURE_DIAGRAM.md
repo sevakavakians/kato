@@ -254,7 +254,6 @@ Database abstraction and management:
 - **QdrantStore**: Vector database implementation
   - HNSW index configuration
   - Quantization support
-  - GPU acceleration ready
   - Collection management
 
 - **VectorStore Interface**: Storage abstraction

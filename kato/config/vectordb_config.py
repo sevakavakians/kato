@@ -20,14 +20,27 @@ SUPPORTED_BACKENDS = ("qdrant",)
 QuantizationType = Literal["none", "scalar", "product", "binary"]
 SimilarityMetric = Literal["euclidean", "cosine", "dot", "manhattan"]
 
+_FIRST_VECTOR_SETS_DIMENSION = ("not a setting: the first vector a node receives sets its "
+                                "dimension, 1 to 65,536")
+
 # Keys a vector config file may not set, each with why: KATO never read them.
 # A file that sets one stops KATO at startup, so no deployment runs on a value
-# it believes is in force and is not.
+# it believes is in force and is not. Keys of a section are named section.key.
 REMOVED_VECTOR_SETTINGS = {
     'index': ("not a setting: each node's Qdrant collection is created with HNSW "
               "m=16, ef_construct=128, full_scan_threshold=10000"),
-    'vector_dim': ("not a setting: the first vector a node receives sets its "
-                   "dimension, 1 to 65,536"),
+    'vector_dim': _FIRST_VECTOR_SETS_DIMENSION,
+    'gpu': "never read: KATO does no GPU work, and Qdrant runs the vector searches",
+    'connection_pool_size': "never read: KATO does not size the Qdrant client's connections",
+    'enable_filtering': "never read: it switched nothing on or off",
+    'enable_payload': "never read: it switched nothing on or off",
+    'enable_async': "never read: it switched nothing on or off",
+    'auto_create_collection': ("never read: a node's collection is always created "
+                               "with its first vector"),
+    'qdrant.grpc_port': "never read: the gRPC port is QDRANT_GRPC_PORT",
+    'qdrant.collection_name': ("not a setting: each node's vectors are in its own "
+                               "collection, vectors_<kb_id>"),
+    'qdrant.vector_size': _FIRST_VECTOR_SETS_DIMENSION,
 }
 
 
@@ -92,23 +105,10 @@ class CacheConfig:
 
 
 @dataclass
-class GPUConfig:
-    """Configuration for GPU acceleration"""
-    enabled: bool = False
-    device_ids: list = field(default_factory=lambda: [0])  # GPU device IDs
-    force_half_precision: bool = False  # Use FP16 for memory efficiency
-    indexing: bool = True  # Use GPU for index building
-    search: bool = True  # Use GPU for search operations
-
-
-@dataclass
 class QdrantConfig:
     """Qdrant-specific configuration"""
     host: str = "localhost"
     port: int = 6333
-    grpc_port: int = 6334
-    collection_name: str = "kato_vectors"
-    vector_size: int = 512
     distance: SimilarityMetric = "euclidean"
     on_disk_payload: bool = True
     api_key: str | None = None
@@ -129,10 +129,6 @@ class QdrantConfig:
         scheme = "https" if self.https else "http"
         return f"{scheme}://{self.host}:{self.port}"
 
-    def get_grpc_url(self) -> str:
-        """Get Qdrant gRPC connection URL"""
-        return f"{self.host}:{self.grpc_port}"
-
 
 @dataclass
 class VectorDBConfig:
@@ -144,19 +140,11 @@ class VectorDBConfig:
     qdrant: QdrantConfig = field(default_factory=QdrantConfig)
 
     # Optimization configurations
-    gpu: GPUConfig = field(default_factory=GPUConfig)
     quantization: QuantizationConfig = field(default_factory=QuantizationConfig)
     cache: CacheConfig = field(default_factory=CacheConfig)
 
     # Performance tuning
     search_timeout: float = 10.0  # Search timeout in seconds
-    connection_pool_size: int = 10  # Connection pool size
-
-    # Feature flags
-    enable_filtering: bool = True  # Enable metadata filtering
-    enable_payload: bool = True  # Store additional payload with vectors
-    enable_async: bool = True  # Use async operations where possible
-    auto_create_collection: bool = True  # Auto-create collections if missing
 
     def to_dict(self) -> dict[str, Any]:
         """Convert configuration to dictionary"""
@@ -174,7 +162,7 @@ class VectorDBConfig:
                 f"A vector config file holds one mapping of settings, not "
                 f"{type(config_dict).__name__}.")
         config_dict = dict(config_dict)
-        removed = sorted(k for k in config_dict if k in REMOVED_VECTOR_SETTINGS)
+        removed = _removed_keys(config_dict)
         if removed:
             listed = "; ".join(f"{k} ({REMOVED_VECTOR_SETTINGS[k]})" for k in removed)
             raise RemovedVectorSettingError(
@@ -188,8 +176,6 @@ class VectorDBConfig:
         # Handle nested dataclass fields
         if 'qdrant' in config_dict and isinstance(config_dict['qdrant'], dict):
             config_dict['qdrant'] = QdrantConfig(**config_dict['qdrant'])
-        if 'gpu' in config_dict and isinstance(config_dict['gpu'], dict):
-            config_dict['gpu'] = GPUConfig(**config_dict['gpu'])
         if 'quantization' in config_dict and isinstance(config_dict['quantization'], dict):
             config_dict['quantization'] = QuantizationConfig(**config_dict['quantization'])
         if 'cache' in config_dict and isinstance(config_dict['cache'], dict):
@@ -220,12 +206,6 @@ class VectorDBConfig:
                 config.qdrant.api_key = api_key
             if qdrant_https := os.getenv('QDRANT_HTTPS'):
                 config.qdrant.https = qdrant_https.lower() in ('true', '1', 'yes')
-
-        # GPU configuration
-        if gpu_enabled := os.getenv('KATO_GPU_ENABLED'):
-            config.gpu.enabled = gpu_enabled.lower() in ('true', '1', 'yes')
-        if gpu_devices := os.getenv('KATO_GPU_DEVICES'):
-            config.gpu.device_ids = [int(d) for d in gpu_devices.split(',')]
 
         # Quantization configuration
         if quant_enabled := os.getenv('KATO_QUANTIZATION_ENABLED'):
@@ -290,8 +270,6 @@ class VectorDBConfig:
         if self.backend == "qdrant":
             if self.qdrant.port <= 0 or self.qdrant.port > 65535:
                 errors.append(f"Invalid Qdrant port: {self.qdrant.port}")
-            if self.qdrant.vector_size <= 0:
-                errors.append(f"Invalid vector size: {self.qdrant.vector_size}")
 
         return errors
 
@@ -299,22 +277,32 @@ class VectorDBConfig:
 # The sections of a vector config file, each read into its dataclass.
 _SECTIONS = {
     'qdrant': QdrantConfig,
-    'gpu': GPUConfig,
     'quantization': QuantizationConfig,
     'cache': CacheConfig,
 }
 
 
+def _keys(config_dict: dict[str, Any]) -> list[str]:
+    """Every key of a config file, a section's keys as section.key."""
+    keys = list(config_dict)
+    for section in _SECTIONS:
+        value = config_dict.get(section)
+        if isinstance(value, dict):
+            keys += [f"{section}.{key}" for key in value]
+    return keys
+
+
+def _removed_keys(config_dict: dict[str, Any]) -> list[str]:
+    """Keys of a config file in REMOVED_VECTOR_SETTINGS."""
+    return sorted(key for key in _keys(config_dict) if key in REMOVED_VECTOR_SETTINGS)
+
+
 def _unknown_keys(config_dict: dict[str, Any]) -> list[str]:
     """Keys of a config file that name no setting, nested ones as section.key."""
     known = {f.name for f in fields(VectorDBConfig)}
-    unknown = [key for key in config_dict if key not in known]
-    for section, section_class in _SECTIONS.items():
-        value = config_dict.get(section)
-        if isinstance(value, dict):
-            names = {f.name for f in fields(section_class)}
-            unknown += [f"{section}.{key}" for key in value if key not in names]
-    return sorted(unknown)
+    known |= {f"{section}.{f.name}" for section, section_class in _SECTIONS.items()
+              for f in fields(section_class)}
+    return sorted(key for key in _keys(config_dict) if key not in known)
 
 
 # Global configuration instance

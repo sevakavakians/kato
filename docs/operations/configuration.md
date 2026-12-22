@@ -465,6 +465,15 @@ set, or while a vector config file sets `index` or `vector_dim`. Every node's
 Qdrant collection is created with HNSW `m=16`, `ef_construct=128` and
 `full_scan_threshold=10000`.
 
+Nothing ever read these either, so they also stop KATO at startup, named with
+the reason: `KATO_GPU_ENABLED` and `KATO_GPU_DEVICES` (KATO does no GPU work;
+Qdrant runs the vector searches), and a vector config file's `gpu`,
+`connection_pool_size`, `enable_filtering`, `enable_payload`, `enable_async`,
+`auto_create_collection` (a node's collection is always created with its
+first vector), `qdrant.grpc_port` (the gRPC port is `QDRANT_GRPC_PORT`),
+`qdrant.collection_name` (each node has its own collection, `vectors_<kb_id>`)
+and `qdrant.vector_size` (the first vector sets the dimension).
+
 ## Docker Compose Configuration Examples
 
 ### Primary Instance (Manual Learning)

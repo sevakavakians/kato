@@ -184,8 +184,12 @@ outside 1–65535), from the file or the environment, also stops KATO at
 startup; it is never replaced by the defaults.
 
 A node's vector dimension is not a setting: the first vector a node receives
-sets it, from 1 to 65,536. KATO refuses to start while `KATO_VECTOR_DIM` is
-set. Every node's Qdrant collection is created with HNSW `m=16`,
+sets it, from 1 to 65,536. KATO refuses to start while `KATO_VECTOR_DIM`,
+`KATO_GPU_ENABLED` or `KATO_GPU_DEVICES` is set (KATO does no GPU work), or
+while a vector config file sets `gpu`, `connection_pool_size`,
+`enable_filtering`, `enable_payload`, `enable_async`,
+`auto_create_collection`, `qdrant.grpc_port`, `qdrant.collection_name` or
+`qdrant.vector_size`: nothing read them. Every node's Qdrant collection is created with HNSW `m=16`,
 `ef_construct=128` and `full_scan_threshold=10000`.
 
 ## Session-Level Configuration (not environment variables)

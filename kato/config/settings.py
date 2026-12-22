@@ -36,6 +36,8 @@ MOVED_SETTINGS = {
                      "and matches them by nearest-neighbour search"),
     'KATO_VECTOR_DIM': ("not a setting: the first vector a node receives sets its "
                         "dimension, 1 to 65,536"),
+    'KATO_GPU_ENABLED': "never read: KATO does no GPU work, and Qdrant runs the vector searches",
+    'KATO_GPU_DEVICES': "never read: KATO does no GPU work, and Qdrant runs the vector searches",
 }
 
 

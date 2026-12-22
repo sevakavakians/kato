@@ -432,8 +432,9 @@ The two knobs that do exist are expanded by the Dockerfile `CMD`:
 - **Default**: `None`
 - **Description**: Path to configuration file (YAML or JSON)
 - **Example**: `/etc/kato/config.yaml`, `./config.json`
-- **Notes**: File settings are overridden by environment variables. Unknown
-  keys cause startup to fail.
+- **Notes**: File settings are overridden by environment variables. A path
+  that names no file, a file that cannot be parsed or is not one mapping of
+  settings, and unknown keys cause startup to fail.
 
 ### KATO_ENV_FILE
 - **Type**: String (file path)

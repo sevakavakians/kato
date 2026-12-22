@@ -163,7 +163,7 @@ see [Monitoring](../operations/monitoring.md#how-kato-collects-its-numbers).
 |----------|------|---------|-------------|
 | `KATO_ENV_FILE` | string | None | Explicit path to a `.env` file |
 | `KATO_SKIP_DOTENV` | string | None | Set to `1` to disable `.env` loading entirely |
-| `KATO_CONFIG_FILE` | string | None | Path to a YAML/JSON configuration file merged into settings (env vars win) |
+| `KATO_CONFIG_FILE` | string | None | Path to a YAML/JSON configuration file merged into settings (env vars win). KATO refuses to start when the path names no file |
 | `ENVIRONMENT` | string | `development` | Deployment environment (development, testing, production) |
 | `DEBUG` | boolean | `false` | Enable debug mode (forced to true when `ENVIRONMENT=development`) |
 

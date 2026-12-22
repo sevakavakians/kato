@@ -115,7 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configuration that failed validation, from the file or the environment, was
   replaced by the defaults, which point at Qdrant on `localhost:6333`. Each
   now stops KATO with an error naming the file and the problem (an unknown
-  key is named, nested ones as `qdrant.<key>`).
+  key is named, nested ones as `qdrant.<key>`). The same holds for
+  `KATO_CONFIG_FILE`: a path that names no file was skipped silently, and a
+  file that was not one mapping of settings failed with an unrelated error;
+  both now stop KATO, naming the path.
 
 - **Monitoring responses changed shape** (the fields kato-dashboard reads keep
   their names and units):

@@ -3,9 +3,9 @@
 Rebuild a node's Redis statistics from its patterns in ClickHouse.
 
 A Redis loss (for example a restart without persistence) takes what KATO keeps
-only in Redis: pattern frequencies, symbol statistics, global counters,
-retirement records, symbol affinity and sessions. The patterns themselves, their
-emotives, metadata and precomputed metrics (entropy, TF vectors) are in
+only in Redis: pattern frequencies, symbol statistics, global counters, symbol
+affinity and sessions. The patterns themselves, their emotives, metadata and
+precomputed metrics (entropy, TF vectors), and the node's retirements, are in
 ClickHouse and survive. This script reads every pattern of a node from
 ClickHouse and rebuilds, in Redis:
 
@@ -14,7 +14,10 @@ ClickHouse and rebuilds, in Redis:
   symbol-to-pattern index;
 - the global counters: patterns, pattern frequencies, symbol occurrences;
 - the stats version, so every running KATO worker reloads its cached symbol
-  table instead of keeping the one it loaded while the statistics were missing.
+  table instead of keeping the one it loaded while the statistics were missing;
+- the retirement tombstones (kato.retired_patterns): a retired pattern stays
+  out of predictions, and a retired or purged one cannot be learned again.
+  A tombstone Redis still holds is kept as it is.
 
 A pattern stored more than once in ClickHouse (a pattern learned again after a
 Redis loss is claimed as new and written again) counts once.
@@ -35,12 +38,12 @@ Usage:
 
 Not restored (only a Redis backup brings them back, see scripts/backup_redis.sh):
     - Pattern frequencies above 1
-    - Retirement: retired patterns are active again until retired again
     - Symbol affinity and its purge ledger
     - Sessions
 """
 
 import argparse
+import json
 import sys
 import time
 from collections import Counter
@@ -79,7 +82,51 @@ def discover_kb_ids(ch_client) -> list[str]:
     for row in result.result_rows:
         kb_ids.append(row[0])
         print(f"  Found: {row[0]} ({row[1]:,} patterns)")
+    # A node whose patterns were all purged keeps only its tombstones.
+    try:
+        retired_only = ch_client.query(
+            "SELECT DISTINCT kb_id FROM kato.retired_patterns WHERE kb_id NOT IN "
+            "(SELECT DISTINCT kb_id FROM kato.patterns_data)"
+        ).result_rows
+    except Exception as e:
+        if 'UNKNOWN_TABLE' not in str(e) and "doesn't exist" not in str(e):
+            raise
+        retired_only = []
+    for (kb_id,) in retired_only:
+        kb_ids.append(kb_id)
+        print(f"  Found: {kb_id} (retirements only)")
     return kb_ids
+
+
+def restore_retirements(kb_id: str, ch_client, redis_client: redis.Redis, dry_run: bool) -> int:
+    """Put back the node's tombstones from kato.retired_patterns; return how many.
+
+    'retired' and 'purged' come back as {"state": ...}, as KATO writes them;
+    'active' (un-retired) is not a tombstone. HSETNX: a tombstone Redis still
+    holds is at least as far along (a purge in progress keeps its snapshot).
+    """
+    try:
+        rows = ch_client.query(
+            "SELECT name, argMax(state, version) AS state FROM kato.retired_patterns "
+            "WHERE kb_id = %(kb_id)s GROUP BY name",
+            parameters={'kb_id': kb_id},
+        ).result_rows
+    except Exception as e:
+        if 'UNKNOWN_TABLE' in str(e) or "doesn't exist" in str(e):
+            # A KATO from before retirements were kept in ClickHouse: none to restore.
+            print("         kato.retired_patterns does not exist yet (KATO creates it at startup)")
+            return 0
+        raise
+    tombstones = [(name, state) for name, state in rows if state in ('retired', 'purged')]
+    print(f"         Found {len(tombstones):,} retired or purged patterns")
+    if dry_run or not tombstones:
+        return len(tombstones)
+    pipe = redis_client.pipeline(transaction=False)
+    for name, state in tombstones:
+        pipe.hsetnx(f"{kb_id}:retired_patterns", name, json.dumps({'state': state}, separators=(',', ':')))
+    restored = sum(1 for added in pipe.execute() if added)
+    print(f"         {restored:,} tombstones restored ({len(tombstones) - restored:,} already in Redis)")
+    return len(tombstones)
 
 
 def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
@@ -123,9 +170,14 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
     if duplicate_rows:
         print(f"         ({duplicate_rows:,} duplicate rows of those patterns, each counted once)")
 
+    # Retirements first: a node whose patterns are all purged has no patterns
+    # left, and its tombstones are what stop them being learned again.
+    print("\n  [+] Restoring retirements from ClickHouse...")
+    retirements = restore_retirements(kb_id, ch_client, redis_client, dry_run)
+
     if pattern_count == 0:
         print(f"  SKIP: No patterns found for {kb_id}")
-        return {'kb_id': kb_id, 'patterns': 0, 'status': 'skipped'}
+        return {'kb_id': kb_id, 'patterns': 0, 'retirements': retirements, 'status': 'skipped'}
 
     if dry_run:
         print(f"  DRY RUN: Would rehydrate {pattern_count:,} patterns")
@@ -234,6 +286,7 @@ def rehydrate_kb_id(kb_id: str, ch_client, redis_client: redis.Redis,
         'patterns': pattern_count,
         'symbols': unique_symbols,
         'duplicate_rows': duplicate_rows,
+        'retirements': retirements,
         'status': 'completed',
         'time_ms': elapsed
     }
@@ -359,7 +412,7 @@ def main():
         print("\nRedis statistics rebuilt from ClickHouse.")
         print("NOTE: Every frequency is set to 1; the real counts are only in a Redis backup.")
         print("NOTE: Patterns, emotives, metadata and precomputed metrics are in ClickHouse, untouched.")
-        print("NOTE: Not restored: retirement (retire those patterns again), symbol affinity, sessions.")
+        print("NOTE: Retirements restored from ClickHouse. Not restored: symbol affinity, sessions.")
 
 
 if __name__ == '__main__':

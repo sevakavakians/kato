@@ -370,12 +370,17 @@ class RedisWriter:
         """Durable, node-scoped retired-pattern registry key."""
         return f"{self.kb_id}:retired_patterns"
 
-    def retire_patterns(self, pattern_names: list[str]) -> dict[str, list[str]]:
+    def retire_patterns(self, pattern_names: list[str],
+                        states: dict[str, str] | None = None) -> dict[str, list[str]]:
         """Idempotently tombstone pattern IDs in this node's Redis namespace.
 
         HSETNX rather than HSET, so a repeated retire reports the ID as already
         retired instead of silently resetting its state. Learned rows are not
         touched: retirement only hides a pattern from the read paths.
+
+        `states` gives the durable state of names kato.retired_patterns already
+        holds ('retired' or 'purged'): a tombstone Redis lost comes back with
+        that state, so a purged pattern is not demoted to merely retired.
         """
         normalized = list(dict.fromkeys(
             normalize_pattern_name(name) for name in pattern_names
@@ -384,8 +389,9 @@ class RedisWriter:
             return {'retired': [], 'already_retired': []}
 
         pipe = self.client.pipeline(transaction=True)
-        value = json.dumps({'state': 'retired'}, separators=(',', ':'))
         for name in normalized:
+            state = (states or {}).get(name, 'retired')
+            value = json.dumps({'state': 'purged' if state == 'purged' else 'retired'}, separators=(',', ':'))
             pipe.hsetnx(self.retired_patterns_key, name, value)
         results = pipe.execute()
 

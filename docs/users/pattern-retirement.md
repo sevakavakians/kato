@@ -34,6 +34,12 @@ bare hash, and both are accepted. Anything else is a `422`: a tombstone is durab
 and is consulted on every read, so an ID that cannot name a real pattern would sit
 in the registry indefinitely, indistinguishable from a deliberate retirement.
 
+A retirement is recorded in ClickHouse (`kato.retired_patterns`) before Redis,
+which the read paths use, so a retirement the API confirmed survives a Redis
+loss: `scripts/rehydrate_redis.py` puts the tombstones back. A ClickHouse that
+cannot record it is a `503`, and nothing is retired. Un-retire and the last step
+of a purge are recorded the same way.
+
 ```json
 {
   "status": "okay",

@@ -46,7 +46,7 @@ import requests
 from fixtures.endpoints import clickhouse_http, get_endpoints
 from fixtures.redis_test_cleanup import is_test_node, test_node_prefixes
 
-# All four partition by kb_id (config/clickhouse/init.sql), so each is removable
+# All five partition by kb_id (config/clickhouse/init.sql), so each is removable
 # with DROP PARTITION rather than a row-by-row mutation. pattern_stats and
 # lsh_buckets are empty in current deployments; included so that stops being a
 # silent assumption.
@@ -55,6 +55,7 @@ PARTITIONED_TABLES = (
     "kato.patterns_metadata",
     "kato.pattern_stats",
     "kato.lsh_buckets",
+    "kato.retired_patterns",
 )
 
 # Historical, pre-convention data. generate_unique_node_id in

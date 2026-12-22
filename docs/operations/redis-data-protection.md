@@ -16,12 +16,12 @@ vector and session rows follow from where KATO stores them:
 | Node maximum persistence (`max_persistence`) | ClickHouse `node_config` | ✅ Kept | (not needed) |
 | **Pattern frequency** | Redis `{kb_id}:frequency:{name}` | ❌ Lost: `GET /pattern` and predictions count each pattern as learned once (1), and KATO logs a warning | ⚠️ Every pattern set to 1; real counts lost |
 | Symbol statistics, global counters | Redis `{kb_id}:symbols:*`, `{kb_id}:global:*` | ❌ Lost | ✅ Rebuilt from ClickHouse (totals count each pattern once) |
-| **Retired patterns** (tombstones, including a purge in progress) | Redis `{kb_id}:retired_patterns` | ❌ Lost: retired patterns return to predictions | ❌ Not restored: retire them again |
+| **Retired patterns** (tombstones, including a purge in progress) | Redis `{kb_id}:retired_patterns`, recorded first in ClickHouse `retired_patterns` | ❌ Lost from Redis: retired patterns return to predictions until the rehydrate | ✅ Restored from ClickHouse: retired stays retired, purged stays purged (a purge in progress comes back as retired; purge it again) |
 | Symbol affinity and its purge ledger | Redis `{kb_id}:affinity:*` | ❌ Lost | ❌ Not restored |
 | Sessions (STM, accumulators, config), vectors observed but not yet learned | Redis | ❌ Lost | ❌ Not restored |
 | Vector dimension of a node that has not learned yet | Redis `{kb_id}:vector_dimension` | ❌ Lost: the next vector sent sets it again | ❌ Not restored (a node that has learned keeps its dimension in its Qdrant collection) |
 
-Only a Redis backup restores frequencies, retirement and affinity.
+Only a Redis backup restores frequencies and affinity.
 
 ---
 
@@ -165,8 +165,8 @@ for the snapshot.
   `Pattern <name> of <kb_id> has no frequency in Redis ...` for
   `GET /pattern/{name}`, and `<n> of <m> candidate patterns of <kb_id> have no
   frequency in Redis ...` for predictions
-- Retired patterns appear in predictions again
-- Emotives and metadata are still there (they are in ClickHouse)
+- Retired patterns appear in predictions again, until the rehydrate below
+- Emotives, metadata and retirements are still there (they are in ClickHouse)
 - KATO keeps learning. A pattern learned again before the recovery starts
   again at frequency 1; ClickHouse already holds it, so the learn writes no
   second row and logs `Pattern <name> of <kb_id> is stored in ClickHouse but
@@ -175,7 +175,7 @@ for the snapshot.
 **Recovery Steps**:
 
 1. **Restore from backup** (if available). This is the only way to get back
-   frequencies, retirement and affinity:
+   frequencies and affinity:
    ```bash
    ./scripts/restore_redis.sh 20260115_120000
    # with a password: REDIS_PASSWORD=... ./scripts/restore_redis.sh 20260115_120000
@@ -195,8 +195,7 @@ for the snapshot.
    docker exec kato-redis redis-cli --scan --pattern "*:retired_patterns" | wc -l
    ```
 
-3. **No backup**: rebuild what ClickHouse can give back, then retire the
-   patterns that were retired before:
+3. **No backup**: rebuild what ClickHouse can give back:
    ```bash
    python scripts/rehydrate_redis.py --kb-ids <kb_id>[,<kb_id>...]
    ```
@@ -205,7 +204,10 @@ for the snapshot.
    rebuilds the symbol statistics (frequency, pattern-member frequency, the
    symbol-to-pattern index) and the global counters. A pattern stored twice in
    ClickHouse counts once (an older KATO wrote a second row when a pattern was
-   learned again after a loss).
+   learned again after a loss). It puts back the node's retirement tombstones
+   from ClickHouse (`kato.retired_patterns`), so retired patterns leave the
+   predictions again and retired or purged ones cannot be learned again; a
+   tombstone Redis still holds is kept.
    It then moves the node's stats version, so every running worker reloads its
    symbol table: KATO can keep running meanwhile. It writes nothing else;
    emotives, metadata and the precomputed metrics are in ClickHouse and need
@@ -214,8 +216,8 @@ for the snapshot.
 **Data Loss without a backup**:
 - ✅ Patterns, emotives, metadata: never lost (ClickHouse)
 - ✅ Symbol statistics and global counters: rebuilt by `rehydrate_redis.py`
+- ✅ Retirement: restored from ClickHouse by `rehydrate_redis.py`
 - ❌ Pattern frequencies: reset to 1
-- ❌ Retirement: lost; retired patterns are active again until retired again
 - ❌ Symbol affinity: lost
 
 ---
@@ -226,18 +228,16 @@ for the snapshot.
 - Patterns you retired appear in predictions again
 - `GET /pattern/{name}?node_id={node_id}` reports `retired: false` for them
 
-**Cause**: Retirement is held only in Redis (`{kb_id}:retired_patterns`), so it
-went with the Redis data.
+**Cause**: The read paths take retirement from Redis
+(`{kb_id}:retired_patterns`), and Redis lost it. ClickHouse keeps a copy of
+every retirement (`kato.retired_patterns`, written before Redis).
 
-**Recovery**:
+**Recovery**: restore the tombstones from ClickHouse (it also rebuilds the
+statistics, as in Scenario 1), or restore a Redis backup:
 ```bash
-# Restore from backup if available
+python scripts/rehydrate_redis.py --kb-ids <kb_id>[,<kb_id>...]
+# or
 ./scripts/restore_redis.sh <timestamp>
-
-# Otherwise retire them again (any session on the node)
-curl -X POST http://localhost:8000/sessions/$SESSION_ID/patterns/retire \
-  -H "Content-Type: application/json" \
-  -d '{"pattern_ids": ["<pattern hash>", "..."]}'
 ```
 
 ---
@@ -361,14 +361,14 @@ docker exec kato-redis redis-cli INFO memory | grep used_memory_human
 
 **When to Panic** 🚨:
 - Redis has 0 keys AND no recent backup exists
-- Pattern frequencies or retirement matter for critical kb_ids
+- Pattern frequencies matter for critical kb_ids
 - Cannot restore from any backup
 
 **What Survives or Can Be Recovered Without a Backup**:
 - ✅ Pattern sequences, emotives, metadata (never in Redis; kept in ClickHouse)
 - ✅ Symbol statistics and global counters (rebuilt by `rehydrate_redis.py`)
+- ✅ Retirement (restored from ClickHouse by `rehydrate_redis.py`)
 - ❌ Pattern frequency counts (reset to 1)
-- ❌ Retirement (retire the patterns again)
 - ❌ Symbol affinity
 
 ---

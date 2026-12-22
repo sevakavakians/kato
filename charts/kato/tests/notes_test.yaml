@@ -1,0 +1,45 @@
+suite: the install notes name kato values the chart no longer uses
+templates:
+  - NOTES.txt
+set:
+  clickhouse.host: clickhouse.data.svc
+  qdrant.host: qdrant.data.svc
+tests:
+  - it: say nothing about removed values when none is set
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "no longer uses"
+  - it: name each removed value that is set, with the session setting that replaced it
+    set:
+      kato.recallThreshold: 0.5
+      kato.stmMode: ROLLING
+    asserts:
+      - matchRegexRaw:
+          pattern: "these values are set, but the chart no longer uses them"
+      - matchRegexRaw:
+          pattern: "kato\\.recallThreshold[^\\n]*recall_threshold"
+      - matchRegexRaw:
+          pattern: "kato\\.stmMode[^\\n]*stm_mode"
+      - notMatchRegexRaw:
+          pattern: "kato\\.maxPredictions"
+  - it: name all six removed values
+    set:
+      kato.maxPatternLength: 0
+      kato.recallThreshold: 0.1
+      kato.stmMode: CLEAR
+      kato.maxPredictions: 100
+      kato.useTokenMatching: true
+      kato.rankSortAlgo: potential
+    asserts:
+      - matchRegexRaw:
+          pattern: "kato\\.maxPatternLength[^\\n]*max_pattern_length"
+      - matchRegexRaw:
+          pattern: "kato\\.recallThreshold[^\\n]*recall_threshold"
+      - matchRegexRaw:
+          pattern: "kato\\.stmMode[^\\n]*stm_mode"
+      - matchRegexRaw:
+          pattern: "kato\\.maxPredictions[^\\n]*max_predictions"
+      - matchRegexRaw:
+          pattern: "kato\\.useTokenMatching[^\\n]*use_token_matching"
+      - matchRegexRaw:
+          pattern: "kato\\.rankSortAlgo[^\\n]*rank_sort_algo"

@@ -1,4 +1,21 @@
 KATO {{ .Chart.AppVersion }} has been deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- /* Values the chart dropped when they became session settings. They are
+     still accepted (values.schema.json allows other keys) but do nothing, so
+     name any that are set (COMPATIBILITY.md, breaking change policy). */}}
+{{- $removed := dict "maxPatternLength" "max_pattern_length" "recallThreshold" "recall_threshold" "stmMode" "stm_mode" "maxPredictions" "max_predictions" "useTokenMatching" "use_token_matching" "rankSortAlgo" "rank_sort_algo" }}
+{{- $set := list }}
+{{- range $key := keys $removed | sortAlpha }}
+{{- if hasKey $.Values.kato $key }}{{ $set = append $set $key }}{{ end }}
+{{- end }}
+{{- if $set }}
+
+WARNING: these values are set, but the chart no longer uses them. Each is a
+session setting now (POST /sessions or POST /sessions/{session_id}/config), so
+remove them from your values:
+{{- range $set }}
+  kato.{{ . }}: set {{ get $removed . }} per session instead
+{{- end }}
+{{- end }}
 
 External dependencies (you must provide these):
   ClickHouse: {{ .Values.clickhouse.host }}:{{ .Values.clickhouse.port }} (db={{ .Values.clickhouse.database }}, secure={{ .Values.clickhouse.secure }})

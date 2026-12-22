@@ -214,6 +214,8 @@ helm upgrade kato oci://ghcr.io/sevakavakians/charts/kato --version <chart-versi
 
 The `pre-upgrade` bootstrap hook runs the schema verification step before the rolling update starts. `--atomic` rolls back on failure.
 
+Values the chart has dropped are still accepted but do nothing. The notes printed after the upgrade name any that your values set, and the setting that replaced each.
+
 ## Uninstalling
 
 ```bash

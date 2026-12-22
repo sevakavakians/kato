@@ -177,7 +177,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`helm upgrade ... --version 0.2.0`). Since 0.1.1 it drops the six moved
   `kato.*` values, adds `kato.enableFilterMetrics`, and its `init.sql` adds
   `kato.node_config` and `kato.retired_patterns`. Chart 0.1.1 still passes the
-  moved settings, so 9.0 refuses to start under it.
+  moved settings, so 9.0 refuses to start under it. The chart still accepts
+  the six dropped values but does nothing with them; the notes printed after
+  `helm install` or `helm upgrade` name each one that is set and the session
+  setting that replaced it.
 - **Node values**: set them once per node with
   `POST /sessions/{session_id}/node-config` where the defaults do not fit. In
   particular, a node whose patterns were learned unsorted, or that is used

@@ -450,7 +450,14 @@ The two knobs that do exist are expanded by the Dockerfile `CMD`:
 Read by `kato/config/vectordb_config.py`: `KATO_VECTOR_DB_BACKEND`,
 `KATO_SIMILARITY_METRIC`, `KATO_QUANTIZATION_ENABLED`,
 `KATO_QUANTIZATION_TYPE`, and `KATO_VECTOR_CONFIG_FILE`
-(a JSON/YAML file that overrides the env-derived vector config).
+(a JSON/YAML file whose settings replace the env-derived vector config).
+
+KATO never starts on a vector configuration it cannot use, and never swaps
+in defaults for one. It refuses to start, with an error naming the file and
+the problem, when `KATO_VECTOR_CONFIG_FILE` names no file, when the file
+cannot be parsed, is not one mapping of settings, or sets a key KATO does not
+know, and when the configuration fails validation (for example a Qdrant port
+outside 1–65535), whether it came from the file or the environment.
 
 A node's vector dimension is not a setting: the first vector a node receives
 sets it, from 1 to 65,536. KATO refuses to start while `KATO_VECTOR_DIM` is

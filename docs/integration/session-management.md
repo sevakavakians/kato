@@ -196,7 +196,7 @@ class ConversationSessionManager:
                 "/sessions",
                 json={
                     "node_id": f"user-{user_id}-conv-{conversation_id}",
-                    "config": {"session_ttl": 3600}
+                    "ttl_seconds": 3600
                 }
             )
             self.conversation_sessions[key] = response.json()["session_id"]
@@ -258,22 +258,15 @@ class TTLManager:
     def __init__(self, kato_url: str):
         self.kato = httpx.Client(base_url=kato_url)
 
-    def create_session_with_ttl(
-        self,
-        node_id: str,
-        ttl_seconds: int,
-        auto_extend: bool = True
-    ) -> str:
-        """Create session with specific TTL"""
+    def create_session_with_ttl(self, node_id: str, ttl_seconds: int) -> str:
+        """Create session with specific TTL.
+
+        The TTL is `ttl_seconds` in the request itself, not a session setting.
+        Whether an access extends it is the server's SESSION_AUTO_EXTEND.
+        """
         response = self.kato.post(
             "/sessions",
-            json={
-                "node_id": node_id,
-                "config": {
-                    "session_ttl": ttl_seconds,
-                    "session_auto_extend": auto_extend
-                }
-            }
+            json={"node_id": node_id, "ttl_seconds": ttl_seconds}
         )
         return response.json()["session_id"]
 
@@ -286,10 +279,10 @@ class TTLManager:
 manager = TTLManager("http://localhost:8000")
 
 # Short-lived session (5 minutes)
-quick_session = manager.create_session_with_ttl("temp-user", 300, auto_extend=False)
+quick_session = manager.create_session_with_ttl("temp-user", 300)
 
-# Long-lived session with auto-extend (1 hour base, extends on activity)
-long_session = manager.create_session_with_ttl("active-user", 3600, auto_extend=True)
+# Long-lived session (1 hour; with SESSION_AUTO_EXTEND on, activity extends it)
+long_session = manager.create_session_with_ttl("active-user", 3600)
 ```
 
 ### Proactive TTL Renewal

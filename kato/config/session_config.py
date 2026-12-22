@@ -6,6 +6,7 @@ to have its own set of runtime-modifiable parameters. This replaces the previous
 approach of having multiple Docker containers with different configurations.
 """
 
+import difflib
 import logging
 import math
 from dataclasses import asdict, dataclass, field
@@ -155,6 +156,15 @@ def config_value_errors(values: dict[str, Any]) -> dict[str, str]:
     """
     errors: dict[str, str] = {}
 
+    # A key that names no session setting is refused, not dropped: a typo such
+    # as recal_threshold would otherwise leave the session on the default
+    # with no sign of it. The keys REFUSED_SESSION_KEYS names get their own
+    # message below.
+    for key in values:
+        if key not in CONFIG_FIELDS and key not in REFUSED_SESSION_KEYS:
+            close = difflib.get_close_matches(str(key), CONFIG_KEYS, n=1)
+            errors[key] = 'Not a session setting' + (f'; did you mean {close[0]}?' if close else '')
+
     def check(key, ok, message):
         if key in values and values[key] is not None and not ok(values[key]):
             errors[key] = message
@@ -289,20 +299,15 @@ class SessionConfiguration:
             logger.error(f"Invalid {key}: {getattr(self, key)!r} ({message})")
         return not errors
 
-    @staticmethod
-    def ignored_keys(updates: dict[str, Any]) -> list[str]:
-        """The keys of `updates` that update() does not apply (not configuration
-        fields: typos, identity fields, method or attribute names), sorted."""
-        return sorted(k for k in updates if k not in CONFIG_FIELDS)
-
     def update(self, updates: dict[str, Any]) -> bool:
         """
         Update configuration with new values.
 
         Only configuration fields (CONFIG_FIELDS) are applied; any other key
-        is ignored -- see ignored_keys(). Applying any attribute name let a
-        request overwrite methods (to_dict) or the instance dict (__dict__),
-        which broke the session.
+        is skipped. The API refuses such a key before it gets here
+        (config_value_errors), and the skip stays as a second line: applying
+        any attribute name let a request overwrite methods (to_dict) or the
+        instance dict (__dict__), which broke the session.
 
         Args:
             updates: Dictionary of parameter updates

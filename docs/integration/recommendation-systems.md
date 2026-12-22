@@ -457,7 +457,7 @@ class SessionBasedRecommender:
                 "/sessions",
                 json={
                     "node_id": "anonymous",
-                    "config": {"session_ttl": 1800}  # 30 min
+                    "ttl_seconds": 1800  # 30 min
                 }
             )
 

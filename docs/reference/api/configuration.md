@@ -43,16 +43,16 @@ POST /sessions/{session_id}/config
 {
   "status": "okay",
   "message": "Configuration updated",
-  "session_id": "session-abc123...",
-  "ignored_keys": []
+  "session_id": "session-abc123..."
 }
 ```
 
-Only configuration fields are applied. Any other key in the request (a typo, an
-identity field such as `node_id`, anything else) is ignored and listed in
-`ignored_keys`, so `{"recal_threshold": 0.5}` answers `200` with
-`"ignored_keys": ["recal_threshold"]`. Session creation reports the same as
-`ignored_config_keys`.
+A key that is not a session setting (a typo, an identity field such as
+`node_id`, anything else) is a `400 INVALID_CONFIGURATION` naming it in
+`error.context.validation_errors`, with the setting it most resembles:
+`{"recal_threshold": 0.5}` answers `"recal_threshold": "Not a session setting;
+did you mean recall_threshold?"`. Nothing of a refused request is applied.
+Session creation refuses such a key the same way.
 
 **Errors**:
 

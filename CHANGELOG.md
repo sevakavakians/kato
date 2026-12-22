@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed (BREAKING)
+- **A key that is not a session setting is a 400.** A session config key KATO
+  did not know was dropped with 200 (and, since B14, listed in
+  `ignored_keys` / `ignored_config_keys`), so a typo such as
+  `recal_threshold` left the session on the default. Session create and
+  config update now answer `400 INVALID_CONFIGURATION` naming each such key
+  in `error.context.validation_errors`, with the setting it most resembles
+  ("Not a session setting; did you mean recall_threshold?"), and apply
+  nothing of the request. The `ignored_keys` and `ignored_config_keys`
+  response fields are gone: there is nothing left to list.
 - **Distinct node ids never share a memory.** A node's storage id (kb_id: its
   ClickHouse partitions, Redis keys and Qdrant collection) was derived by
   turning every character outside `[A-Za-z0-9_]` into `_`, so `team-a`,
@@ -225,7 +234,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   patterns learned before do not continue.
 - **Session configs**: clients stop sending `sort_symbols`, `sort`,
   `vector_event_mode`, `vector_search_limit`, `indexer_type` and
-  `enable_filter_metrics`, which a session config refuses with a 400.
+  `enable_filter_metrics`, which a session config refuses with a 400, and
+  any other key that is not a session setting, which is now refused too
+  rather than ignored.
 - **`PERSISTENCE`**: unset it (environment, `.env`, compose file or
   `learning.persistence` in a config file) before starting 9.0, or KATO
   refuses to start. A deployment that ran with a value other than 5 sets it

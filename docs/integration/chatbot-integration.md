@@ -45,10 +45,10 @@ class ChatContextManager:
                 "/sessions",
                 json={
                     "node_id": f"chat:{user_id}",
+                    "ttl_seconds": 3600,
                     "config": {
                         "recall_threshold": 0.2,
-                        "max_predictions": 10,
-                        "session_ttl": 3600
+                        "max_predictions": 10
                     }
                 }
             )
@@ -283,7 +283,7 @@ class MultiTurnConversation:
                 "/sessions",
                 json={
                     "node_id": f"user:{user_id}",
-                    "config": {"session_ttl": 1800}  # 30 min
+                    "ttl_seconds": 1800  # 30 min
                 }
             )
 

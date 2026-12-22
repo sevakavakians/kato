@@ -162,26 +162,21 @@ def test_use_token_matching_is_its_own_setting(kato_fixture):
     assert kato.update_config({'use_token_matching': True, 'sort_symbols': True}).get('status') == 'error'
 
 
-def test_config_unknown_keys_ignored(kato_fixture):
-    """Test that unknown configuration keys are ignored or warned."""
+def test_config_unknown_keys_are_refused(kato_fixture):
+    """A key that is not a session setting is a 400 naming it (item 129), so
+    nothing of the update applies: not the valid key beside it either."""
     kato = kato_fixture
     kato.clear_all_memory()
 
-    # Try to set invalid/unknown keys
     result = kato.update_config({
         'recall_threshold': 0.5,  # Valid
-        'unknown_key': 'some_value',  # Invalid
-        'another_invalid_key': 123  # Invalid
+        'unknown_key': 'some_value',  # Not a session setting
+        'another_invalid_key': 123  # Not a session setting
     })
+    assert result.get('status') == 'error', result
 
-    # Should still succeed (valid keys processed, invalid keys ignored/warned)
-    assert result.get('status') == 'okay'
-
-    # Verify valid key was set
     config = kato.get_config()
-    assert config['recall_threshold'] == 0.5
-
-    # Verify invalid keys are not in config
+    assert config['recall_threshold'] != 0.5, "a refused update applies none of its keys"
     assert 'unknown_key' not in config
     assert 'another_invalid_key' not in config
 

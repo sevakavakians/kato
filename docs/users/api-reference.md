@@ -101,8 +101,7 @@ Creates a new isolated session for a user or application.
     "recall_threshold": 0.5,
     "max_predictions": 100,
     ...
-  },
-  "ignored_config_keys": []                // Keys of the request's config that are not configuration fields; not applied
+  }
 }
 ```
 
@@ -569,8 +568,7 @@ This enables continuous learning where every new observation after reaching 3 ev
 {
   "status": "okay",
   "message": "Configuration updated",
-  "session_id": "abc123",
-  "ignored_keys": []                      // Keys of the request that are not configuration fields; not applied
+  "session_id": "abc123"
 }
 ```
 

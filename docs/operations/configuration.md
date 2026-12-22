@@ -451,7 +451,10 @@ The two knobs that do exist are expanded by the Dockerfile `CMD`:
 Read by `kato/config/vectordb_config.py`: `KATO_VECTOR_DB_BACKEND`,
 `KATO_SIMILARITY_METRIC`, `KATO_QUANTIZATION_ENABLED`,
 `KATO_QUANTIZATION_TYPE`, and `KATO_VECTOR_CONFIG_FILE`
-(a JSON/YAML file whose settings replace the env-derived vector config).
+(a JSON/YAML file of vector settings). The vector configuration is the
+defaults, then the file, then every vector variable that is set: the
+environment wins where both set something, as for `KATO_CONFIG_FILE`, so a
+file that tunes quantization or the metric need not repeat `QDRANT_HOST`.
 
 KATO never starts on a vector configuration it cannot use, and never swaps
 in defaults for one. It refuses to start, with an error naming the file and

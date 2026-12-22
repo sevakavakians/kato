@@ -234,14 +234,21 @@ variant() {
     [ "$port" -le 18099 ] || die "no free variant port in 18001-18099"
   done
   img=$(docker inspect -f '{{.Config.Image}}' kato-livetest-kato)
+  # --unset=NAME: the variant runs without NAME, which it would otherwise copy.
+  local unset=" "
+  for kv in "$@"; do
+    case "$kv" in --unset=*) unset="$unset${kv#--unset=} " ;; esac
+  done
   args=()
   while IFS= read -r net_env; do
     case "$net_env" in PATH=*|HOME=*|HOSTNAME=*|LANG=*|GPG_KEY=*|PYTHON_*|"") continue ;; esac
+    case "$unset" in *" ${net_env%%=*} "*) continue ;; esac
     args+=(-e "$net_env")
   done < <(docker inspect kato-livetest-kato --format '{{range .Config.Env}}{{println .}}{{end}}')
   for kv in "$@"; do
     case "$kv" in
       --volume=*) args+=(-v "${kv#--volume=}") ;;
+      --unset=*) ;;
       *) args+=(-e "$kv") ;;
     esac
   done

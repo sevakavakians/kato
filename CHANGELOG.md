@@ -119,6 +119,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `KATO_CONFIG_FILE`: a path that names no file was skipped silently, and a
   file that was not one mapping of settings failed with an unrelated error;
   both now stop KATO, naming the path.
+- **A vector config file and the environment merge.** A
+  `KATO_VECTOR_CONFIG_FILE` replaced the environment's vector settings, so a
+  file that only tuned the metric or quantization connected to Qdrant on
+  `localhost:6333` whatever `QDRANT_HOST` said, and learned vectors never
+  reached Qdrant. The vector configuration is now the defaults, then the
+  file, then every vector variable that is set (`QDRANT_HOST`,
+  `QDRANT_PORT`, `QDRANT_API_KEY`, `QDRANT_HTTPS`, `KATO_SIMILARITY_METRIC`,
+  `KATO_VECTOR_DB_BACKEND`, `KATO_QUANTIZATION_*`): the environment wins, as
+  for `KATO_CONFIG_FILE`.
 
 - **Monitoring responses changed shape** (the fields kato-dashboard reads keep
   their names and units):
@@ -193,7 +202,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason. A `KATO_VECTOR_CONFIG_FILE` must name a file that
   loads, with only keys KATO knows, and the vector configuration must pass
   validation; KATO used to skip such a file or fall back to defaults, and now
-  refuses to start. Clients that
+  refuses to start. Where the file and a vector variable both set something,
+  the variable now wins: check a file that sets the Qdrant host, port or
+  metric against the environment. Clients that
   relied on a server value send it in their session config instead. Helm
   users drop the removed `kato.*` values; the chart ignores them.
 - **Helm chart**: the chart for 9.0 is version 0.2.0

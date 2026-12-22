@@ -4604,3 +4604,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-096 now IMPLEMENTED AND VERIFIED (f8c9254; test TOPO-120 red then green; 19-test module, 0 new dangling volumes; ruff clean); DECISION-097 IN PROGRESS with the checked facts and plan.
 - SPRINT_BACKLOG.md items 120 and 119 and SESSION_STATE.md Current Task updated to match.
 - Human Alert: none new; the PR for item 120 awaits the owner's merge approval.
+
+## 2026-12-22 10:48 EST (DECISION-097 verified; DECISION-098 started; PR #91 opened)
+- Trigger: task completion (item 119), task start (item 124), PR opened (item 120). Edits only, no git commands.
+- DECISIONS.md: DECISION-096 notes PR #91 (base main, f8c9254 and 4cf128c, CI pending); DECISION-097 IMPLEMENTED AND VERIFIED (ce41206; CFG-119 red then green; 0 mounts); DECISION-098 IN PROGRESS with checked facts and the five-step plan.
+- SPRINT_BACKLOG.md items 120, 119 and 124 and SESSION_STATE.md Current Task updated to match.
+- Human Alert: PR #91 awaits the owner's merge approval once CI passes.

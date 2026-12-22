@@ -640,6 +640,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - three never-raised, unmapped exception classes;
   - the FAISS/Milvus/Weaviate imports (no such modules) and the Qdrant backup/restore placeholders.
 - **Dead tests and scripts:** `tests/stress/` (it called routes that no longer exist), a disabled performance test, an unused fixture with a Docker mode that built a missing Dockerfile, and `scripts/setup_gpu_dev.sh`.
+- **`config/qdrant_config.yaml` and `config/qdrant_config_simple.yaml`**: no
+  compose file, deployment script, chart or image used them, so editing them
+  changed nothing. Qdrant runs on its defaults and the environment. A unit
+  test now fails for any file under `config/` that nothing uses.
 
 ### Changed
 - **Duplicated internals merged** (no API or stored-data change; checked by the

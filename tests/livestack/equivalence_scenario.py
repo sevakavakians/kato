@@ -191,9 +191,13 @@ class _Builder:
         self.observe("tok", self.event(), uid="last")
         self.get("predictions-after-seq", "/sessions/{S:tok}/predictions")
 
-        # Config update with an unknown key, then read it back.
+        # A config update with a key that is not a setting, then a config
+        # update, then read it back. The unknown key is sent alone, so its
+        # answer (a 400 naming it since item 129) changes nothing that follows.
+        self.post("config-unknown-key", "/sessions/{S:tok}/config",
+                  {"config": {"not_a_config_key": 1}})
         self.post("config-update", "/sessions/{S:tok}/config",
-                  {"config": {"recall_threshold": 0.3, "not_a_config_key": 1}})
+                  {"config": {"recall_threshold": 0.3}})
         self.get("config-read", "/sessions/{S:tok}/config")
         self.get("session-info", "/sessions/{S:tok}")
         self.get("session-exists", "/sessions/{S:tok}/exists")

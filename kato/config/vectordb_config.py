@@ -8,7 +8,7 @@ supporting multiple implementations with various optimization options.
 import json
 import logging
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal
 
 logger = logging.getLogger('kato.config.vectordb')
@@ -31,7 +31,17 @@ REMOVED_VECTOR_SETTINGS = {
 }
 
 
-class RemovedVectorSettingError(ValueError):
+class VectorConfigError(ValueError):
+    """The vector configuration cannot be used, so KATO does not start on it.
+
+    Raised for a KATO_VECTOR_CONFIG_FILE that is missing, cannot be parsed or
+    sets a key KATO does not know, and for a configuration (from the file or
+    the environment) that fails validation. KATO never replaces a
+    configuration it was given with defaults.
+    """
+
+
+class RemovedVectorSettingError(VectorConfigError):
     """A vector config file sets a key in REMOVED_VECTOR_SETTINGS."""
 
 
@@ -159,12 +169,22 @@ class VectorDBConfig:
         Raises:
             RemovedVectorSettingError: If it sets a key in REMOVED_VECTOR_SETTINGS.
         """
+        if not isinstance(config_dict, dict):
+            raise VectorConfigError(
+                f"A vector config file holds one mapping of settings, not "
+                f"{type(config_dict).__name__}.")
+        config_dict = dict(config_dict)
         removed = sorted(k for k in config_dict if k in REMOVED_VECTOR_SETTINGS)
         if removed:
             listed = "; ".join(f"{k} ({REMOVED_VECTOR_SETTINGS[k]})" for k in removed)
             raise RemovedVectorSettingError(
                 f"The vector config file sets keys KATO does not read. "
                 f"Remove them to start KATO: {listed}.")
+        unknown = _unknown_keys(config_dict)
+        if unknown:
+            raise VectorConfigError(
+                f"The vector config file sets keys KATO does not know: "
+                f"{', '.join(unknown)}. Remove or correct them to start KATO.")
         # Handle nested dataclass fields
         if 'qdrant' in config_dict and isinstance(config_dict['qdrant'], dict):
             config_dict['qdrant'] = QdrantConfig(**config_dict['qdrant'])
@@ -252,7 +272,14 @@ class VectorDBConfig:
         logger.info(f"Configuration saved to {filepath}")
 
     def validate(self) -> bool:
-        """Validate configuration settings"""
+        """Whether the configuration is valid; each error is logged."""
+        errors = self.validation_errors()
+        for error in errors:
+            logger.error(error)
+        return not errors
+
+    def validation_errors(self) -> list[str]:
+        """What is wrong with this configuration: empty when it is valid."""
         errors = []
 
         # Validate backend
@@ -266,12 +293,28 @@ class VectorDBConfig:
             if self.qdrant.vector_size <= 0:
                 errors.append(f"Invalid vector size: {self.qdrant.vector_size}")
 
-        if errors:
-            for error in errors:
-                logger.error(error)
-            return False
+        return errors
 
-        return True
+
+# The sections of a vector config file, each read into its dataclass.
+_SECTIONS = {
+    'qdrant': QdrantConfig,
+    'gpu': GPUConfig,
+    'quantization': QuantizationConfig,
+    'cache': CacheConfig,
+}
+
+
+def _unknown_keys(config_dict: dict[str, Any]) -> list[str]:
+    """Keys of a config file that name no setting, nested ones as section.key."""
+    known = {f.name for f in fields(VectorDBConfig)}
+    unknown = [key for key in config_dict if key not in known]
+    for section, section_class in _SECTIONS.items():
+        value = config_dict.get(section)
+        if isinstance(value, dict):
+            names = {f.name for f in fields(section_class)}
+            unknown += [f"{section}.{key}" for key in value if key not in names]
+    return sorted(unknown)
 
 
 # Global configuration instance
@@ -283,38 +326,55 @@ def get_vector_db_config() -> VectorDBConfig:
     global _global_config
 
     if _global_config is None:
-        # Try loading from environment first
-        _global_config = VectorDBConfig.from_env()
-
-        # Try loading from config file if exists
-        config_file = os.getenv('KATO_VECTOR_CONFIG_FILE')
-        if config_file and os.path.exists(config_file):
-            try:
-                _global_config = VectorDBConfig.from_file(config_file)
-                logger.info(f"Loaded vector DB config from {config_file}")
-            except RemovedVectorSettingError:
-                _global_config = None
-                raise
-            except Exception as e:
-                logger.warning(f"Failed to load config from {config_file}: {e}")
-
-        # An unsupported backend is a configuration error, not something to
-        # repair silently: refuse it before anything else is validated.
-        if _global_config.backend not in SUPPORTED_BACKENDS:
-            backend = _global_config.backend
-            _global_config = None
-            raise ValueError(
-                f"KATO_VECTOR_DB_BACKEND (or the vector config file) names {backend!r}; "
-                f"supported: {', '.join(SUPPORTED_BACKENDS)}")
-
-        # Validate configuration
-        if not _global_config.validate():
-            logger.warning("Configuration validation failed, using defaults")
-            _global_config = VectorDBConfig()
-
-        logger.info(f"Using vector database backend: {_global_config.backend}")
+        # Nothing is kept unless the whole configuration is usable.
+        config = _load_vector_db_config()
+        _global_config = config
+        logger.info(f"Using vector database backend: {config.backend}")
 
     return _global_config
+
+
+def _load_vector_db_config() -> VectorDBConfig:
+    """The vector configuration from the environment, or from
+    KATO_VECTOR_CONFIG_FILE when it is set.
+
+    Raises:
+        VectorConfigError: The file named is missing, cannot be parsed or sets
+            an unknown or removed key, or the configuration fails validation.
+        ValueError: The backend is not one KATO implements.
+    """
+    config = VectorDBConfig.from_env()
+
+    config_file = os.getenv('KATO_VECTOR_CONFIG_FILE')
+    if config_file:
+        if not os.path.isfile(config_file):
+            raise VectorConfigError(
+                f"KATO_VECTOR_CONFIG_FILE names {config_file!r}, which is not a file. "
+                f"Correct the path or unset the variable to start KATO.")
+        try:
+            config = VectorDBConfig.from_file(config_file)
+        except VectorConfigError as refused:
+            raise type(refused)(f"{config_file}: {refused}") from refused
+        except Exception as unreadable:
+            raise VectorConfigError(
+                f"KATO_VECTOR_CONFIG_FILE {config_file!r} could not be loaded: {unreadable}. "
+                f"Correct the file or unset the variable to start KATO.") from unreadable
+        logger.info(f"Loaded vector DB config from {config_file}")
+
+    # An unsupported backend is a configuration error, not something to
+    # repair silently: refuse it before anything else is validated.
+    if config.backend not in SUPPORTED_BACKENDS:
+        raise ValueError(
+            f"KATO_VECTOR_DB_BACKEND (or the vector config file) names {config.backend!r}; "
+            f"supported: {', '.join(SUPPORTED_BACKENDS)}")
+
+    errors = config.validation_errors()
+    if errors:
+        source = f"the vector config file {config_file!r}" if config_file else "the environment"
+        raise VectorConfigError(
+            f"The vector configuration from {source} is invalid: {'; '.join(errors)}. "
+            f"Correct it to start KATO.")
+    return config
 
 
 def set_vector_db_config(config: VectorDBConfig) -> None:

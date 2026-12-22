@@ -102,6 +102,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are the preset files in `config/vectordb_examples/`, none of which loaded:
   each set keys the vector config rejects, so KATO logged a warning and
   ignored the file.
+- **A vector configuration KATO cannot use stops it at startup.** A
+  `KATO_VECTOR_CONFIG_FILE` that named no file was skipped silently, and one
+  that could not be parsed or set an unknown key was logged and skipped, so
+  KATO ran on the environment's settings instead of the file's. A
+  configuration that failed validation, from the file or the environment, was
+  replaced by the defaults, which point at Qdrant on `localhost:6333`. Each
+  now stops KATO with an error naming the file and the problem (an unknown
+  key is named, nested ones as `qdrant.<key>`).
 
 - **Monitoring responses changed shape** (the fields kato-dashboard reads keep
   their names and units):
@@ -170,7 +178,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SORT_SYMBOLS`, `INDEXER_TYPE` and `KATO_VECTOR_DIM` (and their
   `learning`/`processing` keys in a config file) before starting 9.0, or KATO
   refuses to start. Remove `index` and `vector_dim` from a vector config file
-  for the same reason. Clients that
+  for the same reason. A `KATO_VECTOR_CONFIG_FILE` must name a file that
+  loads, with only keys KATO knows, and the vector configuration must pass
+  validation; KATO used to skip such a file or fall back to defaults, and now
+  refuses to start. Clients that
   relied on a server value send it in their session config instead. Helm
   users drop the removed `kato.*` values; the chart ignores them.
 - **Helm chart**: the chart for 9.0 is version 0.2.0

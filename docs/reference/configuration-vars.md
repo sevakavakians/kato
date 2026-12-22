@@ -177,7 +177,11 @@ Read by `kato/config/vectordb_config.py`.
 | `KATO_SIMILARITY_METRIC` | string | `euclidean` | Similarity metric for vector search |
 | `KATO_QUANTIZATION_ENABLED` | boolean | `false` | Enable Qdrant quantization |
 | `KATO_QUANTIZATION_TYPE` | string | `scalar` | Quantization type (scalar, product, binary) |
-| `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file (overrides the env-derived config). A file that sets `index` or `vector_dim` stops KATO at startup: neither is read |
+| `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file (its settings replace the env-derived config). KATO refuses to start when the path names no file, or the file cannot be parsed, sets a key KATO does not know, or sets `index` or `vector_dim` (neither is read) |
+
+A vector configuration that fails validation (for example a Qdrant port
+outside 1–65535), from the file or the environment, also stops KATO at
+startup; it is never replaced by the defaults.
 
 A node's vector dimension is not a setting: the first vector a node receives
 sets it, from 1 to 65,536. KATO refuses to start while `KATO_VECTOR_DIM` is

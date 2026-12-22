@@ -4577,7 +4577,16 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - CHANGELOG.md is outside planning-docs/ and was not edited; plan step 4 covers it.
 - **Human Alert**: owner decisions pending: items 116-120, 122-124; commit and PR approval for chore/helm-chart-0.2.0 once the work is done.
 
-## 2026-12-21 19:25 EST (DECISION-095 implemented and verified locally)
+## 2026-12-21 ~19:14 EST (DECISION-095 implemented and verified locally)
 - Trigger: task completion (local). Commits d15876c (Chart.yaml 0.2.0) and 2ebc148 (docs and CHANGELOG) on chore/helm-chart-0.2.0. Verified locally with helm v4.1.4: lint, template of all four ci values files, init.sql sync, helm package kato-0.2.0.tgz.
 - DECISIONS.md: DECISION-095 status and evidence updated. SESSION_STATE.md: Current Task updated, next action is push, open the PR, wait for CI. SPRINT_BACKLOG.md: release-time task status updated. Older history unchanged.
 - **Human Alert**: owner merge approval needed once the PR and CI are ready; items 116-120 and 122-124 still await decisions.
+
+## 2026-12-22 09:56 EST (PR #90 merged; time correction)
+- Trigger: milestone completion. PR #90 (DECISION-095, Helm chart 0.2.0) MERGED into main as 403e55c with the owner's approval; CI passed (Helm Chart Lint and render, Lint and security, Unit tests 7m3s; Publish chart to OCI skipped, as on every PR). Nothing published: the Helm workflow publishes only on v* tags; the chart ships with the deferred 9.0.0. Branch chore/helm-chart-0.2.0 was deleted locally and on GitHub at 2026-12-22 10:11 EST with the owner's approval; main is the only branch left.
+- DECISIONS.md: DECISION-095 COMPLETE, MERGED. SPRINT_BACKLOG.md: release-time Helm chart task marked DONE (403e55c), history kept; 9.0.0 release-time note (4) now says the chart is already 0.2.0 on main and only appVersion is raised at release (bump-version.sh). SESSION_STATE.md: Current Task replaced (main at 403e55c, no open PRs, no active work, no release).
+- **Time corrected**: the 2026-12-21 entries (DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md and the entry headed ~19:14 EST above, originally headed 19:25 EST) gave 19:25 EST for the local verification of DECISION-095. That was an estimate never checked against the clock; `date` read 19:18 EST after CI had finished, so the verification was done by about 19:14 EST. Those times now read ~19:14 EST. Other history unchanged.
+- **Human Alert**: owner decisions pending: items 116, 117, 118, 119, 120, 122, 123, 124; remove leaked empty Docker volumes (item 120). Deferred: item 91 and the kato-lm client update.
+
+## 2026-12-22 10:11 EST (branch deleted)
+- Branch chore/helm-chart-0.2.0 deleted locally and on GitHub at 10:11 EST with the owner approval (checked with git ls-remote and git branch --list); main is the only branch left. DECISIONS.md, SESSION_STATE.md and the 09:56 EST entry above updated; the branch-deletion item removed from the open owner items.

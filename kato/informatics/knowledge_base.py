@@ -5,7 +5,7 @@ from itertools import chain
 from kato import resolve_log_level
 from kato.config.session_config import NODE_DEFAULT_PERSISTENCE, NODE_DEFAULTS
 from kato.config.settings import get_settings
-from kato.exceptions import KatoV2Exception, RetiredPatternError, StorageError
+from kato.exceptions import DataConsistencyError, KatoV2Exception, RetiredPatternError, StorageError
 from kato.informatics.metrics import average_emotives
 from kato.storage.redis_writer import counted_frequency
 
@@ -135,23 +135,71 @@ class SuperKnowledgeBase:
         own = self.clickhouse_writer.get_node_max_persistence()
         return NODE_DEFAULT_PERSISTENCE if own is None else own
 
-    def _update_symbol_affinity(self, emotives, symbol_counts, pattern_name):
-        """Update per-symbol affinity by summing averaged emotives into each symbol's running total.
+    @staticmethod
+    def _averaged_affinity(emotives) -> dict[str, float] | None:
+        """The averaged emotives a learn adds to each of its symbols' affinity.
 
-        `pattern_name` is journalled alongside the increment. The averaged value
-        depends on the rolling persistence window at this moment, so it cannot be
-        recomputed later -- without the journal, purging this pattern could only
-        estimate what to subtract from every symbol it shares.
+        The learn's affinity increments and their journal entry (the affinity
+        ledger, so a purge can subtract exactly what was added: the averaged
+        value depends on the rolling persistence window at this moment and
+        cannot be recomputed later) are written in the learn's transaction
+        (RedisWriter.apply_learn). None when the learn had no emotives.
         """
         if not emotives:
-            return
-        averaged = average_emotives(emotives if isinstance(emotives, list) else [emotives])
-        if averaged:
-            self.redis_writer.batch_update_symbol_affinity(
-                symbol_names=list(symbol_counts.keys()),
-                averaged_emotives=averaged,
-                pattern_name=pattern_name
-            )
+            return None
+        return average_emotives(emotives if isinstance(emotives, list) else [emotives]) or None
+
+    def _undo_learn(self, pattern_name, prev, *, metadata_written, release_claim, stage, error):
+        """Give back what a failed learn wrote, then raise, so a retry counts it once.
+
+        A learn's Redis writes are one transaction (RedisWriter.apply_learn),
+        so when it fails none of them applied. What may remain is the
+        metadata row this learn wrote: it is written back as it was (`prev`;
+        for a new pattern, an empty row). That row then tells the retry the
+        pattern's patterns_data row exists, so item 115's check writes no
+        second one, and the retry does not append the same emotives again. A
+        new pattern's learn also releases its claim (DEL, which a full Redis
+        still accepts), so the retry takes the new-pattern branch again.
+
+        Raises:
+            StorageError: the learn is undone; retrying it is safe (503).
+            DataConsistencyError: the metadata row could not be written back,
+                so part of the learn stays applied; a blind retry would not be
+                safe (500, with what was stored).
+        """
+        prev = prev or {}
+        if metadata_written:
+            try:
+                self.metadata_router.upsert_pattern_metadata(
+                    pattern_name=pattern_name,
+                    emotives=prev.get('emotives', []),
+                    metadata=prev.get('metadata', {}),
+                    prev=prev,
+                )
+            except Exception as restore_error:
+                logger.error("Could not restore the metadata of %s after a failed learn (%s): %s",
+                             pattern_name, error, restore_error)
+                raise DataConsistencyError(
+                    resource_id=pattern_name,
+                    consistency_type="learn partly applied",
+                    message=(f"Learning pattern {pattern_name} failed ({stage}: {error}), and its "
+                             f"stored emotives and metadata could not be put back: {restore_error}"),
+                    context={
+                        "persisted": {"patterns_metadata": "this learn's emotives and metadata"},
+                        "not_persisted": "the pattern's frequency and symbol statistics",
+                        "safe_recovery": ["Check the pattern with GET /pattern/{pattern_id} before learning it again"],
+                    },
+                ) from error
+        if release_claim:
+            self.redis_writer.release_new_pattern_claim(pattern_name)
+        if isinstance(error, KatoV2Exception):
+            raise error
+        raise StorageError(
+            storage_type="redis" if stage == "update symbol statistics" else "clickhouse",
+            operation=stage,
+            resource_id=self.id,
+            message=f"Could not learn pattern {pattern_name} ({stage}): {error}. Nothing of it is counted; retry it.",
+        ) from error
 
     def _merge_learned_metadata(self, existing_meta, emotives, metadata, persistence=None):
         """A stored row's emotives and metadata, with this learn's added.
@@ -346,62 +394,74 @@ class SuperKnowledgeBase:
                 # Write emotives + metadata via the migration router, keeping
                 # the stored row's precomputed metrics (prev). Frequency is
                 # owned by the SETNX above and never touched here (a SET would
-                # clobber concurrent INCRs from re-learners).
-                self.metadata_router.upsert_pattern_metadata(
-                    pattern_name=pattern_object.name,
-                    emotives=new_emotives,
-                    metadata=new_metadata,
-                    prev=existing_meta,
-                )
-
-                # Update symbol statistics for NEW pattern (increments global
-                # total_unique_patterns etc.) - only the SETNX winner does this.
-                self.redis_writer.batch_update_symbol_stats(
-                    symbol_counts=symbol_counts,
-                    pattern_name=pattern_object.name,
-                    is_new_pattern=True,
-                    total_symbol_count=len(all_symbols)
-                )
-                logger.debug(f"[HYBRID] Updated global totals: {len(symbol_counts)} unique symbols, {len(all_symbols)} total, +1 pattern, +1 unique")
-
-                # Update per-symbol affinity with averaged emotives
-                self._update_symbol_affinity(emotives, symbol_counts, pattern_object.name)
-
+                # clobber concurrent INCRs from re-learners). Then every Redis
+                # write of the learn in one transaction: the symbol statistics
+                # and global counters (total_unique_patterns etc. -- only the
+                # SETNX winner adds them) and the affinity of its emotives.
+                # A failure gives everything back (see _undo_learn), so the
+                # 503 it answers is safe to retry.
+                stage = "write patterns_metadata"
+                try:
+                    self.metadata_router.upsert_pattern_metadata(
+                        pattern_name=pattern_object.name,
+                        emotives=new_emotives,
+                        metadata=new_metadata,
+                        prev=existing_meta,
+                    )
+                    stage = "update symbol statistics"
+                    self.redis_writer.apply_learn(
+                        pattern_name=pattern_object.name,
+                        symbol_counts=symbol_counts,
+                        total_symbol_count=len(all_symbols),
+                        is_new_pattern=True,
+                        increment_frequency=False,
+                        averaged_emotives=self._averaged_affinity(emotives),
+                    )
+                except Exception as e:
+                    self._undo_learn(pattern_object.name, existing_meta,
+                                     metadata_written=stage != "write patterns_metadata",
+                                     release_claim=True, stage=stage, error=e)
                 logger.debug(f"[HYBRID] Successfully learned new pattern {pattern_object.name} to ClickHouse + Redis")
                 return True  # New pattern
 
-            # Pattern already exists - atomic INCR, merge emotives/metadata.
-            self.redis_writer.increment_frequency(pattern_object.name)
-            logger.debug(f"[HYBRID] Incremented frequency for pattern {pattern_object.name}")
+            # Pattern already exists: merge emotives/metadata, then the INCR
+            # and every other Redis write of the learn in one transaction. The
+            # INCR used to come first, so a failure after it counted the learn
+            # though the client was told to retry; now nothing is counted
+            # unless everything is. existing_meta was read before anything was
+            # written (strict), and is reused as `prev` so the upsert does not
+            # re-issue the same SELECT.
+            metadata_written = False
+            stage = "write patterns_metadata"
+            try:
+                if emotives or metadata:
+                    updated_emotives, updated_metadata = self._merge_learned_metadata(
+                        existing_meta, emotives, metadata, persistence)
 
-            # Update/merge emotives and metadata if provided. existing_meta was
-            # read before the INCR (strict), and is reused as `prev` so the
-            # upsert does not re-issue the same SELECT.
-            if emotives or metadata:
-                updated_emotives, updated_metadata = self._merge_learned_metadata(
-                    existing_meta, emotives, metadata, persistence)
+                    # Write emotives + metadata via the migration router.
+                    # Frequency is owned by the INCR below and never touched here.
+                    self.metadata_router.upsert_pattern_metadata(
+                        pattern_name=pattern_object.name,
+                        emotives=updated_emotives,
+                        metadata=updated_metadata,
+                        prev=existing_meta,
+                    )
+                    metadata_written = True
+                    logger.debug(f"Updated emotives (len={len(updated_emotives)}) and metadata for pattern {pattern_object.name}")
 
-                # Write emotives + metadata via the migration router.
-                # Frequency is owned by INCR above and never touched here.
-                self.metadata_router.upsert_pattern_metadata(
+                stage = "update symbol statistics"
+                self.redis_writer.apply_learn(
                     pattern_name=pattern_object.name,
-                    emotives=updated_emotives,
-                    metadata=updated_metadata,
-                    prev=existing_meta,
+                    symbol_counts=symbol_counts,
+                    total_symbol_count=len(all_symbols),
+                    is_new_pattern=False,
+                    increment_frequency=True,
+                    averaged_emotives=self._averaged_affinity(emotives),
                 )
-                logger.debug(f"Updated emotives (len={len(updated_emotives)}) and metadata for pattern {pattern_object.name}")
-
-            # Update symbol statistics (pattern seen again) - batched pipeline
-            self.redis_writer.batch_update_symbol_stats(
-                symbol_counts=symbol_counts,
-                pattern_name=pattern_object.name,
-                is_new_pattern=False,
-                total_symbol_count=len(all_symbols)
-            )
-            logger.debug(f"[HYBRID] Updated symbol stats: {len(symbol_counts)} unique symbols, {len(all_symbols)} total")
-
-            # Update per-symbol affinity with averaged emotives
-            self._update_symbol_affinity(emotives, symbol_counts, pattern_object.name)
+            except Exception as e:
+                self._undo_learn(pattern_object.name, existing_meta, metadata_written=metadata_written,
+                                 release_claim=False, stage=stage, error=e)
+            logger.debug(f"[HYBRID] Incremented frequency and symbol stats for pattern {pattern_object.name}")
 
             return False  # Not a new pattern
 

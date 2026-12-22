@@ -121,7 +121,7 @@ class StackFaults:
     FILLER_PREFIX = "livetest:filler:"
 
     @contextmanager
-    def redis_full(self, headroom_bytes: int = 4 * 1024 * 1024):
+    def redis_full(self, headroom_bytes: int = 4 * 1024 * 1024, at_the_edge: bool = False):
         """Redis filled past its limit, as a deployment's Redis fills: with data.
 
         Under the shipped policy (noeviction) the limit is lowered to used
@@ -129,8 +129,9 @@ class StackFaults:
         sizes until even a 64-byte write is refused. At that edge Redis still
         accepts a write small enough for the bytes left, so the limit is then
         set just under used memory: every write that needs memory fails with
-        OOM, whatever its size, while reads and deletes still work. (What a
-        request does when only some of its writes fit is backlog item 121.)
+        OOM, whatever its size, while reads and deletes still work.
+        `at_the_edge` stops before that: Redis then still accepts writes small
+        enough for the bytes left, and refuses larger ones (backlog item 121).
         Yields the number of filler keys written; deletes them and resets
         Redis after.
         """
@@ -146,7 +147,8 @@ class StackFaults:
                     except redis_exceptions.OutOfMemoryError:
                         break
                     written += 1
-            r.config_set("maxmemory", int(r.info("memory")["used_memory"]) - 64 * 1024)
+            if not at_the_edge:
+                r.config_set("maxmemory", int(r.info("memory")["used_memory"]) - 64 * 1024)
             yield written
         finally:
             for i in range(written):

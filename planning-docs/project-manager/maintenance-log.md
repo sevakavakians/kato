@@ -4546,3 +4546,12 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 
 ## 2026-12-21 15:35 EST
 - Recorded the 15:30 EST deployment stack restart: kato-redis now runs noeviction (verified), data reloaded, KATO image unchanged (8.1.0). Replaced current-state "still allkeys-lru / next restart" statements in SESSION_STATE.md, DECISIONS.md (DECISION-090 completion), SPRINT_BACKLOG.md (item 102, release-time note 5). Added item 123 (`stm:global` stream growth under noeviction), not started.
+
+## 2026-12-21 15:42 EST
+- Owner decisions "Go with your recommendations on 100 and 121": DECISION-093 (item 100, ClickHouse retirements table, DECIDED, not started, second) and DECISION-094 (item 121, learn safe to retry, DECIDED, IN PROGRESS on fix/121-learn-retry-safe, first) added to DECISIONS.md; items marked DECIDED in SPRINT_BACKLOG.md; SESSION_STATE.md Current Task now item 121, no open PRs, work order 121 then 100.
+
+## 2026-12-21 16:30 EST
+- Item 121 / DECISION-094 IMPLEMENTED AND VERIFIED on fix/121-learn-retry-safe (030c250, 8db7429, f48882c); PR to be opened against main, awaiting the owner's merge approval; no release. Evidence recorded in DECISIONS.md (red->green LEARN-121, equivalence 350/0, full suite 1770 passed with the known test_many_concurrent_sessions flake, live 322 passed, ruff clean, deployment untouched).
+- Item 100 / DECISION-093 made the Current Task in SESSION_STATE.md (not started; plan next). SPRINT_BACKLOG.md items 121 and 100 updated.
+- Item 120 recurred: three more empty Redis volumes (99bda117e799, b828d4a97a73, f4f6c7587f2d, created 15:58-15:59 EST) for the owner to remove; this is a recurring blocker (item 120 now seen twice today).
+**Human Alert**: owner merge approval needed for the item 121 PR; remove six leaked Redis volumes.

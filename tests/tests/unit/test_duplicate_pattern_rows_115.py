@@ -38,7 +38,6 @@ def knowledge_base(stored, meta=STORED_META):
     else:
         kb.clickhouse_writer.pattern_exists.return_value = stored
     kb.node_max_persistence = Mock(return_value=5)
-    kb._update_symbol_affinity = Mock()
     return kb
 
 
@@ -50,7 +49,7 @@ def test_a_pattern_clickhouse_already_holds_gets_no_second_row():
         pattern.name, pattern.length, strict=True)
     kb.clickhouse_writer.write_pattern.assert_not_called()
     # The Redis side is counted as for a new pattern: Redis had lost it.
-    stats = kb.redis_writer.batch_update_symbol_stats.call_args.kwargs
+    stats = kb.redis_writer.apply_learn.call_args.kwargs
     assert stats['is_new_pattern'] is True
     kb.metadata_router.upsert_pattern_metadata.assert_called_once()
 
@@ -84,7 +83,7 @@ def test_a_failed_check_writes_nothing_and_gives_back_the_claim():
     kb.redis_writer.release_new_pattern_claim.assert_called_once_with(pattern.name)
     kb.clickhouse_writer.write_pattern.assert_not_called()
     kb.metadata_router.upsert_pattern_metadata.assert_not_called()
-    kb.redis_writer.batch_update_symbol_stats.assert_not_called()
+    kb.redis_writer.apply_learn.assert_not_called()
 
 
 def test_a_relearn_does_not_look():

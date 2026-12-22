@@ -4570,3 +4570,14 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-093 and DECISION-094 marked COMPLETE (merged), verification records kept. SPRINT_BACKLOG.md: items 100 and 121 marked DONE, CLOSED. SESSION_STATE.md: Current Task replaced (main at 6e49eb1, no open PRs from this work); prior task demoted.
 - 9.0.0 deployment note recorded: kato.retired_patterns is created at KATO startup and is in init.sql; the deployment runs 8.1.0, unchanged until 9.0.0 is deployed.
 - **Human Alert**: owner decisions pending: Helm chart number (recommended 0.2.0), items 116-120 and 122-123; remove leaked empty Docker volumes (item 120). Deferred: item 91 and the kato-lm client update.
+
+## 2026-12-21 19:07 EST (DECISION-095: Helm chart 0.2.0)
+- Trigger: owner decision ("Go with your recommendation on the Helm chart", ~19:05 EST) plus a new backlog item. Branch chore/helm-chart-0.2.0 cut from main at 1ed61db; planning docs only, no commits.
+- DECISIONS.md: DECISION-095 added (DECIDED, IN PROGRESS) with rationale, alternatives and the 5-step plan. SESSION_STATE.md: Current Task replaced, prior task demoted, the Helm chart number removed from the open owner decisions (older history text unchanged). SPRINT_BACKLOG.md: the release-time task and 9.0.0 note (4) marked settled; item 124 added (P3, OPEN: the chart silently ignores the six values PR #81 removed; recommended a NOTES.txt warning).
+- CHANGELOG.md is outside planning-docs/ and was not edited; plan step 4 covers it.
+- **Human Alert**: owner decisions pending: items 116-120, 122-124; commit and PR approval for chore/helm-chart-0.2.0 once the work is done.
+
+## 2026-12-21 19:25 EST (DECISION-095 implemented and verified locally)
+- Trigger: task completion (local). Commits d15876c (Chart.yaml 0.2.0) and 2ebc148 (docs and CHANGELOG) on chore/helm-chart-0.2.0. Verified locally with helm v4.1.4: lint, template of all four ci values files, init.sql sync, helm package kato-0.2.0.tgz.
+- DECISIONS.md: DECISION-095 status and evidence updated. SESSION_STATE.md: Current Task updated, next action is push, open the PR, wait for CI. SPRINT_BACKLOG.md: release-time task status updated. Older history unchanged.
+- **Human Alert**: owner merge approval needed once the PR and CI are ready; items 116-120 and 122-124 still await decisions.

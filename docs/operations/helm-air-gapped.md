@@ -25,25 +25,25 @@ crane copy ghcr.io/sevakavakians/kato:<version> \
 
 ## Step 2 — Mirror the Helm chart
 
-Pull from the public OCI registry, then push to your internal one:
+Pull from the public OCI registry, then push to your internal one. `<chart-version>` is the chart's version. To see the latest, run `helm show chart oci://ghcr.io/sevakavakians/charts/kato` (it prints `version` and the KATO `appVersion`); see [COMPATIBILITY.md](../../charts/kato/COMPATIBILITY.md) for which chart runs which KATO release.
 
 ```bash
 helm registry login ghcr.io   # only needed once
-helm pull oci://ghcr.io/sevakavakians/charts/kato --version 0.1.0
-# This produces kato-0.1.0.tgz in the current directory.
+helm pull oci://ghcr.io/sevakavakians/charts/kato --version <chart-version>
+# This produces kato-<chart-version>.tgz in the current directory.
 
 helm registry login registry.internal.example.com
-helm push kato-0.1.0.tgz oci://registry.internal.example.com/charts
+helm push kato-<chart-version>.tgz oci://registry.internal.example.com/charts
 ```
 
-Alternative: download the `kato-0.1.0.tgz` artifact from the [GitHub Release](https://github.com/sevakavakians/kato/releases) page and copy it into your network. The release attachment is byte-identical to the OCI artifact.
+Alternative: download the `kato-<chart-version>.tgz` artifact from the [GitHub Release](https://github.com/sevakavakians/kato/releases) page and copy it into your network. The release attachment is byte-identical to the OCI artifact.
 
 ## Step 3 — Override `image.repository` in values
 
 ```yaml
 image:
   repository: registry.internal.example.com/kato/kato
-  tag: "3.10.1"
+  tag: "<version>"
   pullSecrets:
     - name: internal-registry-pull   # if your registry requires auth
 ```
@@ -55,14 +55,14 @@ bootstrap:
   enabled: true
   image:
     repository: registry.internal.example.com/kato/kato-hardened
-    tag: "3.10.1"
+    tag: "<version>"
 ```
 
 ## Step 4 — Install from the mirrored chart
 
 ```bash
 helm install kato oci://registry.internal.example.com/charts/kato \
-  --version 0.1.0 \
+  --version <chart-version> \
   --namespace kato --create-namespace \
   -f values.yaml \
   --atomic --timeout 5m
@@ -71,7 +71,7 @@ helm install kato oci://registry.internal.example.com/charts/kato \
 Or from the `.tgz` directly (no registry login needed):
 
 ```bash
-helm install kato ./kato-0.1.0.tgz \
+helm install kato ./kato-<chart-version>.tgz \
   --namespace kato --create-namespace \
   -f values.yaml \
   --atomic --timeout 5m
@@ -87,7 +87,7 @@ cosign verify ghcr.io/sevakavakians/kato:<version> \
   --certificate-oidc-issuer-regexp '.*'
 ```
 
-(Chart-level provenance signing — `cosign sign` on the OCI artifact, or Helm GPG provenance — is on the v0.2.0 roadmap.)
+(The chart itself is not signed: neither `cosign sign` on the OCI artifact nor Helm GPG provenance is set up.)
 
 The KATO release also publishes an SPDX SBOM as a GitHub Release attachment for vendor risk reviews.
 

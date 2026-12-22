@@ -5,8 +5,8 @@ KATO (Knowledge Abstraction for Traceable Outcomes) — deterministic memory and
 | Field        | Value                                        |
 |--------------|----------------------------------------------|
 | Type         | `application`                                |
-| Chart version | `0.1.0`                                     |
-| App version  | `3.10.1`                                     |
+| Chart version | `version` in [Chart.yaml](./Chart.yaml)     |
+| App version  | `appVersion` in [Chart.yaml](./Chart.yaml) (the KATO image tag) |
 | Source       | <https://github.com/sevakavakians/kato> |
 | Container    | `ghcr.io/sevakavakians/kato`                 |
 
@@ -23,8 +23,10 @@ kubectl create secret generic kato-redis \
 kubectl create secret generic kato-qdrant \
   --from-literal=qdrant-api-key='qdrant-token'
 
-# 2. Install the chart from the OCI registry
-helm install kato oci://ghcr.io/sevakavakians/charts/kato --version 0.1.0 \
+# 2. Install the chart from the OCI registry. <chart-version> is the chart's
+#    version: `helm show chart oci://ghcr.io/sevakavakians/charts/kato`
+#    prints the latest.
+helm install kato oci://ghcr.io/sevakavakians/charts/kato --version <chart-version> \
   --set clickhouse.host=clickhouse.data.svc.cluster.local \
   --set clickhouse.auth.existingSecret=kato-clickhouse \
   --set redis.urlExistingSecret=kato-redis \
@@ -207,7 +209,7 @@ See [values.yaml](./values.yaml) for the complete, commented reference. Below is
 ## Upgrading
 
 ```bash
-helm upgrade kato oci://ghcr.io/sevakavakians/charts/kato --version 0.2.0 -f my-values.yaml --atomic --timeout 5m
+helm upgrade kato oci://ghcr.io/sevakavakians/charts/kato --version <chart-version> -f my-values.yaml --atomic --timeout 5m
 ```
 
 The `pre-upgrade` bootstrap hook runs the schema verification step before the rolling update starts. `--atomic` rolls back on failure.

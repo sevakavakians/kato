@@ -4714,3 +4714,11 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md, SPRINT_BACKLOG.md: DECISION-104 / item 128 IMPLEMENTED AND VERIFIED (4d24da3): CFGF-128 red->green; equivalence 350 steps 0 differences; full suite 1854 passed, 2 skipped, 1 xfailed, 0 failed (no flake this run); live suite 352 passed (36 min).
 - SESSION_STATE.md Current Task updated; remaining proof order 125, 126, 127, 129; next the PR for 128 stacked on #97.
 - Human Alert: merge approvals for PRs #96 and #97.
+
+## 2026-12-22 17:00 EST (PR #98; item 125 verified; stack rebased)
+- Trigger: PR opened (item 128), task completion (item 125). Edits only, no git commands.
+- PR #98 (item 128, base feat/116-potential-weights, stacked on #97, opened ~16:01 EST; 4d24da3 plus the planning commit). Stack rebased onto the 128 planning commit: fix/125 70339a0, fix/126 0eae1ec, feat/127 3de479c, fix/129 88dfbde (none pushed).
+- DECISIONS.md, SPRINT_BACKLOG.md: DECISION-105 / item 125 IMPLEMENTED AND VERIFIED (70339a0, 0bf1765): VMRG-125 red 2 of 2, green 2 of 2; equivalence 350 steps 0 differences; full suite first run 2 failed (known flake; test_vector_index_settings_93.py::test_a_valid_config_file_still_loads, whose fixture did not clear QDRANT_HOST, so the environment won over the file, item 125 working as designed; fixed in 0bf1765), rerun 1859 passed, 2 skipped, 1 xfailed, 0 failed; live suite 354 passed (37 min).
+- Pattern note: a test that builds a vector config from a file must clear the vector environment variables, because the suite's environment sets QDRANT_HOST and now wins over the file.
+- SESSION_STATE.md Current Task updated; remaining proof order 126, 127, 129.
+- Human Alert: merge approvals for PRs #96, #97 and #98.

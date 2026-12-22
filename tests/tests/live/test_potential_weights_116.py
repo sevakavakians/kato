@@ -53,8 +53,10 @@ def test_doubled_weights_double_every_potential(live_stack):
     node = _node_with_patterns(live_stack)
     _, fitted = _predict(live_stack, node)
     status, doubled = _predict(live_stack, node, {"potential_weights": [2.0 * w for w in FITTED]})
-    expect_fixed("POTW-116", status == 200, f"a session config setting potential_weights answered {status}")
-    assert len(fitted) == 2 and _potentials(doubled) == {n: 2.0 * v for n, v in _potentials(fitted).items()}
+    assert len(fitted) == 2, fitted
+    expect_fixed("POTW-116", status == 200 and _potentials(doubled) == {n: 2.0 * v for n, v in _potentials(fitted).items()},
+                 f"with every weight doubled (config answered {status}) the potentials were "
+                 f"{_potentials(doubled)}, the fitted ones {_potentials(fitted)}")
 
 
 def test_weights_change_the_ranking(live_stack):
@@ -65,9 +67,12 @@ def test_weights_change_the_ranking(live_stack):
     only_frequency = [0.0] * len(TERMS)
     only_frequency[TERMS.index("log_frequency")] = 1.0
     status, weighted = _predict(live_stack, node, {"potential_weights": only_frequency})
-    expect_fixed("POTW-116", status == 200, f"a session config setting potential_weights answered {status}")
-    assert weighted[0]["future"] == [["x"], ["y"]], "ranked by frequency alone, `a x y` (3 learns) comes first"
-    assert {p["frequency"]: p["potential"] for p in weighted} == {1: 0.0, 3: math.log(3)}
+    by_frequency = {p["frequency"]: p["potential"] for p in weighted}
+    expect_fixed("POTW-116", status == 200 and weighted[0]["future"] == [["x"], ["y"]]
+                 and by_frequency == {1: 0.0, 3: math.log(3)},
+                 f"with only log_frequency weighted (config answered {status}) the top prediction's "
+                 f"future was {weighted[0]['future'] if weighted else None} and the potentials by "
+                 f"frequency {by_frequency}; ranked by frequency alone, `a x y` (3 learns) comes first")
 
 
 def test_a_session_without_weights_uses_the_fitted_ones(live_stack):

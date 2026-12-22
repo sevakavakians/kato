@@ -4672,3 +4672,18 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Honest record: the first equivalence rerun after the fix (~13:28 EST, base fix/118) exited 1 before comparing anything and left no evidence directory; its error was not captured; the rerun against main passed.
 - SESSION_STATE.md Current Task replaced. The owner is being told that the checks for 122 are done (118 done earlier; 116 pending).
 - Human Alert: none new; the PR for item 122 will need the owner's merge approval.
+
+## 2026-12-22 15:10 EST (PR #96 opened; item 116 verified; stack rebased)
+- Trigger: PR opened (item 122), task completion (item 116). Edits only, no git commands.
+- PR #96 (item 122, base main, opened 14:11 EST; 4845bc4, 9c31889, planning cc42a30): CI green (Lint and security, Unit tests); the owner's merge approval is pending.
+- DECISIONS.md and SPRINT_BACKLOG.md: DECISION-103 / item 116 IMPLEMENTED AND VERIFIED (621205b, bed71a0). Honest record: the first red_green run reported NOT proven, because on the base an unknown session config key such as potential_weights is accepted and ignored (200), so two red failures were plain asserts rather than tagged; bed71a0 moved them into expect_fixed and added equivalence_allow/potw116.py. Rerun red 7 of 8, green 8 of 8. Equivalence: first run 10 differences, all the effective session config newly listing potential_weights; with the allow-list 350 steps, 0 unexpected, 10 allowed (logs/test-runs/equivalence/20261222T200714Z-potw116). Full suite 1847 passed, 2 skipped, 1 xfailed, 1 failed (known flake); live suite 350 passed (37 min, earlier version of the 116 live test, whose tests also passed on green).
+- Stack rebased onto cc42a30: 116 621205b+bed71a0, 128 0af724c, 125 6f3fd89, 126 2e0a39d, 127 582b369 (none pushed). Backlog and decision entries for 128, 125, 126, 127 carry the new heads.
+- SESSION_STATE.md Current Task replaced. The owner asked to be told when the checks for 118, 122 and 116 finish; all three are done and the owner is being told about 116.
+- Pattern note: a red_green proof can fail to prove when the base accepts the new input silently (an unknown session config key is ignored); use expect_fixed / tagged checks so red failures count.
+- Human Alert: merge approval for PR #96 pending.
+
+## 2026-12-22 15:11 EST (new item 129)
+- Trigger: new task. Edits only, no git commands.
+- SPRINT_BACKLOG.md: new item 129 (P3, owner decision, OPEN, not started): an unknown session config key is accepted and ignored (200) on session create and config update; asserted by test_config_unknown_keys_ignored; only REFUSED_SESSION_KEYS answer 400; same class as items 117 and 128. Options (a) 400 naming the keys (recommended, after checking kato-lm and kato-dashboard), (b) `ignored_keys` in the response, (c) keep.
+- SESSION_STATE.md: open owner decisions are item 129 and the merge approval for PR #96.
+- Human Alert: item 129 needs an owner decision; PR #96 awaits merge approval.

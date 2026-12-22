@@ -207,32 +207,18 @@ class VectorProcessor:
         include_search_results,
         staging_ttl=None,
     ):
-        if vector_event_mode not in VALID_VECTOR_EVENT_MODES:
-            raise ValueError(f"Invalid vector_event_mode: {vector_event_mode}")
-        if (isinstance(vector_search_limit, bool) or
-                not isinstance(vector_search_limit, int) or
-                not 1 <= vector_search_limit <= MAX_VECTOR_SEARCH_LIMIT):
-            raise ValueError(f"Invalid vector_search_limit: {vector_search_limit}")
+        """The vector symbols of one observation, asking Qdrant synchronously.
 
-        self._check_dimensions(vector_data)
-
-        logger.debug(vector_data)
-        # Convert list of lists to numpy arrays
-        vector_data = [array(v) for v in vector_data]
-        logger.debug(vector_data)
-        percept_vector = reduce(lambda x,y: x+y, vector_data)
-        logger.debug(percept_vector)
-        percept_vector = VectorObject(percept_vector)
-        logger.debug(percept_vector)
+        For a caller without an event loop. The observe path uses
+        _process_async, which awaits Qdrant instead of blocking its worker.
+        """
+        self._check_options(vector_event_mode, vector_search_limit)
+        dimension = self._observed_dimension(vector_data)
+        if dimension is not None:
+            self._check_against_node(dimension, self.vector_indexer.expected_dimension())
+        percept_vector = self._percept(vector_data)
         if vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY:
-            self._stage(percept_vector, staging_ttl)
-            diagnostics = self._build_diagnostics(
-                percept_vector,
-                vector_search_limit,
-                [],
-                search_performed=False,
-            ) if include_search_results else None
-            return [percept_vector.name], diagnostics
+            return self._self_only(percept_vector, vector_search_limit, include_search_results, staging_ttl)
 
         search_results = None
         if include_search_results:
@@ -249,7 +235,92 @@ class VectorProcessor:
                 percept_vector,
                 k=vector_search_limit,
             )
+        return self._with_neighbours(percept_vector, nearest_vectors, search_results,
+                                     vector_search_limit, include_search_results, staging_ttl)
 
+    async def _process_async(
+        self,
+        vector_data,
+        *,
+        vector_event_mode,
+        vector_search_limit,
+        include_search_results,
+        staging_ttl=None,
+    ):
+        """_process for the observe path: Qdrant is awaited, never waited for.
+
+        The node's dimension and the nearest vectors are asked of Qdrant
+        through the store's async calls, which run the client on an executor,
+        so a stalled Qdrant holds this request only, not the worker's event
+        loop and every other request on it.
+        """
+        self._check_options(vector_event_mode, vector_search_limit)
+        dimension = self._observed_dimension(vector_data)
+        if dimension is not None:
+            self._check_against_node(dimension, await self.vector_indexer.expected_dimension_async())
+        percept_vector = self._percept(vector_data)
+        if vector_event_mode == VECTOR_EVENT_MODE_SELF_ONLY:
+            return self._self_only(percept_vector, vector_search_limit, include_search_results, staging_ttl)
+
+        search_results = await self.vector_indexer.find_nearest_results_async(
+            percept_vector, k=vector_search_limit)
+        nearest_vectors = [str(result.id) for result in search_results]
+        return self._with_neighbours(percept_vector, nearest_vectors,
+                                     search_results if include_search_results else None,
+                                     vector_search_limit, include_search_results, staging_ttl)
+
+    async def process_async(
+        self,
+        vector_data,
+        vector_event_mode=DEFAULT_VECTOR_EVENT_MODE,
+        vector_search_limit=DEFAULT_VECTOR_SEARCH_LIMIT,
+        staging_ttl=None,
+        include_search_results=False,
+    ) -> tuple[list[str], dict[str, Any] | None]:
+        """process / process_with_diagnostics, awaiting Qdrant: (symbols, diagnostics)."""
+        return await self._process_async(
+            vector_data,
+            vector_event_mode=vector_event_mode,
+            vector_search_limit=vector_search_limit,
+            include_search_results=include_search_results,
+            staging_ttl=staging_ttl,
+        )
+
+    @staticmethod
+    def _check_options(vector_event_mode, vector_search_limit) -> None:
+        if vector_event_mode not in VALID_VECTOR_EVENT_MODES:
+            raise ValueError(f"Invalid vector_event_mode: {vector_event_mode}")
+        if (isinstance(vector_search_limit, bool) or
+                not isinstance(vector_search_limit, int) or
+                not 1 <= vector_search_limit <= MAX_VECTOR_SEARCH_LIMIT):
+            raise ValueError(f"Invalid vector_search_limit: {vector_search_limit}")
+
+    @staticmethod
+    def _percept(vector_data) -> VectorObject:
+        """The observation's vectors summed into one percept vector."""
+        logger.debug(vector_data)
+        # Convert list of lists to numpy arrays
+        vector_data = [array(v) for v in vector_data]
+        logger.debug(vector_data)
+        percept_vector = reduce(lambda x,y: x+y, vector_data)
+        logger.debug(percept_vector)
+        percept_vector = VectorObject(percept_vector)
+        logger.debug(percept_vector)
+        return percept_vector
+
+    def _self_only(self, percept_vector, vector_search_limit, include_search_results, staging_ttl):
+        self._stage(percept_vector, staging_ttl)
+        diagnostics = self._build_diagnostics(
+            percept_vector,
+            vector_search_limit,
+            [],
+            search_performed=False,
+        ) if include_search_results else None
+        return [percept_vector.name], diagnostics
+
+    def _with_neighbours(self, percept_vector, nearest_vectors, search_results,
+                         vector_search_limit, include_search_results, staging_ttl):
+        """Stage the percept and name the event's vector symbols."""
         self._stage(percept_vector, staging_ttl)
         if nearest_vectors:
             if percept_vector.name not in nearest_vectors:
@@ -289,6 +360,14 @@ class VectorProcessor:
         Raises:
             VectorDimensionError: mapped to 400 by the observe endpoints.
         """
+        dimension = self._observed_dimension(vector_data)
+        if dimension is not None:
+            self._check_against_node(dimension, self.vector_indexer.expected_dimension())
+
+    @staticmethod
+    def _observed_dimension(vector_data) -> int | None:
+        """The one dimension of an observation's vectors (None for none);
+        raises VectorDimensionError for sizes Qdrant cannot store or a mix."""
         from kato.exceptions import VectorDimensionError
 
         dims = sorted({len(v) for v in vector_data})
@@ -303,16 +382,20 @@ class VectorProcessor:
                 message=(f"Vectors in one observation must have one dimension; "
                          f"got dimensions {dims}"),
                 expected_dim=dims[0], actual_dim=dims[-1])
-        if not dims:
-            return
-        expected = self.vector_indexer.expected_dimension()
+        return dims[0] if dims else None
+
+    def _check_against_node(self, dimension: int, expected: int | None) -> None:
+        """Raise unless `dimension` is the node's: its collection's
+        (`expected`), or before the first learn the one Redis recorded."""
+        from kato.exceptions import VectorDimensionError
+
         if expected is None:
-            expected = self._require_staging().node_dimension(dims[0])
-        if dims[0] != expected:
+            expected = self._require_staging().node_dimension(dimension)
+        if dimension != expected:
             raise VectorDimensionError(
                 message=(f"Vector dimension mismatch: this node's vectors have {expected} "
-                         f"dimensions, got {dims[0]}"),
-                expected_dim=expected, actual_dim=dims[0])
+                         f"dimensions, got {dimension}"),
+                expected_dim=expected, actual_dim=dimension)
 
     def _build_diagnostics(
         self,

@@ -192,10 +192,10 @@ def test_observation_returns_diagnostics_but_stm_event_contains_only_ids():
         ],
     }
     vector_processor = Mock()
-    vector_processor.process_with_diagnostics.return_value = (
+    vector_processor.process_async = AsyncMock(return_value=(
         ['VCTR|query', 'VCTR|neighbor'],
         diagnostics,
-    )
+    ))
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
     pattern_processor.predict_from = AsyncMock(return_value=[])
@@ -226,12 +226,13 @@ def test_observation_returns_diagnostics_but_stm_event_contains_only_ids():
     assert result['stm'] == [['VCTR|neighbor', 'VCTR|query']]
     assert all(isinstance(value, str) for value in result['symbols'])
     assert not any('raw_score' in value for value in result['symbols'])
+    assert vector_processor.process_async.await_args.kwargs['include_search_results'] is True
     vector_processor.process.assert_not_called()
 
 
 def test_observation_diagnostics_are_absent_by_default():
     vector_processor = Mock()
-    vector_processor.process.return_value = ['VCTR|query']
+    vector_processor.process_async = AsyncMock(return_value=(['VCTR|query'], None))
     pattern_processor = Mock()
     pattern_processor.stm_mode = 'CLEAR'
     pattern_processor.predict_from = AsyncMock(return_value=[])
@@ -256,12 +257,14 @@ def test_observation_diagnostics_are_absent_by_default():
     ))
 
     assert 'vector_search' not in result
-    vector_processor.process.assert_called_once_with(
+    vector_processor.process_async.assert_awaited_once_with(
         [[1.0, 0.0, 0.0]],
+        include_search_results=False,
         vector_event_mode='neighbors_plus_self',
         vector_search_limit=DEFAULT_VECTOR_SEARCH_LIMIT,
         staging_ttl=None,
     )
+    vector_processor.process.assert_not_called()
     vector_processor.process_with_diagnostics.assert_not_called()
 
 

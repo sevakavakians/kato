@@ -4610,3 +4610,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - DECISIONS.md: DECISION-096 notes PR #91 (base main, f8c9254 and 4cf128c, CI pending); DECISION-097 IMPLEMENTED AND VERIFIED (ce41206; CFG-119 red then green; 0 mounts); DECISION-098 IN PROGRESS with checked facts and the five-step plan.
 - SPRINT_BACKLOG.md items 120, 119 and 124 and SESSION_STATE.md Current Task updated to match.
 - Human Alert: PR #91 awaits the owner's merge approval once CI passes.
+
+## 2026-12-22 10:51 EST (DECISION-098 verified; DECISION-099 started; PR #92 opened; new item 125)
+- Trigger: task completion (item 124), task start (item 117), PR opened (item 119), new task (item 125). Edits only, no git commands.
+- DECISIONS.md: DECISION-097 notes PR #92 (base fix/120-topology-volumes, CI pending); DECISION-098 IMPLEMENTED AND VERIFIED (32943f3; red 2 of 3, green 3 of 3); DECISION-099 IN PROGRESS with the facts read and the seven-step plan.
+- SPRINT_BACKLOG.md: items 119, 124 and 117 updated; new item 125 (vector config file replaces the environment's vector settings; P3, owner decision, OPEN).
+- SESSION_STATE.md Current Task updated; the open owner decisions are now item 125 plus approvals.
+- Human Alert: item 125 needs an owner decision (merge, refuse on overlap, or document); PRs #91 and #92 await merge approval after CI.

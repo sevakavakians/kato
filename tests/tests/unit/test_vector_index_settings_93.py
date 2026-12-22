@@ -25,7 +25,11 @@ from kato.config.vectordb_config import (
 def fresh_config(monkeypatch):
     """get_vector_db_config() built anew from this test's environment."""
     monkeypatch.setattr(vectordb_config, '_global_config', None)
-    for name in ('KATO_VECTOR_DB_BACKEND', 'KATO_VECTOR_CONFIG_FILE', 'KATO_VECTOR_DIM'):
+    # The vector variables too: they win over a config file (item 125), and
+    # the suite's environment sets QDRANT_HOST.
+    for name in ('KATO_VECTOR_DB_BACKEND', 'KATO_VECTOR_CONFIG_FILE', 'KATO_VECTOR_DIM',
+                 'KATO_SIMILARITY_METRIC', 'QDRANT_HOST', 'QDRANT_PORT', 'QDRANT_API_KEY',
+                 'QDRANT_HTTPS', 'KATO_QUANTIZATION_ENABLED', 'KATO_QUANTIZATION_TYPE'):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 

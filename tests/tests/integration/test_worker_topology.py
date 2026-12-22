@@ -111,10 +111,7 @@ class KatoTopology:
         env["REDIS_URL"] = f"redis://{self.redis_name}:6379/0"
 
         try:
-            _docker("run", "-d", "--rm", "--name", self.redis_name, "--network", network,
-                    "-p", f"127.0.0.1:{self.redis_port}:6379", REDIS_IMAGE,
-                    "redis-server", "--save", "", "--appendonly", "no")
-            self._wait_for_redis()
+            self.start_redis(network)
             cmd = ["run", "-d", "--rm", "--name", self.name, "--network", network,
                    "-p", f"127.0.0.1:{self.port}:8000"]
             for key, value in sorted(env.items()):
@@ -126,9 +123,30 @@ class KatoTopology:
             self.stop()
             raise
 
+    def start_redis(self, network: str) -> None:
+        _docker("run", "-d", "--rm", "--name", self.redis_name, "--network", network,
+                "-p", f"127.0.0.1:{self.redis_port}:6379", REDIS_IMAGE,
+                "redis-server", "--save", "", "--appendonly", "no")
+        self._wait_for_redis()
+
     def stop(self) -> None:
-        _docker("rm", "-f", self.name, check=False)
-        _docker("rm", "-f", self.redis_name, check=False)
+        # -v removes the containers' anonymous volumes too (the Redis image
+        # declares one for /data). `docker rm -f` alone leaves them behind,
+        # one per Redis on every run, and `--rm` does not reach them because
+        # the container is removed here, not when it exits.
+        _docker("rm", "-f", "-v", self.name, check=False)
+        _docker("rm", "-f", "-v", self.redis_name, check=False)
+
+    def volumes(self) -> list[str]:
+        """Names of the volumes mounted into this topology's running containers."""
+        names = []
+        for container in (self.name, self.redis_name):
+            result = _docker("inspect", container, "--format",
+                             '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}',
+                             check=False)
+            if result.returncode == 0:
+                names += result.stdout.split()
+        return names
 
     def redis(self) -> redis.Redis:
         return redis.Redis.from_url(self.redis_url, decode_responses=True)
@@ -481,3 +499,27 @@ def test_interleaved_sessions_keep_their_own_stm(topology: KatoTopology):
 
     for stm, expected in results:
         assert stm == expected, f"session STM was contaminated or lost events:\n got      {stm}\n expected {expected}"
+
+
+@pytest.mark.bug("TOPO-120")
+def test_stop_removes_the_containers_volumes():
+    """stop() leaves none of its containers' volumes behind.
+
+    The Redis image declares a volume for /data, so every topology Redis gets
+    an anonymous one. Removing the container without -v left it on the host:
+    three per full run, one for each worker count.
+    """
+    topo = KatoTopology(1)
+    _, network = topo._reference_config()
+    volumes = []
+    try:
+        topo.start_redis(network)
+        volumes = topo.volumes()
+        assert volumes, f"{topo.redis_name} mounts no volume; nothing to check"
+    finally:
+        topo.stop()
+    left = [v for v in volumes if _docker("volume", "inspect", v, check=False).returncode == 0]
+    for name in left:
+        # This test's own volume: remove it so a failing run leaks nothing.
+        _docker("volume", "rm", name, check=False)
+    assert not left, f"stop() left the volumes {left} behind"

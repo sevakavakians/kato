@@ -51,9 +51,9 @@ USAGE:
         predictions = client.get_predictions()
 
 Author: KATO Team
-Version: 5.0.0 - KATOError, session config sent at session create, reconnect wait,
-    get_predictions(unique_id), retire/un-retire/purge, rank_sort_algo, and
-    invalidate_cache() without its unused session_id
+Version: 5.0.1 - a request KATO may already have applied is raised, not sent again:
+    a POST whose answer is lost or times out, and a learn whose session expired
+    after the pattern was stored
 """
 
 import logging
@@ -109,6 +109,28 @@ class KATOError(requests.HTTPError):
         if problems:
             text += f" {problems}"
         super().__init__(text, response=response)
+
+
+class _NoResendRetry(Retry):
+    """urllib3's Retry, except that a POST is not sent again after a read error.
+
+    A read error (the answer timed out, or the connection dropped after the
+    request went out) means KATO may already have applied the request. Every
+    POST changes something (an observe adds to the STM, a learn counts a
+    pattern), so sending it again could apply it twice: it is raised instead.
+    GET, PUT and DELETE are retried after a read error as before. Every method
+    is still retried when it could not connect, and on a 502, 503 or 504
+    answer: a connection that failed sent nothing, and KATO's 503 means
+    nothing was stored, so its retry is safe.
+    """
+
+    def increment(self, method=None, url=None, response=None, error=None,
+                  _pool=None, _stacktrace=None):
+        if (error is not None and method is not None and method.upper() == 'POST'
+                and self._is_read_error(error)):
+            raise error
+        return super().increment(method=method, url=url, response=response, error=error,
+                                 _pool=_pool, _stacktrace=_stacktrace)
 
 
 class KATOClient:
@@ -214,7 +236,10 @@ class KATOClient:
         - Session expiration: Auto-recreates the session and re-applies its
           configuration, then retries the request. Only a 404 that says the
           session is gone does this; a 404 for anything else (an unknown
-          pattern or metric) is raised and the session is kept
+          pattern or metric) is raised and the session is kept. A session
+          that expired while a learn ran, after the pattern was stored
+          (error.context.persisted), is raised too: sending the request again
+          would learn it twice
         - KATO unreachable (restarting, or the network down): a request
           that could not connect never reached KATO, so the client waits up
           to reconnect_wait seconds for /health to answer and sends it again.
@@ -222,7 +247,9 @@ class KATOClient:
           retry uses the same session; if KATO lost it, the session recovery
           above takes over. Only a failure to connect waits: other
           connection errors are raised
-        - Network failures: Retries with exponential backoff
+        - Network failures: Retries with exponential backoff. A POST whose
+          answer is lost or times out is raised, not sent again: KATO may have
+          applied it, and an observe or learn sent twice applies twice
         - Transient errors: HTTP 502/503/504 automatic retry
 
         Session expiration loses the STM. The server discards an expired
@@ -337,8 +364,9 @@ class KATOClient:
         self._session_ttl_seconds = ttl_seconds
         self._session_config = {}
 
-        # Configure retry strategy for resilience against transient failures
-        retry_strategy = Retry(
+        # Configure retry strategy for resilience against transient failures.
+        # A POST is not sent again after a read error: see _NoResendRetry.
+        retry_strategy = _NoResendRetry(
             total=3,  # Total number of retries
             backoff_factor=0.5,  # Exponential backoff: 0.5s, 1s, 2s
             status_forcelist=[502, 503, 504],  # Retry on server errors
@@ -547,7 +575,8 @@ class KATOClient:
                 # it, and leave the session and its STM alone.
                 if (e.response.status_code == 404 and self.auto_recreate_session
                         and not self._recovering
-                        and self._is_session_not_found(e.response, session_id_at_request)):
+                        and self._is_session_not_found(e.response, session_id_at_request)
+                        and not self._took_effect(e.response)):
                     # Don't retry session lifecycle operations - recreating a
                     # session to retry its own creation or deletion is nonsense.
                     # Match only those two shapes: POST /sessions and
@@ -590,6 +619,24 @@ class KATOClient:
                 else:
                     # Not a session 404, or auto-recreate disabled: re-raise
                     raise
+
+    @staticmethod
+    def _took_effect(response: requests.Response) -> bool:
+        """
+        Whether a session 404 says the request already took effect.
+
+        When the session expires or is deleted while a learn runs, KATO
+        learns the pattern and then cannot save the session: it answers 404
+        SESSION_NOT_FOUND naming what it stored in error.context.persisted.
+        Sending the request again on a new session would learn it twice, so
+        the 404 is raised to the caller instead.
+        """
+        try:
+            error = response.json().get('error')
+        except (ValueError, AttributeError):
+            return False
+        context = error.get('context') if isinstance(error, dict) else None
+        return isinstance(context, dict) and bool(context.get('persisted'))
 
     @staticmethod
     def _is_session_not_found(response: requests.Response, session_id: str | None) -> bool:

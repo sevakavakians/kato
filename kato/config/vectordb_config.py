@@ -185,8 +185,17 @@ class VectorDBConfig:
 
     @classmethod
     def from_env(cls) -> 'VectorDBConfig':
-        """Create configuration from environment variables"""
-        config = cls()
+        """The defaults with every vector environment variable that is set applied."""
+        return cls().apply_environment()
+
+    def apply_environment(self) -> 'VectorDBConfig':
+        """Apply every vector environment variable that is set; return self.
+
+        Settings whose variable is unset keep their value, so a config file
+        fills in what the environment leaves out, and the environment wins
+        where both set something (the rule of KATO_CONFIG_FILE too).
+        """
+        config = self
 
         # Backend selection
         if backend := os.getenv('KATO_VECTOR_DB_BACKEND'):
@@ -323,15 +332,18 @@ def get_vector_db_config() -> VectorDBConfig:
 
 
 def _load_vector_db_config() -> VectorDBConfig:
-    """The vector configuration from the environment, or from
-    KATO_VECTOR_CONFIG_FILE when it is set.
+    """The vector configuration: the defaults, then KATO_VECTOR_CONFIG_FILE
+    when it is set, then every vector environment variable that is set. The
+    environment wins where both set something, as for KATO_CONFIG_FILE, so a
+    file that tunes, say, quantization need not repeat the Qdrant host the
+    deployment already gives in QDRANT_HOST.
 
     Raises:
         VectorConfigError: The file named is missing, cannot be parsed or sets
             an unknown or removed key, or the configuration fails validation.
         ValueError: The backend is not one KATO implements.
     """
-    config = VectorDBConfig.from_env()
+    config = VectorDBConfig()
 
     config_file = os.getenv('KATO_VECTOR_CONFIG_FILE')
     if config_file:
@@ -348,6 +360,7 @@ def _load_vector_db_config() -> VectorDBConfig:
                 f"KATO_VECTOR_CONFIG_FILE {config_file!r} could not be loaded: {unreadable}. "
                 f"Correct the file or unset the variable to start KATO.") from unreadable
         logger.info(f"Loaded vector DB config from {config_file}")
+    config.apply_environment()
 
     # An unsupported backend is a configuration error, not something to
     # repair silently: refuse it before anything else is validated.
@@ -358,7 +371,8 @@ def _load_vector_db_config() -> VectorDBConfig:
 
     errors = config.validation_errors()
     if errors:
-        source = f"the vector config file {config_file!r}" if config_file else "the environment"
+        source = (f"the vector config file {config_file!r} and the environment" if config_file
+                  else "the environment")
         raise VectorConfigError(
             f"The vector configuration from {source} is invalid: {'; '.join(errors)}. "
             f"Correct it to start KATO.")

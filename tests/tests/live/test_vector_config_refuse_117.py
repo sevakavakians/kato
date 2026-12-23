@@ -16,8 +16,8 @@ from fixtures.livestack import expect_fixed, kato_variant, kb_id_for, new_node
 
 pytestmark = [pytest.mark.live, pytest.mark.bug("VCFG-117")]
 
-# The live-test KATO reaches Qdrant by its compose service name. A vector config
-# file replaces the environment's vector settings, so each file names it.
+# The live-test KATO reaches Qdrant by its compose service name. Each file names
+# it too; the environment's QDRANT_HOST, which wins over a file, gives the same.
 QDRANT = '"qdrant": {"host": "qdrant", "port": 6333}'
 IN_CONTAINER = "/config/vectordb.json"
 
@@ -123,7 +123,8 @@ def test_a_file_that_fails_validation_stops_startup(live_stack, config_file):
         return (f" on the default settings (Qdrant at localhost:6333); after the learn the node's "
                 f"collection: {_distance(live_stack, node)} ({answered})")
 
-    started, logs, seen = _start("vcfg117-invalid", harm, volumes=(mount,),
+    # Without QDRANT_PORT, which would win over the file's port (item 125).
+    started, logs, seen = _start("vcfg117-invalid", harm, volumes=(mount,), unset=("QDRANT_PORT",),
                                  KATO_VECTOR_CONFIG_FILE=IN_CONTAINER)
     expect_fixed("VCFG-117", not started, f"a vector config file with port 0 started KATO{seen}")
     assert "Invalid Qdrant port: 0" in logs, f"startup failed without the reason:\n{logs[-1500:]}"

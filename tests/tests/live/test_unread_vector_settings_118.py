@@ -16,8 +16,8 @@ from fixtures.livestack import expect_fixed, kato_variant, kb_id_for, new_node
 
 pytestmark = [pytest.mark.live, pytest.mark.bug("VSET-118")]
 
-# The live-test KATO reaches Qdrant by its compose service name. A vector config
-# file replaces the environment's vector settings, so each file names it.
+# The live-test KATO reaches Qdrant by its compose service name. Each file names
+# it too; the environment's QDRANT_HOST, which wins over a file, gives the same.
 QDRANT = {"host": "qdrant", "port": 6333}
 IN_CONTAINER = "/config/vectordb.json"
 

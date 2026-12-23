@@ -406,15 +406,18 @@ STACK_SH = str(__import__("pathlib").Path(__file__).resolve().parents[2] / "live
 
 
 @contextmanager
-def kato_variant(name: str, startup_timeout: float = 120.0, volumes: tuple[str, ...] = (), **env: str):
+def kato_variant(name: str, startup_timeout: float = 120.0, volumes: tuple[str, ...] = (),
+                 unset: tuple[str, ...] = (), **env: str):
     """An extra KATO container on the live-test stack with environment overrides.
 
     Runs the same image as kato-livetest-kato (so it follows red/green image
     swaps) against the same stores, published on 127.0.0.1:18001+. Each entry
-    of `volumes` ("HOST_PATH:CONTAINER_PATH[:ro]") is bind-mounted into it.
+    of `volumes` ("HOST_PATH:CONTAINER_PATH[:ro]") is bind-mounted into it;
+    each name in `unset` is left out of the environment it copies.
     Yields its base URL and removes the container afterwards.
     """
-    args = [f"{k}={v}" for k, v in env.items()] + [f"--volume={v}" for v in volumes]
+    args = ([f"{k}={v}" for k, v in env.items()] + [f"--volume={v}" for v in volumes]
+            + [f"--unset={n}" for n in unset])
     result = subprocess.run([STACK_SH, "variant", name, *args], capture_output=True, text=True,
                             timeout=120, check=True)
     port = int(result.stdout.strip().splitlines()[-1])

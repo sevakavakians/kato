@@ -177,7 +177,7 @@ Read by `kato/config/vectordb_config.py`.
 | `KATO_SIMILARITY_METRIC` | string | `euclidean` | Similarity metric for vector search |
 | `KATO_QUANTIZATION_ENABLED` | boolean | `false` | Enable Qdrant quantization |
 | `KATO_QUANTIZATION_TYPE` | string | `scalar` | Quantization type (scalar, product, binary) |
-| `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file (its settings replace the env-derived config). KATO refuses to start when the path names no file, or the file cannot be parsed, sets a key KATO does not know, or sets `index` or `vector_dim` (neither is read) |
+| `KATO_VECTOR_CONFIG_FILE` | string | None | Path to a JSON/YAML vector DB config file, merged under the environment: the vector variables that are set win, the file fills in the rest. KATO refuses to start when the path names no file, or the file cannot be parsed, sets a key KATO does not know, or sets `index` or `vector_dim` (neither is read) |
 
 A vector configuration that fails validation (for example a Qdrant port
 outside 1–65535), from the file or the environment, also stops KATO at

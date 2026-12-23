@@ -1,6 +1,6 @@
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import numpy as np
 from fixtures.fake_redis import FakeRedis
@@ -29,6 +29,10 @@ def make_vector_processor(neighbors=None):
     processor.vector_indexer.findNearestPoints.return_value = list(neighbors or [])
     processor.vector_indexer.assignNewlyLearnedToWorkers.return_value = []
     processor.vector_indexer.existing_names.return_value = set()
+    # The observe path's async twins (item 127), answering the same.
+    processor.vector_indexer.expected_dimension_async = AsyncMock(return_value=None)
+    processor.vector_indexer.find_nearest_results_async = AsyncMock(
+        return_value=[SimpleNamespace(id=n) for n in (neighbors or [])])
     processor.vector_staging = VectorStaging(FakeRedis(), 'test-node')
     processor.default_staging_ttl = 3600
     return processor

@@ -169,7 +169,7 @@ class ObservationProcessor:
                         validation_rule="Key must be string type"
                     )
 
-    def process_vectors(
+    async def process_vectors(
         self,
         vector_data: list[list[float]],
         vector_event_mode: str = DEFAULT_VECTOR_EVENT_MODE,
@@ -208,12 +208,9 @@ class ObservationProcessor:
                 'vector_search_limit': vector_search_limit,
                 'staging_ttl': staging_ttl,
             }
-            if include_search_results:
-                symbols, diagnostics = self.vector_processor.process_with_diagnostics(
-                    vector_data, **options)
-            else:
-                symbols = self.vector_processor.process(vector_data, **options)
-                diagnostics = None
+            # Awaited: Qdrant is asked without holding the worker's event loop.
+            symbols, diagnostics = await self.vector_processor.process_async(
+                vector_data, include_search_results=bool(include_search_results), **options)
 
             # Sort if configured (this request's setting, else the processor's)
             if symbols and (self.sort_symbols if sort is None else sort):
@@ -473,7 +470,7 @@ class ObservationProcessor:
             # Process different data types
             vector_search = None
             if vector_data:
-                v_identified, vector_search = self.process_vectors(
+                v_identified, vector_search = await self.process_vectors(
                     vector_data,
                     vector_event_mode=vector_event_mode,
                     vector_search_limit=vector_search_limit,

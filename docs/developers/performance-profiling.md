@@ -561,7 +561,15 @@ observe path's read of the node configuration, and the pattern, retire,
 un-retire, clear-all and finalize-training endpoints use it too: none of them
 makes a store call on the event loop. Learns therefore run concurrently on one
 worker, so they share no write buffer: `ClickHouseWriter.write_pattern`
-inserts each row from its own call at the default `batch_size=1`. Inside the thread,
+inserts each row from its own call at the default `batch_size=1`.
+
+An observe's vector step is async end to end instead: `ObservationProcessor`
+awaits `VectorProcessor.process_async`, which awaits the node's dimension and
+the nearest vectors (`VectorIndexer.expected_dimension_async`,
+`find_nearest_results_async`, `VectorSearchEngine.search`). The Qdrant store
+runs each client call on an executor, so nothing there holds the event loop.
+The `*_sync` wrappers remain for callers without a loop; never call them from
+a coroutine. Inside the thread,
 `_match_and_build()` matches batches of candidates on a thread pool.
 
 ### 5. Batch Processing

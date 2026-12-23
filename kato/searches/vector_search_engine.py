@@ -803,6 +803,39 @@ class VectorIndexer:
             if not self.initialized:
                 logger.error("Failed to initialize Vector Indexer")
 
+    async def initialize_async(self):
+        """initialize, awaited on the caller's event loop."""
+        if not self.initialized:
+            self.initialized = await self.engine.initialize()
+            if not self.initialized:
+                logger.error("Failed to initialize Vector Indexer")
+
+    async def expected_dimension_async(self) -> int | None:
+        """expected_dimension, asking Qdrant without blocking the event loop."""
+        if self.engine.locked_dimension is not None:
+            return self.engine.locked_dimension
+        try:
+            if await self.engine.store.collection_exists(self.engine.collection_name):
+                info = await self.engine.store.get_collection_info(self.engine.collection_name)
+                if info and info.get('vector_dim'):
+                    self.engine.locked_dimension = int(info['vector_dim'])
+        except Exception as e:
+            logger.warning(f"Could not read the dimension of {self.engine.collection_name}: {e}")
+        return self.engine.locked_dimension
+
+    async def find_nearest_results_async(
+        self,
+        query_vector: VectorObject,
+        k: int = DEFAULT_VECTOR_SEARCH_LIMIT,
+    ) -> list[VectorSearchResult]:
+        """findNearestResults, awaited: the observe path's nearest-vector search.
+
+        VectorSearchEngine.search awaits the store, which runs the Qdrant
+        client on an executor, so the event loop is never held.
+        """
+        await self.initialize_async()
+        return await self.engine.search(query_vector, k=k, include_vectors=False)
+
     def loadMemoryIntoRAM(self, vectors_dict: dict[str, VectorObject]):
         """Load vectors into the search index"""
         self.initialize()

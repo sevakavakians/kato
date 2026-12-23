@@ -254,6 +254,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   search never finds. The learn (and an observe that auto-learns) now answers
   `503 STORAGE_ERROR` with `storage_type` `qdrant` before anything is written:
   the session keeps its STM, the vector stays staged, and the retry stores it.
+- **A stalled Qdrant holds only the observe that is waiting for it.** An
+  observe with vectors asked Qdrant for the node's dimension and the nearest
+  vectors through synchronous wrappers on the worker's event loop, so a
+  stalled Qdrant held every request of the worker, `/health` included. The
+  vector step is async end to end now: the observe awaits the store's async
+  search, which runs the Qdrant client on an executor.
 - **A stalled store holds only the request that is waiting for it.** The
   learn (manual and automatic), an observe's read of the node configuration,
   `GET /pattern/{id}`, `GET /patterns/count`, retire, un-retire, clear-all and

@@ -4729,3 +4729,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Stale records fixed: DECISION-105 / item 125 now notes PR #99 (base fix/128-config-file-missing, head 7133437, open); DECISION-108 / item 129 head corrected from b546148 to 734be42 before rebase (worktree kato-129, not pushed).
 - Open PRs awaiting the owner's merge approval, in stack order: #96 (122), #97 (116), #98 (128), #99 (125); item 126's PR will join them. Next: item 127 rebased onto fix/126 and its checks, then item 129.
 
+## 2026-12-22 18:51 EST (item 127 verified; PR #100; item 129 rebased)
+- Trigger: task completion (item 127), PR opened (item 126), branch rebase (item 129). Edits only, no git commands.
+- PR #100 (item 126, branch fix/126-learn-qdrant-503, base fix/125-vector-config-merge, head c1acfd8): lint passed, unit tests pending at 18:01 EST; awaiting the owner's merge approval. CI passed on #96, #97, #98 and #99.
+- DECISION-107 / item 127 VERIFIED (head 610a6f6, was ca3e48c; checks started at 18:00 EST): AVEC-127 red 1 of 2 tagged (/health answered after 9.5 s with Qdrant paused; the guard passed), green 2 of 2 (within 1 s); equivalence wave avec127 350 steps 0 differences; full suite 1866 passed, 2 skipped, 1 xfailed, 0 failed; live suite 358 passed. PR next, base fix/126-learn-qdrant-503.
+- DECISION-108 / item 129 rebased onto feat/127: efe145c (the fix; commit message corrected: three integration docs, not four, so the "four" in the 15:19 EST entries is superseded) and dbbe258 (the equivalence scenario's config update sent recall_threshold with an unknown key, which under 129 is a whole-request 400; the unknown key is now its own step and a new allow-list unk129.py names the intended differences). Next: its checks with base feat/127, wave unk129.
+- Open PRs awaiting the owner's merge approval, in stack order: #96 (122), #97 (116), #98 (128), #99 (125), #100 (126); item 127's PR will join them.
+

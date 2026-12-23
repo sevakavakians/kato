@@ -163,6 +163,7 @@ curl http://localhost:8000/sessions/$SESSION_ID/config
 | `fuzzy_token_threshold` | float | 0.0-1.0 | 0.0 | Fuzzy token matching threshold (0.0=disabled) |
 | `process_predictions` | boolean | true\|false | true | Whether to process predictions |
 | `rank_sort_algo` | string | See [Session Config](../session-configuration.md#prediction-ranking) | potential | Prediction ranking metric |
+| `potential_weights` | list of 11 numbers | See [Session Config](../session-configuration.md#potential-weights) | the fitted weights | The weights of `potential`'s eleven terms |
 
 ### Filter Pipeline Configuration
 

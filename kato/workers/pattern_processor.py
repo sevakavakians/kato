@@ -87,6 +87,9 @@ class PredictionSettings(NamedTuple):
     # average: the session's `persistence`, capped at the node's maximum.
     # None means the node's maximum.
     persistence: int | None = None
+    # The session's weights for `potential`, in POTENTIAL_WEIGHTS order. None
+    # means the fitted defaults.
+    potential_weights: tuple[float, ...] | None = None
 
 
 class PredictionResult(NamedTuple):
@@ -1682,7 +1685,7 @@ class PatternProcessor:
 
             # Sets bayesian_prior, bayesian_likelihood, good_odds, potential,
             # bayesian_posterior and predictive_information on every candidate.
-            scores = score_ensemble(causal_patterns, observation, node)
+            scores = score_ensemble(causal_patterns, observation, node, settings.potential_weights)
             if scores.candidate_frequency > node.total_pattern_frequency:
                 # total_pattern_frequencies counts every learn, so it can never
                 # be smaller than the frequencies of some of the node's
@@ -1878,11 +1881,13 @@ class PatternProcessor:
         use_token_matching = pick('use_token_matching', self.use_token_matching)
         rank_sort_algo = pick('rank_sort_algo', self.rank_sort_algo)
         persistence = getattr(config, 'persistence', None) if config is not None else None
+        weights = getattr(config, 'potential_weights', None) if config is not None else None
+        potential_weights = tuple(weights) if weights is not None else None
 
         if config is None:
             return PredictionSettings(
                 self.patterns_searcher, max_predictions, rank_sort_algo, use_token_matching,
-                persistence)
+                persistence, potential_weights)
 
         session_id = getattr(config, 'session_id', '') or ''
         fingerprint = repr(sorted(config.get_config_only().items()))
@@ -1909,5 +1914,5 @@ class PatternProcessor:
                     self._session_searchers.popitem(last=False)
                     recorder.inc('cache', ('session_searcher', 'evict'))
         return PredictionSettings(searcher, max_predictions, rank_sort_algo, use_token_matching,
-                                  persistence)
+                                  persistence, potential_weights)
 

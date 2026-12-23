@@ -51,6 +51,12 @@ potential = Σ weight × term        over the eleven terms below
 
 The weights are held in `kato/informatics/prediction_metrics.py` as `POTENTIAL_WEIGHTS`. In the same module, `potential_terms()` returns the eleven term values of a prediction and `potential()` adds them up.
 
+### A Session's Own Weights
+
+A session can replace the fitted weights with its own: `potential_weights` in its configuration (`POST /sessions` or `POST /sessions/{session_id}/config`) is a list of eleven finite numbers, one per term, in this order: `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency`. Anything else is a 400 naming the key; `null` restores the fitted weights, which `GET /sessions/{session_id}/config` shows when the session has none of its own. The weights apply to that session's predictions only: other sessions of the node keep theirs.
+
+Because `future_potentials`, `ends_here` and `predictive_information` are computed from `e^potential` over the candidates, a session's weights shape them too. The Bayesian scores (`bayesian_prior`, `bayesian_likelihood`, `good_odds`, `bayesian_posterior`, `chance_posterior`) do not use `potential` and do not change. The measured accuracy and the properties below are those of the fitted weights; weights of other signs can, for example, reward extras.
+
 ### Interpretation
 
 `potential` has no fixed scale. What carries meaning is the difference between two candidates of the same STM: `future_potentials` weights each candidate by `e^potential`, so a difference of 1.0 is a factor of `e` in a candidate's say about the next event, and a difference of 5 is a factor of about 150.

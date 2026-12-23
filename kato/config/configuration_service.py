@@ -29,6 +29,7 @@ from kato.config.session_config import (
     config_value_errors,
 )
 from kato.config.settings import Settings
+from kato.informatics.prediction_metrics import POTENTIAL_WEIGHTS
 
 logger = logging.getLogger('kato.config.configuration_service')
 
@@ -104,6 +105,7 @@ class ConfigurationService:
             'use_token_matching': DEFAULT_USE_TOKEN_MATCHING,
             'fuzzy_token_threshold': DEFAULT_FUZZY_TOKEN_THRESHOLD,
             'rank_sort_algo': DEFAULT_RANK_SORT_ALGO,
+            'potential_weights': list(POTENTIAL_WEIGHTS.values()),
 
             # Filter Pipeline Configuration (defaults based on documentation)
             'filter_pipeline': [],

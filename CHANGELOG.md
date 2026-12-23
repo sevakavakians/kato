@@ -619,6 +619,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated it as running.
 
 ### Added
+- **A session sets its own `potential` weights.** `potential_weights` in a
+  session's configuration is a list of eleven finite numbers, the weights of
+  `potential`'s terms in the order `snr`, `fragmentation`,
+  `inverse_fragmentation`, `last_event_matched`, `last_event_share`,
+  `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`,
+  `evidence_to_end`, `log_frequency`. They replace the fitted weights for that
+  session's predictions, and so also shape its `future_potentials`,
+  `ends_here` and `predictive_information`. Unset, the fitted weights apply
+  and every score is unchanged; any other value is a 400 naming the key.
 - **`/health` warns about Redis memory.** Each worker samples Redis's
   `INFO memory` every 10 seconds. `/health` lists an issue (status
   `degraded`) when Redis is at 90% or more of `maxmemory`, and when its

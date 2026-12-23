@@ -57,7 +57,11 @@ answers `200` with the same `pattern_name` and `"replayed": true`.
   learn's counts (a full Redis, for example): the learn's Redis writes are one
   transaction, so none of them applies, and the pattern's emotives and metadata
   are put back as they were. Nothing of the learn is kept, and the retry learns
-  the pattern once.
+  the pattern once. It also includes Qdrant not storing one of the learn's
+  vectors (`context.storage_type` `qdrant`): vectors are stored first, so
+  nothing else is written, the session keeps its STM, and the vector waits in
+  staging for the retry. An observe that triggers an auto-learn answers the
+  same 503.
 - `500 Internal Server Error` (`DATA_CONSISTENCY_ERROR`): the learn failed and
   its emotives and metadata could not be put back; `context.persisted` says what
   stayed. Check the pattern (`GET /pattern/{pattern_id}`) before learning it

@@ -4722,3 +4722,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Pattern note: a test that builds a vector config from a file must clear the vector environment variables, because the suite's environment sets QDRANT_HOST and now wins over the file.
 - SESSION_STATE.md Current Task updated; remaining proof order 126, 127, 129.
 - Human Alert: merge approvals for PRs #96, #97 and #98.
+
+## 2026-12-22 17:57 EST (item 126 verified; stale records fixed)
+- Trigger: task completion (item 126), knowledge refinement (stale heads). Edits only, no git commands.
+- DECISION-106 / item 126 VERIFIED at 17:56 EST: head d160649 (replaces 2e0a39d), QVEC-126 red 2 of 2, green 2 of 2, equivalence wave qvec126 350 steps 0 differences, full suite 1860 passed, 2 skipped, 1 xfailed, 1 failed (known flake, passed alone at 17:57 EST), live suite 356 passed; PR next, base fix/125-vector-config-merge.
+- Stale records fixed: DECISION-105 / item 125 now notes PR #99 (base fix/128-config-file-missing, head 7133437, open); DECISION-108 / item 129 head corrected from b546148 to 734be42 before rebase (worktree kato-129, not pushed).
+- Open PRs awaiting the owner's merge approval, in stack order: #96 (122), #97 (116), #98 (128), #99 (125); item 126's PR will join them. Next: item 127 rebased onto fix/126 and its checks, then item 129.
+

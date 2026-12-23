@@ -233,8 +233,10 @@ processor, shared by every session on the node.
 Keys are content-addressed, so two sessions observing the same vector share
 one. A learn indexes only the staged vectors that its own STM names.
 Nearest-neighbour `VCTR|` symbols are already in Qdrant and are never staged.
-A learn that finds a vector neither staged nor indexed logs an error and still
-learns the pattern. `clear-all` deletes these keys with the rest of the node's
+A learn whose staged vector Qdrant does not store answers 503 before anything
+else is written; the vector stays staged and the retry stores it. A learn that
+finds a vector neither staged nor indexed (its staging expired before the
+learn) logs an error and still learns the pattern: no retry could recover it. `clear-all` deletes these keys with the rest of the node's
 `{kb_id}:` keys.
 
 **Source**: [`kato/storage/vector_staging.py`](../../kato/storage/vector_staging.py)

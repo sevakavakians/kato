@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kato"
-version = "8.1.0"
+version = "9.0.0"
 description = "Knowledge Abstraction for Traceable Outcomes - Deterministic memory and prediction system"
 authors = [{name = "Sevak Avakians", email = "sevakavakians@gmail.com"}]
 readme = "README.md"

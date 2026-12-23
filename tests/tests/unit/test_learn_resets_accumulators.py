@@ -15,6 +15,7 @@ pattern is stored with the session's emotives and metadata, including those of
 the observation that triggered it, and the accumulators are reset afterwards.
 """
 
+import asyncio
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -159,15 +160,19 @@ def _observation_processor(learned_name='PTRN|x'):
     return processor, pattern_operations
 
 
+def _auto_learn(processor, *args):
+    return asyncio.run(processor.check_auto_learning(*args))
+
+
 def test_auto_learning_reports_whether_it_fired():
     processor, _ = _observation_processor()
     stm = [['a'], ['b']]
 
-    assert processor.check_auto_learning(stm, [], [], 0, 'CLEAR') == (None, stm, False, None)
-    assert processor.check_auto_learning(stm, [], [], 3, 'CLEAR') == (None, stm, False, None)
-    assert processor.check_auto_learning(stm, [], [], 2, 'CLEAR') == ('PTRN|x', [], True, None)
+    assert _auto_learn(processor, stm, [], [], 0, 'CLEAR') == (None, stm, False, None)
+    assert _auto_learn(processor, stm, [], [], 3, 'CLEAR') == (None, stm, False, None)
+    assert _auto_learn(processor, stm, [], [], 2, 'CLEAR') == ('PTRN|x', [], True, None)
 
-    name, kept, fired, refused = processor.check_auto_learning(stm, [], [], 2, 'ROLLING')
+    name, kept, fired, refused = _auto_learn(processor, stm, [], [], 2, 'ROLLING')
     assert (name, kept, fired, refused) == ('PTRN|x', [['b']], True, None)
 
 
@@ -175,7 +180,7 @@ def test_auto_learning_a_single_event_still_counts_as_fired():
     """Nothing is stored for one event, but the STM is consumed, so the
     caller must still reset the accumulators."""
     processor, _ = _observation_processor(learned_name='')
-    assert processor.check_auto_learning([['a']], [], [], 1, 'CLEAR') == (None, [], True, None)
+    assert _auto_learn(processor, [['a']], [], [], 1, 'CLEAR') == (None, [], True, None)
 
 
 @pytest.mark.parametrize('mode, kept', [('CLEAR', []), ('ROLLING', [['b'], ['c']])])
@@ -188,7 +193,7 @@ def test_auto_learning_a_retired_pattern_moves_the_stm_on_and_reports_it(mode, k
     pattern_operations.learn_pattern_from.side_effect = RetiredPatternError('abc', kb_id='n1')
     stm = [['a'], ['b'], ['c']]
 
-    assert processor.check_auto_learning(stm, [], [], 3, mode) == (None, kept, True, 'PTRN|abc')
+    assert _auto_learn(processor, stm, [], [], 3, mode) == (None, kept, True, 'PTRN|abc')
 
 
 @pytest.mark.asyncio

@@ -4640,3 +4640,35 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - **Incident of 12:09-12:16 EST CLOSED**: with the owner's approval ("Yes, you can delete all the test streams"), the 3 deployment Redis streams were each confirmed type=stream and deleted with DEL at 12:48 EST (each returned 1): stm:events:test_the_patterns_rank_differently_by_potentia_dc12753e_kato, stm:events:test_observe_path_predictions_use_the_session__8d53666d_kato, stm:events:test_concurrent_sessions_keep_their_own_max_pr_7522fae4_kato. A scan afterwards found 0 `stm:events:test_*` keys. `kato:test_cleanup:idle` (from 2026-12-14) was not touched.
 - SESSION_STATE.md: Current Task updated; open owner decisions are items 125, 126, 127 and 128 plus merge approvals. The owner asked to be told when the checks for 118, 122 and 116 finish.
 - Human Alert: items 125-128 need owner decisions; PRs #91-#94 await merge approval.
+
+## 2026-12-22 12:51 EST (PR #95; owner decisions on items 128, 125, 126, 127)
+- Trigger: PR opened (item 118), owner decision ("For 127, go with option b. For all the others, go with your recommendations"), branch rebases. Edits only, no git commands.
+- DECISIONS.md: DECISION-096-103 entries updated (DECISION-100 notes PR #95; DECISION-101 now 4845bc4 and DECISION-103 now 3ce484b after rebases, neither pushed); new DECISION-104 (item 128, (a)), DECISION-105 (item 125, (a), BREAKING), DECISION-106 (item 126, (a)), DECISION-107 (item 127, option (b), not the recommended (a)), each DECIDED and not started.
+- SPRINT_BACKLOG.md: items 125-128 point to their decisions; items 118, 122, 116 updated with the PR and commit moves.
+- SESSION_STATE.md: Current Task updated; no open owner decisions apart from merge approvals; work order extended with 128, 125, 126, 127 (branches stacked, 128 from feat/116-potential-weights).
+- Note: the owner asked to be told when the checks for 118, 122 and 116 finish; 118 is done, 122's LOOP-122 is running.
+- Human Alert: merge approvals for #91-#95.
+
+## 2026-12-22 13:01 EST (item 122 proven; items 128, 125, 126, 127 implemented)
+- Trigger: task progress (items 122, 128, 125, 126, 127). Edits only, no git commands.
+- DECISIONS.md: DECISION-101 live red->green PROVEN (LOOP-122 red 4 of 5 with the held /health times, green 5 of 5; suites running since 12:58 EST); DECISION-104 IMPLEMENTED (b1e1b32), DECISION-105 (c312665), DECISION-106 (62c0c37), DECISION-107 (bb17025): all in worktrees, not pushed, live proofs pending.
+- SPRINT_BACKLOG.md: items 122 and 125-128 updated. SESSION_STATE.md Current Task updated.
+- Finding recorded under item 127: VectorSearchEngine.search returns [] on any exception, so during a Qdrant outage an observe silently falls back to the vector's own symbol with no neighbours (unchanged; no new item).
+- Note: remaining proofs run in stack order 116, 128, 125, 126, 127, about 50 minutes each.
+- Human Alert: merge approvals for #91-#95.
+
+## 2026-12-22 13:33 EST (PRs #91-#95 merged; item 122 regression fixed; branches rebased)
+- Trigger: merge approval ("Merges approved.", ~13:31 EST), regression found and fixed. Edits only, no git commands.
+- Merged into main as merge commits, in stack order (each PR after #91 retargeted to main first): #91 item 120 DECISION-096 589708e; #92 item 119 DECISION-097 ad3c4ca; #93 item 124 DECISION-098 e511341; #94 item 117 DECISION-099 d746104; #95 item 118 DECISION-100 da1eadd. Main is at da1eadd. DECISION-096 to DECISION-100 marked COMPLETE, MERGED; items 120, 119, 124, 117, 118 DONE, CLOSED. No release (9.0.0).
+- DECISIONS.md and SPRINT_BACKLOG.md: DECISION-101 / item 122 records the regression (full suite for 4845bc4 failed test_clear_all_removes_vectors_from_qdrant: observe 500, "Cannot run the event loop while another loop is running" from search_sync), its cause (clear-all in a thread built a VectorSearchEngine on a new idle loop), the fix 9c31889 (search_sync via _run_async_in_sync, no loop captured, new unit test), the reproduction on 4845bc4, and that the earlier live suite run was stopped and the suites are rerunning since ~13:28 EST. Stacked heads rebased onto 9c31889: 116 b52c11e, 128 037be6b, 125 774b800, 126 7610ee6, 127 55e32b1 (none pushed).
+- SESSION_STATE.md Current Task replaced.
+- Human Alert: the owner's approval is needed to delete the five merged branches (fix/120-topology-volumes, chore/119-qdrant-config-files, fix/124-chart-removed-values, fix/117-vector-config-refuse, fix/118-unread-vector-settings), locally and on GitHub.
+- Pattern note: moving a call onto a thread exposed a constructor that captured the thread's event loop; a full-suite run caught it, not the unit tests. Run the full suite for any change that moves work between threads and the loop.
+
+## 2026-12-22 14:09 EST (item 122 verified; merged branches deleted)
+- Trigger: task completion (item 122), owner approval ("yes", ~13:35 EST). Edits only, no git commands.
+- Branches fix/120-topology-volumes, chore/119-qdrant-config-files, fix/124-chart-removed-values, fix/117-vector-config-refuse and fix/118-unread-vector-settings were deleted locally and on GitHub; only main remains on GitHub. The pending deletion approval is removed from the open items.
+- DECISIONS.md and SPRINT_BACKLOG.md: DECISION-101 / item 122 IMPLEMENTED AND VERIFIED (4845bc4 and 9c31889): equivalence wave loop122 (base main da1eadd) 350 steps 0 differences; full suite on 9c31889 1823 passed, 2 skipped, 1 xfailed, 1 failed (known flake test_many_concurrent_sessions); live suite 342 passed (35 min).
+- Honest record: the first equivalence rerun after the fix (~13:28 EST, base fix/118) exited 1 before comparing anything and left no evidence directory; its error was not captured; the rerun against main passed.
+- SESSION_STATE.md Current Task replaced. The owner is being told that the checks for 122 are done (118 done earlier; 116 pending).
+- Human Alert: none new; the PR for item 122 will need the owner's merge approval.

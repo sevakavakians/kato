@@ -115,12 +115,10 @@ class VectorSearchEngine:
         self.locked_dimension = None
         self._collection_initialized = False
 
-        # Ensure async event loop exists
-        try:
-            self._loop = asyncio.get_event_loop()
-        except RuntimeError:
-            self._loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(self._loop)
+        # No event loop is captured here: the engine may be built on a thread
+        # (clear-all runs off the event loop) and used on the loop, or the
+        # other way round. Every *_sync wrapper goes through
+        # _run_async_in_sync, which works from either.
 
         logger.info(
             f"Initialized vector search engine: backend={self.config.backend}, "
@@ -162,7 +160,6 @@ class VectorSearchEngine:
 
     def _run_async_in_sync(self, coro):
         """Helper to run async code in sync context, handling event loop issues"""
-        import asyncio
         import concurrent.futures
 
         # Check if we're in an async context
@@ -488,30 +485,14 @@ class VectorSearchEngine:
         filter: dict[str, Any] | None = None,
         include_vectors: bool = False,
     ) -> list[VectorSearchResult]:
-        """Synchronous wrapper for search"""
-        import asyncio
-        try:
-            # Try to get current running loop
-            loop = asyncio.get_running_loop()
-            if loop == self._loop:
-                # We're in the same loop, need to handle differently
-                # Create a future and run the coroutine in a thread
-                import concurrent.futures
-                with concurrent.futures.ThreadPoolExecutor() as executor:
-                    future = executor.submit(
-                        asyncio.run,
-                        self.search(query_vector, k, filter, include_vectors)
-                    )
-                    return future.result()
-            else:
-                # Different loop, can use run_until_complete
-                return self._loop.run_until_complete(
-                    self.search(query_vector, k, filter, include_vectors)
-                )
-        except RuntimeError:
-            # No loop running, safe to use run_until_complete
-            return self._loop.run_until_complete(
-                self.search(query_vector, k, filter, include_vectors)
+        """Synchronous wrapper for search.
+
+        From a thread (no running loop) it runs the search on a loop of its
+        own; from a coroutine it runs it on a helper thread and waits, which
+        holds the caller's loop (see _run_async_in_sync).
+        """
+        return self._run_async_in_sync(
+            self.search(query_vector, k, filter, include_vectors)
         )
 
     async def batch_search(

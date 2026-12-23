@@ -233,6 +233,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/operations/helm-grants.md`).
 
 ### Fixed
+- **A stalled store holds only the request that is waiting for it.** The
+  learn (manual and automatic), an observe's read of the node configuration,
+  `GET /pattern/{id}`, `GET /patterns/count`, retire, un-retire, clear-all and
+  `finalize-training` made their ClickHouse, Redis and Qdrant calls on the
+  worker's event loop, so a stalled ClickHouse held every request of the
+  worker, `/health` included, until the call timed out (14.5 s measured).
+  They run in threads now, as predictions do, and a cancelled request still
+  waits for its thread. Learns therefore run concurrently on one worker, as
+  they always have across workers: the ClickHouse writer inserts each
+  pattern row from its own call instead of a shared client-side buffer, so
+  no learn can send another's row twice or drop it.
 - **A retirement survives a Redis loss.** Retirements and purge tombstones
   lived only in Redis (`{kb_id}:retired_patterns`): a Redis loss brought
   retired patterns back into predictions and let purged ones be learned again,

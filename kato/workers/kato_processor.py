@@ -17,6 +17,7 @@ from kato.config.session_config import (
     SessionConfiguration,
 )
 from kato.config.settings import get_settings
+from kato.searches.pattern_search import run_in_thread
 from kato.storage.vector_staging import VectorStaging
 from kato.workers.memory_manager import MemoryManager
 from kato.workers.observation_processor import ObservationProcessor
@@ -206,7 +207,16 @@ class KatoProcessor:
             fewer than two symbols and nothing was stored.
         """
         stm = [list(event) for event in session_state.stm]
-        return self.pattern_operations.learn_pattern_from(
+        # The learn writes to Qdrant, ClickHouse and Redis and waits for them:
+        # in a thread, so a stalled store holds this request only, not the
+        # worker's event loop and with it every other request and /health.
+        # Learns then run concurrently on one worker, as they always have
+        # across workers; none of them shares a write buffer (ClickHouseWriter
+        # inserts each pattern row from its own call). run_in_thread, not a bare
+        # to_thread: a cancelled request still waits for its learn, so the
+        # session's lock is not released while the learn is writing.
+        return await run_in_thread(
+            self.pattern_operations.learn_pattern_from,
             stm,
             session_state.emotives_accumulator,
             session_state.metadata_accumulator,
@@ -223,6 +233,11 @@ class KatoProcessor:
             Summary dict with patterns_processed, time_ms, and status.
         """
         return await self.pattern_processor.finalize_training()
+
+    async def clear_all_memory_async(self) -> None:
+        """clear_all_memory in a thread: it drops ClickHouse partitions and
+        clears Redis and Qdrant, so a stalled store holds this request only."""
+        await run_in_thread(self.clear_all_memory)
 
     def delete_pattern(self, name):
         """Delete pattern - delegates to pattern operations"""

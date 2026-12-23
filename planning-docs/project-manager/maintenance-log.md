@@ -4687,3 +4687,30 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - SPRINT_BACKLOG.md: new item 129 (P3, owner decision, OPEN, not started): an unknown session config key is accepted and ignored (200) on session create and config update; asserted by test_config_unknown_keys_ignored; only REFUSED_SESSION_KEYS answer 400; same class as items 117 and 128. Options (a) 400 naming the keys (recommended, after checking kato-lm and kato-dashboard), (b) `ignored_keys` in the response, (c) keep.
 - SESSION_STATE.md: open owner decisions are item 129 and the merge approval for PR #96.
 - Human Alert: item 129 needs an owner decision; PR #96 awaits merge approval.
+
+## 2026-12-22 before 15:19 EST (time not checked) (PR #97; item 128 checks running; item 129 client check)
+- Trigger: PR opened (item 116), task progress (item 128), knowledge refinement (item 129). Edits only, no git commands.
+- PR #97 (item 116, base fix/122-clickhouse-off-loop, stacked on #96, opened 15:15 EST; 621205b, bed71a0, planning debeaea). Stack rebased onto debeaea: 128 4d24da3, 125 bf52057, 126 4b1b2ce, 127 7aa5500 (none pushed). Item 128's checks (red_green CFGF-128 base feat/116, equivalence, full suite, live suite) running since ~before 15:19 EST (time not checked).
+- Item 129 client check (read-only): kato-dashboard sends no session config; kato-lm's `_create_session` sends sort_symbols (always) and indexer_type (when given), both in REFUSED_SESSION_KEYS in 9.0, so every kato-lm session config already gets a 400 from 9.0 whatever 129 decides; its other keys are known, so option (a) would not break it; kato-tutorials' client passes its caller's dict through. Recorded in SPRINT_BACKLOG.md item 129 and as a release-time note for the deferred kato-lm client update (stop sending sort_symbols, set per node with POST /sessions/{id}/node-config, and indexer_type).
+- SESSION_STATE.md Current Task updated.
+- Human Alert: item 129 still needs an owner decision; merge approvals for PRs #96 and #97.
+
+## 2026-12-22 before 15:19 EST (time not checked) (owner decision on item 129; DECISIONS.md catch-up)
+- Trigger: owner decision ("Go with your recommendation on 129", ~15:23 EST). Edits only, no git commands.
+- DECISIONS.md: new DECISION-108 (item 129, option (a), DECIDED, not started, BREAKING; plan and branch fix/129-unknown-session-keys, stacked last on feat/127-async-vector-search). Catch-up: DECISION-103 notes PR #97 (base fix/122-clickhouse-off-loop, opened 15:15 EST; 621205b, bed71a0, debeaea); DECISION-104 to DECISION-107 heads now fix/128 4d24da3, fix/125 bf52057, fix/126 4b1b2ce, feat/127 7aa5500.
+- SPRINT_BACKLOG.md: item 129 points to DECISION-108; the 9.0.0 release-time notes block gained (6) the kato-lm update (stop sending sort_symbols and indexer_type) and (7) the item 129 breaking note, next to item 114's client note.
+- SESSION_STATE.md: work order now ends 128, 125, 126, 127, 129; open owner decisions are merge approvals only.
+- Human Alert: merge approvals for PRs #96 and #97.
+
+## 2026-12-22 15:19 EST (time correction; item 128 proven; item 129 implemented)
+- **Time correction**: the entries headed 15:20 EST (PR #97 and the item 129 client check) and 15:24 EST (DECISION-108 and the DECISIONS.md catch-up), and "item 128's checks started at about 15:16 EST", used times estimated without checking the clock. `date` read 15:19 EST when this was recorded, so those events happened before 15:19 EST. They are relabelled "before 15:19 EST (time not checked)" in DECISIONS.md, SPRINT_BACKLOG.md, SESSION_STATE.md and this log. Other history unchanged.
+- DECISIONS.md and SPRINT_BACKLOG.md: DECISION-104 / item 128 live red->green PROVEN (CFGF-128 base feat/116: green 2 of 2; red: the missing-file test failed tagged, the valid-file guard passes on both sides; equivalence wave cfgf128 350 steps 0 differences; full suite and live suite running). DECISION-108 / item 129 IMPLEMENTED (b546148 on fix/129-unknown-session-keys, stacked on feat/127 7aa5500; not pushed): 400 INVALID_CONFIGURATION naming unknown keys with a difflib suggestion on create and update; ignored_keys and ignored_config_keys (fix B14) removed, superseding "report ignored keys" with "refuse them"; B14 live tests and the unit test updated; 91 unit tests passed; live UNK-129 pending.
+- Finding (docs scan): four integration docs passed the session TTL as `"config": {"session_ttl": ...}` (one also `session_auto_extend`), which KATO always dropped silently; they now send `ttl_seconds` and describe auto-extension as the server's SESSION_AUTO_EXTEND (chatbot-integration.md (2 places), recommendation-systems.md, session-management.md (2 places)).
+- Remaining proof order: 128 (suites running), 125, 126, 127, 129.
+- Human Alert: merge approvals for PRs #96 and #97.
+
+## 2026-12-22 16:00 EST (item 128 verified)
+- Trigger: task completion (item 128). Edits only, no git commands.
+- DECISIONS.md, SPRINT_BACKLOG.md: DECISION-104 / item 128 IMPLEMENTED AND VERIFIED (4d24da3): CFGF-128 red->green; equivalence 350 steps 0 differences; full suite 1854 passed, 2 skipped, 1 xfailed, 0 failed (no flake this run); live suite 352 passed (36 min).
+- SESSION_STATE.md Current Task updated; remaining proof order 125, 126, 127, 129; next the PR for 128 stacked on #97.
+- Human Alert: merge approvals for PRs #96 and #97.

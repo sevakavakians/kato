@@ -400,11 +400,21 @@ class Settings(BaseSettings):
     @model_validator(mode='before')
     @classmethod
     def load_from_file(cls, values):
-        """Load configuration from file if specified."""
+        """Load configuration from file if specified.
+
+        A path that names no file stops KATO, as does a file that is not one
+        mapping of settings: a configuration the operator named is applied or
+        refused, never skipped.
+        """
         if isinstance(values, dict):
             config_file = values.get('config_file') or os.getenv('KATO_CONFIG_FILE')
 
-            if config_file and os.path.exists(config_file):
+            if config_file:
+                config_file = str(config_file)
+                if not os.path.isfile(config_file):
+                    raise ValueError(
+                        f"KATO_CONFIG_FILE names {config_file!r}, which is not a file. "
+                        f"Correct the path or unset the variable to start KATO.")
                 import json
 
                 import yaml
@@ -416,6 +426,11 @@ class Settings(BaseSettings):
                         file_config = yaml.safe_load(f)
                     else:
                         raise ValueError(f"Unsupported config file format: {config_file}")
+
+                if not isinstance(file_config, dict):
+                    raise ValueError(
+                        f"KATO_CONFIG_FILE {config_file!r} holds one mapping of settings, "
+                        f"not {type(file_config).__name__}.")
 
                 # Merge file config with environment variables (env vars take precedence)
                 for key, value in file_config.items():

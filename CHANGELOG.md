@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.0] - 2026-12-23
+
 ### Changed (BREAKING)
 - **The example client's `invalidate_cache()` takes no `session_id`.** KATO
   ignored the parameter and 9.0 removed it; the client (`examples/python-client.py`

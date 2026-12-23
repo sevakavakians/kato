@@ -27,9 +27,15 @@ Verify services are available:
   server has already discarded it - so the new session starts empty. Only a
   404 that says the session is gone triggers this; any other 404 (an unknown
   pattern or metric) is raised and the session is kept
+- Reconnection: a request that cannot connect (KATO restarting) waits up to
+  `reconnect_wait` seconds (default 60) for `/health`, then is sent again on
+  the same session, which KATO keeps in Redis
+- Errors: every error answer is raised as `KATOError`, a `requests.HTTPError`
+  carrying KATO's `code`, `message` and `context`
 - Observation processing (text, vectors, emotives, metadata)
-- Pattern learning and prediction retrieval
-- Node-scoped pattern and symbol introspection
+- Pattern learning and prediction retrieval, including an observation's
+  stored predictions (`get_predictions(unique_id=...)`)
+- Node-scoped pattern and symbol introspection, and pattern retirement
 - Monitoring, metrics and health endpoints
 - Retry with exponential backoff on 502/503/504
 
@@ -55,9 +61,19 @@ with kato_client.KATOClient(base_url="http://localhost:8000", node_id="demo") as
 
 **Session configuration**: the constructor accepts `max_pattern_length`,
 `persistence`, `recall_threshold`, `stm_mode`, `return_vector_search_results`,
-`max_predictions` and `process_predictions`. Only values that differ from the
-session defaults are sent. Anything else, such as `use_token_matching`, goes
-through `update_session_config()`.
+`max_predictions`, `process_predictions` and `rank_sort_algo`. Only values
+that differ from the session defaults are sent, with the session create
+request, so a configuration KATO refuses creates no session. Anything else,
+such as `use_token_matching` or `potential_weights`, goes through
+`update_session_config()`. A key that is not a session setting is refused:
+
+```python
+try:
+    client.update_session_config({"recal_threshold": 0.2})
+except kato_client.KATOError as error:
+    print(error.code)                          # INVALID_CONFIGURATION
+    print(error.context["validation_errors"])  # {'recal_threshold': 'Not a session setting; did you mean recall_threshold?'}
+```
 
 **Node configuration**: `sort_symbols`, `vector_event_mode`,
 `vector_search_limit` and `max_persistence` shape what a node stores, so every
@@ -77,9 +93,10 @@ it re-applies them as well as the constructor settings.
 | Group | Methods |
 |---|---|
 | Session | `get_session_info`, `get_session_config`, `update_session_config`, `extend_session`, `check_session_exists`, `get_active_session_count`, `close` |
+| Node | `get_node_config`, `update_node_config` |
 | Observation & learning | `observe`, `observe_sequence`, `get_stm`, `learn`, `finalize_training`, `get_predictions`, `clear_stm`, `clear_all` |
 | Session data | `get_percept_data`, `get_cognition_data` |
-| Patterns | `get_pattern`, `get_pattern_count` |
+| Patterns | `get_pattern`, `get_pattern_count`, `retire_patterns`, `un_retire_patterns`, `purge_patterns` |
 | Symbols | `get_symbol_affinities`, `get_symbol_stats`, `get_symbol_affinity` |
 | Monitoring | `get_concurrency_stats`, `get_cache_stats`, `invalidate_cache`, `get_distributed_stm_stats`, `get_metrics`, `get_metric_history`, `get_stats`, `get_connection_pools_status`, `get_prometheus_metrics` |
 | Health | `health_check`, `get_status`, `get_root_info` |

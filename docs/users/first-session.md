@@ -86,8 +86,7 @@ curl -X POST http://localhost:8000/sessions \
     "use_token_matching": true,
     "stm_mode": "CLEAR",
     "rank_sort_algo": "potential"
-  },
-  "ignored_config_keys": []
+  }
 }
 ```
 

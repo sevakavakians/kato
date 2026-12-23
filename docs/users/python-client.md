@@ -2,6 +2,22 @@
 
 Build robust Python clients for interacting with KATO API.
 
+For a complete client, copy [`examples/python-client.py`](../../examples/python-client.py). It
+covers every endpoint, recreates a session KATO says is gone, waits for KATO to
+come back after a restart, and raises `KATOError` with KATO's error code,
+message and context. The samples below show how such a client is built.
+
+Every KATO error has one body:
+
+```json
+{"error": {"code": "INVALID_CONFIGURATION", "message": "Configuration validation failed",
+           "context": {"validation_errors": {"recal_threshold": "Not a session setting; did you mean recall_threshold?"}}}}
+```
+
+Branch on `error.code`. A session that is gone answers `404` with code
+`SESSION_NOT_FOUND`; every other `404` (an unknown pattern or metric) has code
+`NOT_FOUND` and is not about the session.
+
 ## Basic Client
 
 ### Minimal Implementation
@@ -26,7 +42,7 @@ class KATOClient:
         if config:
             payload["config"] = config
         if ttl:
-            payload["ttl"] = ttl
+            payload["ttl_seconds"] = ttl
 
         response = requests.post(
             f"{self.base_url}/sessions",
@@ -153,11 +169,17 @@ class KATOError(Exception):
     pass
 
 class KATOAPIError(KATOError):
-    """API request failed."""
-    def __init__(self, status_code: int, message: str):
-        self.status_code = status_code
-        self.message = message
-        super().__init__(f"HTTP {status_code}: {message}")
+    """KATO answered with an error: its code, message and context."""
+    def __init__(self, response: requests.Response):
+        self.status_code = response.status_code
+        try:
+            error = response.json().get("error", {})
+        except ValueError:
+            error = {}
+        self.code = error.get("code")
+        self.message = error.get("message") or response.text
+        self.context = error.get("context") or {}
+        super().__init__(f"HTTP {self.status_code} {self.code}: {self.message}")
 
 class KATOSessionError(KATOError):
     """Session-related error."""
@@ -192,34 +214,25 @@ class KATOClient:
         for attempt in range(self.max_retries):
             try:
                 response = self.session.request(method, url, **kwargs)
+                if response.status_code < 400:
+                    return response
+                error = KATOAPIError(response)
 
-                if response.status_code == 404:
-                    # Session expired or not found
-                    if self.session_id and 'sessions' in endpoint:
-                        raise KATOSessionError(
-                            f"Session {self.session_id} expired or not found"
-                        )
-
-                response.raise_for_status()
-                return response
-
-            except requests.HTTPError as e:
-                if e.response.status_code >= 500:
-                    # Server error - retry
-                    logger.warning(
-                        f"Attempt {attempt + 1}/{self.max_retries} failed: {e}"
+                if error.code == "SESSION_NOT_FOUND":
+                    # Only this code means the session is gone. Any other 404
+                    # (an unknown pattern or metric) is the answer itself.
+                    raise KATOSessionError(
+                        f"Session {self.session_id} expired or not found"
                     )
-                    if attempt == self.max_retries - 1:
-                        raise KATOAPIError(
-                            e.response.status_code,
-                            e.response.text
-                        )
-                else:
+                if error.status_code < 500:
                     # Client error - don't retry
-                    raise KATOAPIError(
-                        e.response.status_code,
-                        e.response.text
-                    )
+                    raise error
+                # Server error - retry
+                logger.warning(
+                    f"Attempt {attempt + 1}/{self.max_retries} failed: {error}"
+                )
+                if attempt == self.max_retries - 1:
+                    raise error
             except requests.RequestException as e:
                 logger.error(f"Request failed: {e}")
                 if attempt == self.max_retries - 1:
@@ -247,7 +260,7 @@ class KATOClient:
         if config:
             payload["config"] = config
         if ttl:
-            payload["ttl"] = ttl
+            payload["ttl_seconds"] = ttl
 
         response = self._request('POST', '/sessions', json=payload)
         data = response.json()
@@ -420,7 +433,7 @@ except KATOSessionError as e:
     # Reconnect
     kato.reconnect()
 except KATOAPIError as e:
-    print(f"API error: {e.status_code} - {e.message}")
+    print(f"API error: {e.status_code} {e.code} - {e.message} {e.context}")
 except KATOError as e:
     print(f"KATO error: {e}")
 ```

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed (BREAKING)
+- **The example client's `invalidate_cache()` takes no `session_id`.** KATO
+  ignored the parameter and 9.0 removed it; the client (`examples/python-client.py`
+  5.0.0) no longer sends it. Its answer has `status`, `scope`, `generation` and
+  `applies_within_seconds`.
 - **A key that is not a session setting is a 400.** A session config key KATO
   did not know was dropped with 200 (and, since B14, listed in
   `ignored_keys` / `ignored_config_keys`), so a typo such as
@@ -657,6 +661,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   treated it as running.
 
 ### Added
+- **The example Python client covers 9.0** (`examples/python-client.py` 5.0.0):
+  - every error answer is raised as `KATOError`, a `requests.HTTPError`
+    carrying KATO's `code`, `message` and `context`, so a caller can branch on
+    `INVALID_CONFIGURATION` and read the key it names;
+  - the session configuration goes with the session create request, so a
+    configuration KATO refuses no longer leaves a session behind;
+  - a request that cannot connect (KATO restarting) waits up to
+    `reconnect_wait` seconds (default 60) for `/health` and is sent again on
+    the same session; other connection errors are raised as before;
+  - `get_predictions(unique_id=...)`, `retire_patterns`, `un_retire_patterns`,
+    `purge_patterns`, and `rank_sort_algo` in the constructor.
 - **A session sets its own `potential` weights.** `potential_weights` in a
   session's configuration is a list of eleven finite numbers, the weights of
   `potential`'s terms in the order `snr`, `fragmentation`,
@@ -775,6 +790,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   container unless `KATO_TOPOLOGY_ALLOW_DEPLOYMENT=1`.
 
 ### Documentation
+- **The Python client guide matches 9.0.** `docs/users/python-client.md`
+  reads KATO's error body (`code`, `message`, `context`), treats only
+  `SESSION_NOT_FOUND` as an expired session (any 404 on a session path did),
+  sends the session TTL as `ttl_seconds` (it sent `ttl`, which KATO ignored),
+  and points to `examples/python-client.py` as the complete client.
 - **The developer docs show KATO's real code.** `architecture.md`, `data-flow.md`,
   `debugging.md`, `design-patterns.md`, `database-management.md` and
   `performance-profiling.md` showed classes, methods, Redis keys and profiler

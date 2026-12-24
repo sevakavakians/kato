@@ -4797,3 +4797,9 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Process note: two Bash commands today used `2>&1`, against the owner's rule; neither caused harm.
 - Next: session cleanup (stack.sh down; remove the kato-livetest images and the pulled ghcr.io/sevakavakians/kato:9.0.0 image; make clean-venv and remove scratch venvs; remove worktrees; stack.sh assert-deployment-untouched against deploy-snap-130).
 
+
+## 2026-12-23 22:35 EST - PR #104 merged, item 136 closed
+- KATO PR #104 (item 136, example client 5.0.1 never resends a POST KATO may have applied) merged into main as bb45b6e (head 257ed50) with the owner's approval; ships after 9.0.0 (CHANGELOG [Unreleased] > Fixed). Item 136 closed in SPRINT_BACKLOG.md.
+- Branch feat/130-example-client-9 (PR #103, merged as 80c100a) deleted on GitHub and locally with the owner's approval. fix/136-no-resend-post still exists; deletion awaits the owner.
+- kato-lm PR #1 (feat/kato-9-client, head 9c87a37): tools/kato_client.py byte-identical to main's examples/python-client.py; held with language-lab PR #10, tutorials PR #10, dashboard PR #1 until the owner deploys 9.0.
+- CI on bb45b6e was running; result not recorded. Still open: items 137, 138, 91; lesson 2 rewrite for 9.0; Function-Tests swap after deploy and kato-lm PR #1 merge.

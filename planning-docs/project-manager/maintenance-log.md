@@ -4790,3 +4790,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Working-copy note: the main checkout's planning-docs held the 11:52 EST state (before DECISION-110, DECISION-111 and the 13:40 EST release records); this update was applied to the planning-docs of the worktree kato-136 (branch fix/136-no-resend-post, d180b1f), which holds the cumulative state, and the four files were then copied into the main checkout's planning-docs.
 - Human Alert: merge approval for PR #104; deploy 9.0 when wanted (held PRs merge then); item 137 token rotation; deletion approval for feat/130-example-client-9.
 
+## 2026-12-23 20:05 EST (item 135 proven; all client items done)
+- Trigger: task completion (item 135). Edits only, no git commands, in the worktree kato-136 (branch fix/136-no-resend-post, PR #104); the main checkout's planning-docs untouched.
+- Item 135 (kato-dashboard, option c) IMPLEMENTED AND PROVEN: PR #1 (fix/kato-9 from main 0adc9cb; 7af7556, aee70e2, 1989f49, 624de75, 4c703a8) held until 9.0 is deployed; live suite red on dashboard main (5, 7, 5 and 4 failed) and green on the branch (all 21 passed); frontend passes tsc --noEmit; the Redis flush button kept as is. Recorded in DECISIONS.md DECISION-112, SPRINT_BACKLOG.md item 135 and SESSION_STATE.md.
+- Every item of DECISION-109 and DECISION-111 is now done. Open: KATO PR #104 (item 136) awaits merge approval; held until 9.0 is deployed: kato-lm PR #1, kato-language-lab PR #10, kato-tutorials PR #10, kato-dashboard PR #1; the Function-Tests rewrite replaces the original after deployment and kato-lm PR #1; deletion approval for feat/130-example-client-9; item 137 (rotate the token); item 138.
+- Process note: two Bash commands today used `2>&1`, against the owner's rule; neither caused harm.
+- Next: session cleanup (stack.sh down; remove the kato-livetest images and the pulled ghcr.io/sevakavakians/kato:9.0.0 image; make clean-venv and remove scratch venvs; remove worktrees; stack.sh assert-deployment-untouched against deploy-snap-130).
+

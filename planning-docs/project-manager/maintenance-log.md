@@ -4781,3 +4781,12 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Items 134, 132, 133: progress recorded in DECISIONS.md DECISION-111 and SPRINT_BACKLOG.md; item 135 not started.
 - Human Alert: deploying 9.0 to the deployment stack needs the owner's request; item 137 (rotate the kato-dashboard token) still open; deletion approval for feat/130-example-client-9.
 
+## 2026-12-23 about 14:52 EST (client items progress; owner decisions; new item 138)
+- Trigger: PR opened and task completion (items 136, 131, 134, 132, 133), owner decisions (items 132 and 135), new task (item 138), plan (item 135). Edits only, no git commands; the coordinator commits these files on a later item branch.
+- DECISIONS.md: DECISION-112 added. SPRINT_BACKLOG.md: items 136, 131, 134, 132, 133, 135 updated; new item 138 (vector matching depends on the hash order of VCTR names inside an event; backlog only, no KATO change now). SESSION_STATE.md Current Task replaced.
+- PR #104 (item 136, 91e470f, f4b8701, d180b1f) awaits the owner's merge approval. Held until 9.0 is deployed: kato-lm PR #1 (second commit 9c87a37, live test 7 of 7 on the 9.0.0 image), kato-language-lab PR #10, kato-tutorials PR #10. Item 133 proven, not under git.
+- Honest notes recorded: language-lab's first fixture recording left an extra `a b a b` pattern (fixed with clear_stm, recorded again) and the fixture deletion was first committed into the wrong commit (three unpushed commits rebuilt); tutorials' lesson 2 results change on 9.0 (validation picks 1 neighbor, 100 of 103), so the owner chose "L1 now, L2 on hold".
+- Owner decisions on item 135: "Fix frequency edits too"; Redis flush button "Keep as is"; plan of nine commits with live tests recorded.
+- Working-copy note: the main checkout's planning-docs held the 11:52 EST state (before DECISION-110, DECISION-111 and the 13:40 EST release records); this update was applied to the planning-docs of the worktree kato-136 (branch fix/136-no-resend-post, d180b1f), which holds the cumulative state, and the four files were then copied into the main checkout's planning-docs.
+- Human Alert: merge approval for PR #104; deploy 9.0 when wanted (held PRs merge then); item 137 token rotation; deletion approval for feat/130-example-client-9.
+

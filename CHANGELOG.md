@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The example client never sends a request KATO may have applied.**
+  `examples/python-client.py` retried read errors for every method, POST
+  included, so an observe or learn whose answer timed out was sent again, up
+  to three more times, and each copy applied: in a test, one observe-sequence
+  that learned at its end was learned three times. A POST is now raised after
+  a read error; it is still retried when it could not connect or KATO answered
+  502/503/504, and GET, PUT and DELETE are retried as before. A learn whose
+  session expired after KATO stored its pattern (404 `SESSION_NOT_FOUND` with
+  `error.context.persisted`) is raised too, instead of being sent again on a
+  new session, which learned it twice. The client is version 5.0.1.
+
 ## [9.0.0] - 2026-12-23
 
 ### Changed (BREAKING)

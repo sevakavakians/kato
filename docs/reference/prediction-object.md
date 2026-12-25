@@ -233,7 +233,7 @@ The weight of evidence is the logarithm of the factor by which an observation mu
 | `recency_09` | +0.063 | As `recency_07`, with 0.9 |
 | `last_event_share` | +0.022 | Matched share of the newest STM event's symbols |
 
-A session can set its own weights: `potential_weights`, eleven finite numbers in the order `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency` (see [Session Configuration](session-configuration.md#potential-weights)). Its `future_potentials`, `ends_here` and `predictive_information` then follow those weights; the properties below hold for the fitted ones.
+A session can set its own weights: `potential_weights`, eleven finite numbers in the order `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency` (see [Session Configuration](session-configuration.md#potential-weights) and [Setting Your Own Weights](../research/potential-function.md#setting-your-own-weights)). Its `future_potentials`, `ends_here` and `predictive_information` then follow those weights; the properties below hold for the fitted ones.
 
 The fitted weights are constants, held in `kato/informatics/prediction_metrics.py` to full precision (`POTENTIAL_WEIGHTS`). They were fitted once, on sequences from four kinds of data (generated sequence libraries, system logs, click streams and text), to make the event that actually followed an STM as probable as possible under [`future_potentials`](#future_potentials). Nothing is fitted at prediction time, and no random seed is involved.
 
@@ -245,7 +245,7 @@ The fitted weights are constants, held in `kato/informatics/prediction_metrics.p
 - Among candidates for the same STM, fewer extras, fewer missing symbols, fewer blocks or a higher frequency never lower the score.
 - `e^potential` is what `future_potentials` sums, so a difference of 1.0 in `potential` is a factor of `e` in a prediction's weight on the next event.
 
-**Configuration**: `potential` is the default `rank_sort_algo`. Every other numeric metric of the prediction object can be chosen instead; see [Metrics at a Glance](#metrics-at-a-glance).
+**Configuration**: `potential_weights` sets the weights for a session. `potential` is the default `rank_sort_algo`. Every other numeric metric of the prediction object can be chosen instead; see [Metrics at a Glance](#metrics-at-a-glance).
 
 ### 26. **emotives** (map<string, float>)
 **Description**: Emotional or utility values associated with this pattern.  

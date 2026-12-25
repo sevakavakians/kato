@@ -343,7 +343,7 @@ Metric for ranking predictions.
 **Options**: every numeric metric of a prediction. Predictions are ranked highest value first, and equal values are ordered by pattern name.
 
 *Core metrics:*
-- **potential** (default): Weighted sum of eleven match terms (recommended)
+- **potential** (default): Weighted sum of eleven match terms (recommended). Its weights are set with [`potential_weights`](#potential_weights)
 - **good_odds**: Posterior log-odds of the pattern against chance, in bits
 - **similarity**: Pattern match score
 - **evidence**: Share of the pattern observed
@@ -390,7 +390,7 @@ A prediction whose value for the chosen metric is `null` (an affinity-weighted m
 
 What each metric measures, and how each performs as a ranking key: [Prediction Object Reference](../reference/prediction-object.md#metrics-at-a-glance).
 
-For the next event alone, read the top entry of `future_potentials`: it does not depend on the ranking key and is right more often than any key's top prediction.
+For the next event alone, read the top entry of `future_potentials`: it does not depend on the ranking key and is right more often than any key's top prediction. It does depend on `potential_weights`.
 
 Which key to use when, measured on eight kinds of data at three recall thresholds: [Ranking Benchmark](../reference/ranking-benchmark.md). To see how the keys rank on your own instance and your own kinds of data, run the [benchmark](../../benchmarks/ranking/README.md) yourself. It measures all of them through the REST API and builds the same report.
 
@@ -403,6 +403,29 @@ curl -X POST http://localhost:8000/sessions \
     "config": {"rank_sort_algo": "similarity"}
   }'
 ```
+
+#### potential_weights
+
+The weights of the eleven terms of `potential`: a list of eleven finite numbers.
+
+```json
+{
+  "potential_weights": [0.584, -0.770, 0.387, 2.755, 0.022, 1.790, 0.063, 0.948, 6.038, 2.205, 0.680]
+}
+```
+
+**Default**: unset. The session uses the fitted weights, which are the numbers above at full precision. `null` goes back to them.
+
+**Order**: `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency`.
+
+**What it changes**: `potential` and the ranking by it, `future_potentials`, `ends_here` and `predictive_information`, for this session only. No learned pattern changes, and `good_odds`, the `bayesian_*` fields and `chance_posterior` stay as they are.
+
+**When to set it**: when the default weights do not suit your data and other weights do better on queries you held back. The defaults carry over well, so measure before you change them.
+
+- To make frequently learned patterns count more, raise the last number (`log_frequency`).
+- To let more patterns share `future_potentials`, divide all eleven by the same number, for example 6. The ranking does not change.
+
+Any other value (a list of another length, a string, `NaN`) is a 400 naming `potential_weights`. How to read each term and fit the weights: [Setting Your Own Weights](../research/potential-function.md#setting-your-own-weights).
 
 ### Node Configuration
 

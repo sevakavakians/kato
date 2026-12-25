@@ -176,13 +176,16 @@ def benchmark_operation(operation, iterations=100):
         'throughput': 1000 / mean(times)  # ops/sec
     }
 
-# Example benchmarks
+# Example benchmarks, on a node of their own
+BASE_URL = "http://localhost:8000"
+session_id = requests.post(f"{BASE_URL}/sessions", json={"node_id": "benchmark"}).json()["session_id"]
+
 def observe_benchmark():
-    return requests.post(f"{BASE_URL}/observe", 
+    return requests.post(f"{BASE_URL}/sessions/{session_id}/observe",
                          json={"strings": ["test"], "vectors": [], "emotives": {}})
 
 def prediction_benchmark():
-    return requests.get(f"{BASE_URL}/predictions")
+    return requests.get(f"{BASE_URL}/sessions/{session_id}/predictions")
 
 # Run benchmarks
 observe_stats = benchmark_operation(observe_benchmark)
@@ -195,13 +198,26 @@ print(f"Prediction: {prediction_stats['mean']:.2f}ms ± {prediction_stats['stdev
 ### Load Testing
 
 ```bash
+# A session whose STM holds something to predict from
+SESSION=$(curl -s -X POST http://localhost:8000/sessions \
+  -H "Content-Type: application/json" -d '{"node_id": "benchmark"}' | jq -r .session_id)
+curl -s -X POST http://localhost:8000/sessions/$SESSION/observe \
+  -H "Content-Type: application/json" -d '{"strings": ["test"]}'
+
 # Using Apache Bench
-ab -n 1000 -c 10 -p observation.json -T application/json \
-   http://localhost:8000/p46b6b076c/observe
+ab -n 1000 -c 10 http://localhost:8000/sessions/$SESSION/predictions
 
 # Using wrk
-wrk -t4 -c100 -d30s --script=kato_load.lua \
-    http://localhost:8000/p46b6b076c/observe
+wrk -t4 -c100 -d30s http://localhost:8000/sessions/$SESSION/predictions
+```
+
+A session takes one writer at a time, so load-test `observe` with one session per
+connection rather than many connections on one session.
+
+```bash
+# One observe at a time on one session
+ab -n 1000 -c 1 -p observation.json -T application/json \
+   http://localhost:8000/sessions/$SESSION/observe
 ```
 
 ## Memory Optimization

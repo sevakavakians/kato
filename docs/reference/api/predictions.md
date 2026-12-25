@@ -76,6 +76,7 @@ The example is a node that has learned three patterns: `login, browse, checkout`
       "itfdf_similarity": 1.0,
       "tfidf_score": 0.5744,
       "emotives": {},
+      "metadata": {},
       "weighted_similarity": null,
       "weighted_evidence": null,
       "weighted_confidence": null,
@@ -219,7 +220,7 @@ When fuzzy token matching is enabled (`fuzzy_token_threshold` > 0.0), the `fuzzy
 | `confluence` | bits, unbounded | How far the pattern is from a chance co-occurrence of its symbols |
 | `itfdf_similarity` | 0.0-1.0 | One minus the distance between the STM and `present`, the distance scaled by the pattern's share of the candidates' frequency |
 | `tfidf_score` | 0.0-~2.0 | TF-IDF measure of pattern distinctiveness |
-| `potential` | unbounded | Weighted sum of eleven match terms (default sort) |
+| `potential` | unbounded | Weighted sum of eleven match terms (default sort). The weights are the session's `potential_weights`, or the fitted defaults |
 | `good_odds` | bits, unbounded | Posterior log-odds of the pattern against chance; above 0 beats chance |
 | `bayesian_prior` | 0.0-1.0 | The pattern's share of every learn in the node |
 | `bayesian_likelihood` | bits, unbounded | Weight of evidence the observation gives for the pattern over chance |
@@ -246,7 +247,8 @@ good_odds           = log2(bayesian_prior) + bayesian_likelihood
 bayesian_posterior  = 2**good_odds / (1 + sum(2**good_odds over every candidate))
 confluence          = log2(frequency / F) + sum(log2(1 / q(s)) for s in pattern)
 
-# potential: eleven terms, each times a fixed weight
+# potential: eleven terms, each times a weight (the defaults are shown; a session
+# replaces them with potential_weights)
 potential = (6.038 * cosine_idf(stm, present)
              + 2.755 * last_event_matched
              + 2.205 * len(matches) / n_symbols(past + present)
@@ -258,7 +260,7 @@ potential = (6.038 * cosine_idf(stm, present)
              + 0.022 * last_event_share)
 ```
 
-Every term and the full-precision weights are in the [Prediction Object Reference](../prediction-object.md#25-potential-float).
+Every term and its default weight are in the [Prediction Object Reference](../prediction-object.md#25-potential-float).
 
 **Weighted formulas** (when `affinity_emotive` is set):
 

@@ -215,7 +215,8 @@ similarity = calculate_similarity(stm, pattern)  # Always 0.667
 ```python
 # Consistent ordering by potential
 predictions = get_predictions()
-# Sorted by potential, a weighted sum of eleven match terms with fixed weights.
+# Sorted by potential, a weighted sum of eleven match terms. The weights are the
+# session's potential_weights, or the fitted defaults when it sets none.
 # Equal scores are ordered by pattern name.
 # Same inputs → same ordering
 ```
@@ -303,9 +304,9 @@ good_odds = log2(frequency / total_pattern_frequencies)
 
 **Potential** (ranking score):
 ```
-potential = Σ weight × term     over eleven named terms with fixed weights
+potential = Σ weight × term     over eleven named terms
 ```
-The terms and weights are listed in [Potential Function](potential-function.md).
+The terms and their default weights are listed in [Potential Function](potential-function.md). A session can replace the weights with `potential_weights`; see [Setting Your Own Weights](potential-function.md#setting-your-own-weights).
 
 ## Temporal Processing
 

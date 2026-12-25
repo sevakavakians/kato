@@ -211,8 +211,8 @@ Common causes:
 # Lower threshold
 curl -X POST .../sessions -d '{"node_id": "...", "config": {"recall_threshold": 0.1}}'
 
-# Check patterns via API
-curl http://localhost:8000/sessions/{session_id}/patterns
+# Count the node's patterns
+curl "http://localhost:8000/patterns/count?node_id={node_id}"
 ```
 
 ### How do I improve prediction accuracy?
@@ -222,6 +222,7 @@ curl http://localhost:8000/sessions/{session_id}/patterns
 3. **Use token matching**: Enable `use_token_matching: true` (default)
 4. **Filter by confidence**: Use `predictions[i]['confidence']`
 5. **Provide more context**: Longer STM = better matching
+6. **Tune the ranking score**: If the default weights of `potential` do not suit your data, set your own with `potential_weights` and compare on queries you held back ([how](../research/potential-function.md#setting-your-own-weights))
 
 ### What's a good recall_threshold?
 
@@ -415,7 +416,7 @@ curl -X POST http://localhost:8000/sessions/$SESSION_ID/config \
 # stm_mode ROLLING: then keep the last 49, so every new event learns the next 50-event window
 ```
 
-With `STM_MODE=CLEAR` (the default) the STM empties after each auto-learn instead,
+With `"stm_mode": "CLEAR"` (the default) the STM empties after each auto-learn instead,
 so each block of 50 events becomes one pattern.
 
 ### How do emotives work?

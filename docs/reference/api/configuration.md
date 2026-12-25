@@ -535,4 +535,4 @@ The node maximum is how many entries each pattern of the node keeps: every learn
 - [Session Configuration Reference](../session-configuration.md) - Complete parameter documentation
 - [Session Management API](sessions.md) - Create and manage sessions
 - [Pattern Matching Research](../../research/pattern-matching.md) - Matching algorithms
-- [Filter Pipeline Configuration](../../research/pattern-matching.md#filter-pipeline)
+- [Filter Pipeline Configuration](../filter-pipeline-guide.md)

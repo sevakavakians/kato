@@ -144,6 +144,7 @@ the resolved defaults a session reports when you set nothing.
 | `use_token_matching` | `True` | Token-level (exact difflib parity) vs character-level. It selects the algorithm only; character-level matching belongs on a node with `sort_symbols` false. |
 | `fuzzy_token_threshold` | `0.0` | `0.0` disables fuzzy token matching. |
 | `rank_sort_algo` | `'potential'` | Prediction ranking metric. |
+| `potential_weights` | the fitted weights | Eleven finite numbers, the weights of `potential`'s terms. `null` restores the default. |
 | `process_predictions` | `True` | |
 | `return_vector_search_results` | `False` | Adds request-local vector search diagnostics to an observation's response. |
 | `filter_pipeline` | `[]` | Ordered filter names from `minhash`, `jaccard`, `bloom`, `rapidfuzz`. |

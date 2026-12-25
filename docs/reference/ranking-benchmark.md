@@ -255,7 +255,7 @@ Accuracy is the share of all queries the top prediction gets right, precision th
 
 ### Data `potential` Never Saw
 
-The weights of `potential` are constants fitted once. This is the test of whether they carry over: on each public data set, `potential` against the best of the other 19 keys on that data set, on the same queries. The other key is chosen after the fact, which favours it.
+The default weights of `potential` were fitted once. This is the test of whether they carry over: on each public data set, `potential` against the best of the other 19 keys on that data set, on the same queries. The other key is chosen after the fact, which favours it.
 
 ![potential against the best other key on each data set](ranking-benchmark/transfer.svg)
 

@@ -422,7 +422,7 @@ See [Architecture](docs/developers/architecture.md) for full design details.
 Configuration has three scopes:
 
 - **Server** (environment variables, validated with Pydantic): operational settings only, such as connections, workers, timeouts, logging and the session lifecycle (`SESSION_TTL`, `SESSION_AUTO_EXTEND`).
-- **Session** (set at creation or with `POST /sessions/{id}/config`): how a session learns and predicts, such as `max_pattern_length`, `stm_mode`, `recall_threshold` and `max_predictions`.
+- **Session** (set at creation or with `POST /sessions/{id}/config`): how a session learns and predicts, such as `max_pattern_length`, `stm_mode`, `recall_threshold` and `max_predictions`. `potential_weights` sets the weights of the [ranking score](docs/research/potential-function.md#setting-your-own-weights) for your own data, without changing any learned pattern.
 - **Node** (`POST /sessions/{id}/node-config`, shared by every session of a `node_id`): what the node stores, namely `max_persistence`, `sort_symbols`, `vector_event_mode` and `vector_search_limit`.
 
 ```bash

@@ -208,59 +208,66 @@ for node_id, config in {
 
 ### Basic Workflow
 ```python
-# 1. Create session
-session = await client.create_session()
+# `kato_client` is loaded as shown under python-client.py above.
+# 1. Create a client. It creates its session.
+client = kato_client.KATOClient(node_id="demo", recall_threshold=0.5)
 
-# 2. Configure session (optional)
-await client.update_session_config(session_id, {
-    "recall_threshold": 0.5,
-    "max_predictions": 100,
-    "use_token_matching": True
-})
+# 2. Configure the session (optional)
+client.update_session_config({"max_predictions": 50})
 
-# 3. Observe sequences
-await client.observe(session_id, [
-    ["event1_symbol1", "event1_symbol2"],
-    ["event2_symbol1"]
-])
+# 3. Observe a sequence, one event at a time
+client.observe(strings=["event1_symbol1", "event1_symbol2"])
+client.observe(strings=["event2_symbol1"])
 
-# 4. Trigger learning (needed when MAX_PATTERN_LENGTH = 0, i.e. manual learning)
-await client.auto_learn(session_id)
+# 4. Learn (needed when max_pattern_length is 0, i.e. manual learning)
+client.learn()
 
-# 5. Get predictions
-predictions = await client.get_predictions(session_id)
+# 5. Observe something and get predictions
+client.observe(strings=["event1_symbol1"])
+answer = client.get_predictions()
+print(answer["predictions"], answer["future_potentials"])
 
-# 6. Clean up
-await client.delete_session(session_id)
+# 6. Delete the session. Learned patterns stay.
+client.close()
 ```
 
 ### Multi-Modal Observations
 ```python
-# Include vectors, emotives, and metadata
-await client.observe(
-    session_id=session_id,
-    events=[["hello", "world"]],
-    vectors=[[embedding_vector_768dim]],  # Optional
-    emotives=[[0.8]],  # Optional: -1 to +1
-    metadata=[[{"source": "user", "confidence": 0.95}]]  # Optional
+# One event with strings, a vector, emotives and metadata
+client.observe(
+    strings=["hello", "world"],
+    vectors=[embedding],                    # list of vectors; the first one a node gets sets its dimension
+    emotives={"utility": 0.8},              # any names, any numbers
+    metadata={"source": "user"}
 )
 ```
+
+### Your Own Ranking Weights
+```python
+# Double what a pattern's frequency counts for, in this session only
+weights = client.get_session_config()["potential_weights"]
+weights[-1] *= 2                            # log_frequency is the last of the eleven terms
+client.update_session_config({"potential_weights": weights})
+
+client.update_session_config({"potential_weights": None})     # back to the defaults
+```
+
+What each weight does and how to choose them: [Setting Your Own Weights](../docs/research/potential-function.md#setting-your-own-weights).
 
 ## Common Patterns
 
 ### Pattern Learning Modes
 
 **Manual Learning** (recommended for control):
-```bash
-# Set MAX_PATTERN_LENGTH=0 (default)
-# Call auto_learn() explicitly when ready
-await client.auto_learn(session_id)
+```python
+client = kato_client.KATOClient(node_id="demo", max_pattern_length=0)     # the default
+client.learn()                              # call it when the sequence is complete
 ```
 
 **Auto Learning** (for streaming use cases):
-```bash
-# Set MAX_PATTERN_LENGTH=5 (or desired trigger length)
-# Learning happens automatically when STM reaches threshold
+```python
+# KATO learns by itself each time the STM holds five events
+client = kato_client.KATOClient(node_id="demo", max_pattern_length=5, stm_mode="ROLLING")
 ```
 
 ### Session Management
@@ -268,27 +275,27 @@ await client.auto_learn(session_id)
 **Session TTL**:
 - Default: 3600 seconds (1 hour)
 - Auto-extends on API access if `SESSION_AUTO_EXTEND=true`
-- Manually extend: `await client.extend_session_ttl(session_id, ttl_seconds)`
+- Manually extend: `client.extend_session(ttl_seconds)`
 
 **Session Isolation**:
 - Each session has isolated STM (short-term memory)
-- Sessions share LTM (long-term memory) within same `processor_id`/`kb_id`
+- Sessions share LTM (long-term memory) within the same `node_id`
 
 ## Troubleshooting
 
 ### Common Issues
 
 1. **Connection Refused**
-   - Ensure services are running: `./start.sh`
-   - Check logs: `docker-compose logs kato`
+   - Ensure services are running: `./start.sh start`
+   - Check logs: `docker compose logs kato`
 
 2. **Session Not Found**
    - Check session TTL hasn't expired
    - Enable auto-extension: `SESSION_AUTO_EXTEND=true`
 
 3. **No Predictions Returned**
-   - Ensure patterns are learned: call `auto_learn()` if manual mode
-   - Check STM has minimum 2 events
+   - Ensure patterns are learned: call `learn()` in manual mode
+   - Check that the STM holds at least one string
    - Lower `recall_threshold` if too restrictive
 
 4. **Slow Performance**

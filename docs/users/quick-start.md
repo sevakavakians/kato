@@ -302,7 +302,7 @@ docker compose build --no-cache kato
 ## Next Steps
 
 - **Important**: Read [Database Persistence Guide](database-persistence.md) to understand data persistence
-- Read [Core Concepts](CONCEPTS.md) to understand KATO's behavior
+- Read [Core Concepts](concepts.md) to understand KATO's behavior
 - Explore the [API Reference](api-reference.md) for all endpoints
 - See [Configuration Guide](../operations/configuration.md) for parameters
 

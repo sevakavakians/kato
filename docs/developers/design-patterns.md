@@ -181,13 +181,15 @@ FilterPipelineExecutor.register_filter('rapidfuzz', RapidFuzzFilter)
 A session's `filter_pipeline` lists the stages in order;
 `FilterPipelineExecutor.execute_pipeline()` runs them. The default is `[]`.
 
-Two other per-session choices are plain parameters rather than classes:
+Three other per-session choices are plain parameters rather than classes:
 - `use_token_matching` selects the similarity inside
   `InformationExtractor.extract_prediction_info()`: difflib's matching blocks
   (token-level) or `fuzz.ratio` of the joined strings (character-level).
 - `rank_sort_algo` names the field that
   `rank_predictions(predictions, metric, limit)` sorts on (`potential` by
   default).
+- `potential_weights` replaces the weights that `score_ensemble()` gives the
+  eleven terms of `potential`.
 
 **Benefits**:
 - A filter stage is added by subclassing `PatternFilter` and registering it

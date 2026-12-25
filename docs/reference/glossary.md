@@ -122,7 +122,7 @@ Overall pattern similarity score (0.0 to 1.0) computed using sequence matching a
 A measure of pattern cohesion, calculated as the number of matching blocks minus 1. Can be -1 in edge cases, indicating no matches.
 
 ### Potential
-The default metric for ranking predictions: a weighted sum of eleven terms that describe the match, with fixed weights.
+The default metric for ranking predictions: a weighted sum of eleven terms that describe the match. The weights have fitted defaults, and a session can replace them with `potential_weights`.
 ```
 potential = Σ weight × term
 ```

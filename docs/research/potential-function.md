@@ -4,20 +4,21 @@
 1. [Overview](#overview)
 2. [Potential Function Definition](#potential-function-definition)
 3. [The Eleven Terms](#the-eleven-terms)
-4. [How the Weights Were Fitted](#how-the-weights-were-fitted)
-5. [Mathematical Properties](#mathematical-properties)
-6. [Worked Example](#worked-example)
-7. [From Potential to Probabilities](#from-potential-to-probabilities)
-8. [Measured Accuracy](#measured-accuracy)
-9. [Alternative Ranking Functions](#alternative-ranking-functions)
-10. [Comparison to Other Approaches](#comparison-to-other-approaches)
-11. [References](#references)
+4. [How the Default Weights Were Fitted](#how-the-default-weights-were-fitted)
+5. [Setting Your Own Weights](#setting-your-own-weights)
+6. [Mathematical Properties](#mathematical-properties)
+7. [Worked Example](#worked-example)
+8. [From Potential to Probabilities](#from-potential-to-probabilities)
+9. [Measured Accuracy](#measured-accuracy)
+10. [Alternative Ranking Functions](#alternative-ranking-functions)
+11. [Comparison to Other Approaches](#comparison-to-other-approaches)
+12. [References](#references)
 
 ## Overview
 
 The **potential function** is KATO's default score for ranking predictions. Every candidate pattern gets one number, and the candidates are returned highest first.
 
-`potential` answers one question: of the patterns that match the short-term memory (STM), which is most likely to continue it? It is a weighted sum of eleven terms. Each term is computed from the prediction's own fields and the node's counts, and each weight is a constant.
+`potential` answers one question: of the patterns that match the short-term memory (STM), which is most likely to continue it? It is a weighted sum of eleven terms. Each term is computed from the prediction's own fields and the node's counts. The weights have fitted defaults, and a session can replace them with its own.
 
 ### Purpose
 
@@ -35,7 +36,7 @@ potential = Σ weight × term        over the eleven terms below
 
 ### Terms and Weights
 
-| Term | Weight | What it measures |
+| Term | Default weight | What it measures |
 |------|--------|------------------|
 | `cosine_idf_present` | +6.037962738972206 | Cosine between the STM and `present` as bags of symbols, rare symbols counting more |
 | `last_event_matched` | +2.7551983021381603 | 1 if the newest STM event has a matched symbol, else 0 |
@@ -49,11 +50,11 @@ potential = Σ weight × term        over the eleven terms below
 | `recency_09` | +0.0632088710855439 | As `recency_07`, with 0.9 |
 | `last_event_share` | +0.022364665110185304 | Matched share of the newest STM event's symbols |
 
-The weights are held in `kato/informatics/prediction_metrics.py` as `POTENTIAL_WEIGHTS`. In the same module, `potential_terms()` returns the eleven term values of a prediction and `potential()` adds them up.
+The default weights are held in `kato/informatics/prediction_metrics.py` as `POTENTIAL_WEIGHTS`. In the same module, `potential_terms()` returns the eleven term values of a prediction and `potential()` adds them up.
 
 ### A Session's Own Weights
 
-A session can replace the fitted weights with its own: `potential_weights` in its configuration (`POST /sessions` or `POST /sessions/{session_id}/config`) is a list of eleven finite numbers, one per term, in this order: `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency`. Anything else is a 400 naming the key; `null` restores the fitted weights, which `GET /sessions/{session_id}/config` shows when the session has none of its own. The weights apply to that session's predictions only: other sessions of the node keep theirs.
+A session can replace the fitted weights with its own: `potential_weights` in its configuration (`POST /sessions` or `POST /sessions/{session_id}/config`) is a list of eleven finite numbers, one per term, in this order: `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency`. Anything else is a 400 naming the key; `null` restores the fitted weights, which `GET /sessions/{session_id}/config` shows when the session has none of its own. The weights apply to that session's predictions only: other sessions of the node keep theirs, and no learned pattern changes. [Setting Your Own Weights](#setting-your-own-weights) says when to do this and how to choose them.
 
 Because `future_potentials`, `ends_here` and `predictive_information` are computed from `e^potential` over the candidates, a session's weights shape them too. The Bayesian scores (`bayesian_prior`, `bayesian_likelihood`, `good_odds`, `bayesian_posterior`, `chance_posterior`) do not use `potential` and do not change. The measured accuracy and the properties below are those of the fitted weights; weights of other signs can, for example, reward extras.
 
@@ -61,11 +62,11 @@ Because `future_potentials`, `ends_here` and `predictive_information` are comput
 
 `potential` has no fixed scale. What carries meaning is the difference between two candidates of the same STM: `future_potentials` weights each candidate by `e^potential`, so a difference of 1.0 is a factor of `e` in a candidate's say about the next event, and a difference of 5 is a factor of about 150.
 
-For orientation: an STM of two one-symbol events that exactly matches the first two events of a pattern learned once scores 16.10. Every doubling of the frequency adds 0.47.
+For orientation, with the default weights: an STM of two one-symbol events that exactly matches the first two events of a pattern learned once scores 16.10. Every doubling of the frequency adds 0.47.
 
 ## The Eleven Terms
 
-The terms fall into seven groups. Each group answers one question about the match.
+The terms fall into seven groups. Each group answers one question about the match. Statements about the size or sign of a weight are about the default weights.
 
 ### Do the observation and the pattern agree on rare symbols?
 
@@ -75,7 +76,7 @@ A symbol that half the node's patterns hold says little about which pattern is o
 
 The cosine is 1.0 when the STM and `present` hold the same symbols in the same numbers. It falls with every symbol on one side that the other lacks, and falls faster when that symbol is rare.
 
-It carries the largest weight. Weight is not importance, though: see the ablation under [How the Weights Were Fitted](#how-the-weights-were-fitted).
+It carries the largest weight. Weight is not importance, though: see the ablation under [How the Default Weights Were Fitted](#how-the-default-weights-were-fitted).
 
 ### Is the newest event explained?
 
@@ -117,9 +118,9 @@ The two terms together give a penalty that is steep for the first break and clos
 
 A pattern learned 500 times is a better bet than one learned once, when both match equally well. The logarithm keeps frequency from drowning the match: the step from 1 learn to 2 is worth as much as the step from 100 to 200.
 
-## How the Weights Were Fitted
+## How the Default Weights Were Fitted
 
-The weights are constants. They were fitted once, offline, and are part of the code. Nothing is fitted when a node learns or predicts, and no random seed is involved anywhere.
+The default weights are constants. They were fitted once, offline, and are part of the code. They apply to every session that sets no `potential_weights`. Nothing is fitted when a node learns or predicts, and no random seed is involved anywhere.
 
 1. **Objective.** For one STM, a softmax of the score over the candidates gives each candidate a probability. The weights maximise the probability that falls on the candidates whose next event is the event that actually followed. This is the listwise approach to learning to rank (Cao et al. 2007).
 2. **Data.** 3,096 fitting queries drawn from 55 data sets of four kinds, each kind weighing the same: generated sequence libraries, system logs (HDFS), click streams (MSNBC) and text (WikiText-2). A query is the opening of a held-out sequence together with the event that followed it.
@@ -134,6 +135,101 @@ Two results say how far the weights can be trusted on new data:
 
 **The tradeoff.** A fitted weight has no derivation. `+2.755` for `last_event_matched` is the value that worked best on the fitting data, and that is all that can be said for it. Where every term of a score must follow from stated assumptions, rank by `good_odds` instead: it has one constant, a closed form in bits, and it is 1.4 points behind `potential` on the mean of the four kinds of data.
 
+## Setting Your Own Weights
+
+The defaults were fitted to carry over from one kind of data to another. A session replaces them when its data needs another balance between the terms.
+
+```bash
+# Two sessions on one node: the first keeps the defaults, the second counts frequency more
+curl -X POST http://localhost:8000/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"node_id": "my_node"}'
+
+curl -X POST http://localhost:8000/sessions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "node_id": "my_node",
+    "config": {
+      "potential_weights": [0.5844, -0.7702, 0.3874, 2.7552, 0.0224, 1.7897,
+                            0.0632, 0.9477, 6.0380, 2.2051, 1.0]
+    }
+  }'
+```
+
+Both sessions read the same learned patterns, so the two sets of weights can be compared on the same knowledge base.
+
+### What Changes and What Does Not
+
+| Follows the session's weights | Does not |
+|---|---|
+| `potential`, and the order of the predictions when `rank_sort_algo` is `potential` (the default) | The learned patterns, and which of them are candidates: that is `recall_threshold` |
+| `future_potentials` and `ends_here`, whatever `rank_sort_algo` is | `good_odds`, `bayesian_prior`, `bayesian_likelihood`, `bayesian_posterior` and `chance_posterior` |
+| `predictive_information` | Every other field of a prediction, and every other session |
+
+A change takes effect at the next `GET /sessions/{session_id}/predictions`. The STM does not have to be observed again.
+
+### Scale Is a Setting Too
+
+Multiplying all eleven weights by the same positive number leaves the ranking as it is and changes `future_potentials`. Dividing them by `T` gives each candidate the weight `e^(potential / T)`, which is a softmax at temperature `T`:
+
+- `T` above 1 spreads the probability over more candidates. This can help where almost every pattern was learned once and, with the default weights, one or two candidates decide the answer.
+- `T` below 1 concentrates it on the best candidates.
+- Eleven zeros give every candidate the same weight, and the ranking falls back to pattern names.
+
+There is no sampling at any scale: the same request gives the same probabilities.
+
+In the [Worked Example](#worked-example), dividing the default weights by 6 changes `checkout`, `logout` and `reset_password` from 0.586, 0.414 and 0.0001 to 0.462, 0.436 and 0.102. The order of the predictions is the same.
+
+### Reading the Terms of a Prediction
+
+A prediction carries its `potential`, not the eleven values behind it. A session whose weights are 1 for one term and 0 for the others returns that term as `potential`, so eleven reads give them all:
+
+```python
+import requests
+
+KATO = "http://localhost:8000"
+TERMS = ["snr", "fragmentation", "inverse_fragmentation", "last_event_matched", "last_event_share",
+         "recency_07", "recency_09", "tversky", "cosine_idf_present", "evidence_to_end", "log_frequency"]
+
+def configure(session_id, **config):
+    requests.post(f"{KATO}/sessions/{session_id}/config", json={"config": config}).raise_for_status()
+
+def read_terms(session_id):
+    """{pattern name: {term: value}} for every candidate of the session's current STM."""
+    terms = {}
+    for k, term in enumerate(TERMS):
+        configure(session_id, max_predictions=10000,
+                  potential_weights=[1.0 if i == k else 0.0 for i in range(len(TERMS))])
+        answer = requests.get(f"{KATO}/sessions/{session_id}/predictions").json()
+        for prediction in answer["predictions"]:
+            terms.setdefault(prediction["name"], {})[term] = prediction["potential"]
+    configure(session_id, potential_weights=None)      # back to the default weights
+    return terms
+```
+
+`max_predictions` is at its maximum so that every candidate is returned. A node with more candidates than that returns only the highest of each term. Code that imports KATO can call `potential_terms()` instead.
+
+### Choosing Weights
+
+KATO has no endpoint that fits weights. The application chooses them and sends them. To fit them to your data, follow the steps the defaults came from:
+
+1. **Hold sequences back.** Keep some that the node never learns. Each gives queries: its opening is the STM, and the event that followed is the answer.
+2. **Read the terms** of every candidate for each query.
+3. **Fit** the eleven weights so that the softmax over the candidates puts as much probability as possible on those whose next event is the answer. Start from the default weights.
+4. **Keep the signs** of the defaults unless you have a reason not to. They are what makes fewer missing symbols, fewer extras, fewer blocks and a higher frequency never lower a score.
+5. **Compare with the defaults on queries used for nothing else.** Keep the new weights only if they are ahead there. The defaults transfer well, so on many data sets the gain is small or absent.
+
+Fit again when what the node has learned changes a lot: `log_frequency` and `cosine_idf_present` are computed from the node's counts.
+
+### Data Observed in a Single Event
+
+When the STM holds one event, as with a table row, four terms lose their separate meaning:
+
+- `last_event_matched` is 1 for every candidate, so its weight changes nothing in the ranking or in `future_potentials`.
+- `recency_07` and `recency_09` both equal the number of matched symbols, and `last_event_share` is that number over the size of the event. Only their combined weight matters, so a fit cannot tell them apart.
+
+Fit those terms on sequences, or fit one of the three and set the others to 0.
+
 ## Mathematical Properties
 
 ### Independence from the other candidates
@@ -146,7 +242,7 @@ No term has the length of the whole pattern in a denominator. A pattern of 100 e
 
 ### Direction, for candidates of one STM
 
-Among the candidates of one STM, a candidate with fewer extras, fewer missing symbols, fewer blocks or a higher frequency, and otherwise the same, never scores lower. The signs of the weights guarantee it.
+Among the candidates of one STM, a candidate with fewer extras, fewer missing symbols, fewer blocks or a higher frequency, and otherwise the same, never scores lower. The signs of the default weights guarantee it. A session's own weights keep the property as long as `fragmentation` is not positive and the other ten are not negative.
 
 ### A limit: scores of different STMs
 
@@ -160,11 +256,11 @@ There are none. `recency_07` and `log_frequency` grow with the STM and with the 
 
 ### Determinism
 
-The eleven products are added in a fixed order, with plain floating-point addition. The same prediction and the same node counts give the same bits.
+The eleven products are added in a fixed order, with plain floating-point addition. The same prediction, the same node counts and the same weights give the same bits.
 
 ## Worked Example
 
-A node has learned three patterns, one symbol per event:
+This example uses the default weights. A node has learned three patterns, one symbol per event:
 
 | Pattern | Times learned |
 |---|---|
@@ -207,18 +303,18 @@ P(E | STM) = Σ e^potential over the candidates whose next event is E
              / Σ e^potential over every candidate
 ```
 
-This is the softmax the weights were fitted under, summed over the candidates that agree on the next event. In the example the three weights, relative to the best, are 1, `e^-0.347` = 0.707 and `e^-9.091` = 0.0001, which gives `checkout` 0.586, `logout` 0.414 and `reset_password` 0.0001.
+This is the softmax the default weights were fitted under, summed over the candidates that agree on the next event. In the example the three weights, relative to the best, are 1, `e^-0.347` = 0.707 and `e^-9.091` = 0.0001, which gives `checkout` 0.586, `logout` 0.414 and `reset_password` 0.0001.
 
 A candidate whose `future` is empty ends where the observation ends. It proposes no next event, and its share of the weight is returned as `ends_here`, the probability that nothing follows. With the probabilities of `future_potentials` it adds up to 1.
 
-This matches how the weights were fitted. The softmax of the fitting objective ran over every candidate of a query, and a candidate with no future was one of the answers it could put weight on. Two things follow from the data the fit saw:
+This matches how the default weights were fitted. The softmax of the fitting objective ran over every candidate of a query, and a candidate with no future was one of the answers it could put weight on. Two things follow from the data the fit saw:
 
 1. An event followed every fitting query, so a pattern that had ended was always a wrong answer there.
 2. None of the eleven terms reads `future`, so the fit had no term with which to mark a pattern down for having ended. It could only do so through what ended patterns tend to have in common.
 
 ## Measured Accuracy
 
-Next-event prediction at `recall_threshold` 0.1. A query is the opening of a held-out sequence, and an answer is right when the predicted next event equals the event that followed. The four kinds of data are generated sequence libraries (39 data sets), HDFS system logs (6), MSNBC click streams (2) and WikiText-2 text (10); the mean gives each kind the same weight.
+These figures are for the default weights. Next-event prediction at `recall_threshold` 0.1. A query is the opening of a held-out sequence, and an answer is right when the predicted next event equals the event that followed. The four kinds of data are generated sequence libraries (39 data sets), HDFS system logs (6), MSNBC click streams (2) and WikiText-2 text (10); the mean gives each kind the same weight.
 
 | Share of queries answered right | Mean | Generated | HDFS logs | MSNBC clicks | WikiText-2 text |
 |---|---|---|---|---|---|
@@ -272,7 +368,7 @@ rank_sort_algo = "similarity"
 
 ### Re-ranking in the Application
 
-`potential` is not configurable: the weights are constants. An application that needs another tradeoff can sort the returned predictions by its own function of their fields.
+`potential_weights` changes the balance between the eleven terms. It cannot bring in anything the terms do not read, such as a pattern's emotives or metadata. An application that needs those can sort the returned predictions by its own function of their fields.
 
 ```python
 def utility_first(prediction):
@@ -300,11 +396,11 @@ Frequency alone ignores the observation beyond the recall threshold. It works wh
 
 ### vs. a Neural Network's Confidence
 
-A network's softmax output is a function of all its weights, and the path from input to score cannot be read off. `potential` is a sum of eleven named terms. For any prediction the terms can be printed, multiplied by the published weights and added by hand, and the same inputs give the same score on every run.
+A network's softmax output is a function of all its weights, and the path from input to score cannot be read off. `potential` is a sum of eleven named terms. For any prediction the terms can be printed, multiplied by the session's weights and added by hand, and the same inputs give the same score on every run.
 
 ## References
 
-- Z. Cao, T. Qin, T.-Y. Liu, M.-F. Tsai and H. Li, "Learning to Rank: From Pairwise Approach to Listwise Approach", *Proceedings of the 24th International Conference on Machine Learning*, 2007 ([doi:10.1145/1273496.1273513](https://doi.org/10.1145/1273496.1273513)). The objective the weights were fitted under.
+- Z. Cao, T. Qin, T.-Y. Liu, M.-F. Tsai and H. Li, "Learning to Rank: From Pairwise Approach to Listwise Approach", *Proceedings of the 24th International Conference on Machine Learning*, 2007 ([doi:10.1145/1273496.1273513](https://doi.org/10.1145/1273496.1273513)). The objective the default weights were fitted under.
 - A. Tversky, "Features of Similarity", *Psychological Review* 84(4), 1977 ([doi:10.1037/0033-295X.84.4.327](https://doi.org/10.1037/0033-295X.84.4.327)). The index behind the `tversky` term.
 - K. Spärck Jones, "A Statistical Interpretation of Term Specificity and Its Application in Retrieval", *Journal of Documentation* 28(1), 1972 ([doi:10.1108/eb026526](https://doi.org/10.1108/eb026526)). Inverse document frequency.
 

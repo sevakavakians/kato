@@ -303,13 +303,13 @@ watch -n 5 'docker stats kato --no-stream'
 **Diagnosis**:
 ```bash
 # Check session count
-redis-cli KEYS "session:*" | wc -l
+curl http://localhost:8000/sessions/count
 
 # Check session sizes
 redis-cli --bigkeys
 
-# Check expired sessions
-redis-cli KEYS "session:*" | while read key; do
+# Check for sessions without a TTL (there should be none)
+redis-cli --scan --pattern "kato:session:session-*" | while read key; do
   ttl=$(redis-cli TTL "$key")
   if [ $ttl -eq -1 ]; then
     echo "$key has no TTL"
@@ -319,30 +319,15 @@ done
 
 **Solution**:
 ```bash
-# Enable session cleanup
+# Shorten how long an idle session is kept
 SESSION_TTL=3600  # 1 hour
-SESSION_AUTO_EXTEND=true  # Extend active sessions
+SESSION_AUTO_EXTEND=true  # Extend sessions in use
 
-# Add cleanup cron job
-*/15 * * * * curl -X POST http://localhost:8000/admin/cleanup-sessions
-
-# Manual cleanup
-redis-cli KEYS "session:*" | xargs redis-cli DEL
+# Delete a session as soon as it is finished with
+curl -X DELETE http://localhost:8000/sessions/{session_id}
 ```
 
-**Implement cleanup endpoint** (`kato/api/endpoints/admin.py`):
-```python
-@app.post("/admin/cleanup-sessions")
-async def cleanup_sessions():
-    """Remove expired sessions."""
-    count = 0
-    for key in await redis.keys("session:*"):
-        ttl = await redis.ttl(key)
-        if ttl == -1 or ttl <= 0:
-            await redis.delete(key)
-            count += 1
-    return {"deleted": count}
-```
+Redis removes a session when its TTL passes, so no cleanup job is needed.
 
 #### 2. Large STM Accumulation
 
@@ -488,12 +473,15 @@ time curl -X POST http://localhost:6333/collections/vectors_kato-1/points/search
 #### 1. Too Many Vectors
 
 ```bash
-# Implement vector deduplication
-curl -X POST http://localhost:8000/admin/deduplicate-vectors
-
-# Remove old vectors
-curl -X POST http://localhost:8000/admin/cleanup-vectors?days=90
+# Retire patterns the node no longer needs, then purge them
+curl -X POST http://localhost:8000/sessions/{session_id}/patterns/retire \
+  -H "Content-Type: application/json" -d '{"pattern_ids": ["<pattern name>"]}'
+curl -X POST http://localhost:8000/sessions/{session_id}/patterns/purge \
+  -H "Content-Type: application/json" -d '{"pattern_ids": ["<pattern name>"]}'
 ```
+
+A purge deletes a pattern's vectors from Qdrant unless another pattern still uses
+them. Equal vectors are stored once, because a vector's name is a hash of its values.
 
 #### 2. Unoptimized HNSW Parameters
 

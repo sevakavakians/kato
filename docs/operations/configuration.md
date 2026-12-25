@@ -266,6 +266,15 @@ vectors in its Qdrant collection and matches them by nearest-neighbour search.
   - Different metrics optimize for different use cases (match quality vs predictive power vs frequency)
   - What each metric measures and how it performs as a ranking key: [Prediction Object Reference](../reference/prediction-object.md#metrics-at-a-glance)
 
+### potential_weights
+- **Type**: List of eleven finite numbers
+- **Default**: unset (the fitted weights)
+- **Description**: The weights of the eleven terms of `potential`, for this session. They also shape `future_potentials`, `ends_here` and `predictive_information`, whatever `rank_sort_algo` is
+- **Notes**:
+  - Can be changed at runtime via `/sessions/{session_id}/config`; `null` restores the fitted weights
+  - Changes no learned pattern and no other session of the node
+  - Order of the terms and valid values: [Session Configuration](../reference/session-configuration.md#potential-weights). How to choose weights: [Setting Your Own Weights](../research/potential-function.md#setting-your-own-weights)
+
 ## Node Configuration
 
 What a node stores, set through any of its sessions with
@@ -570,6 +579,7 @@ Configuration can be updated at runtime using session-based endpoints:
 - `stm_mode` - Short-term memory mode (CLEAR/ROLLING)
 - `process_predictions` - Enable/disable prediction processing
 - `rank_sort_algo` - Prediction ranking metric
+- `potential_weights` - Weights of the eleven terms of `potential`
 - `use_token_matching` - Pattern matching mode (token vs character level)
 - `fuzzy_token_threshold` - Fuzzy token matching threshold
 - `affinity_emotive` - Emotive used for affinity-weighted matching (session-only; there is no `AFFINITY_EMOTIVE` environment variable)

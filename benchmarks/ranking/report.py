@@ -848,7 +848,7 @@ Accuracy is the share of all queries the top prediction gets right, precision th
     if transfer_rows(run):
         parts.append(f"""### Data `potential` Never Saw
 
-The weights of `potential` are constants fitted once. This is the test of whether they carry over: on each public data set, `potential` against the best of the other {len(run['keys']) - 1} keys on that data set, on the same queries. The other key is chosen after the fact, which favours it.
+The default weights of `potential` were fitted once. This is the test of whether they carry over: on each public data set, `potential` against the best of the other {len(run['keys']) - 1} keys on that data set, on the same queries. The other key is chosen after the fact, which favours it.
 
 {image('transfer', 'potential against the best other key on each data set')}
 {table_transfer(run)}""")
@@ -1231,7 +1231,7 @@ def build_html(run: dict) -> str:
     if transfer_rows(run):
         body.append(f"""
 <h2>Data <code>potential</code> never saw</h2>
-<p>The weights of <code>potential</code> are constants fitted once. On each public data set: <code>potential</code> against the best of the other {len(run['keys']) - 1} keys on that data set, on the same queries, at <code>recall_threshold</code> {stats.GUIDE_THRESHOLD}. The other key is chosen after the fact, which favours it. The settings above do not apply here.</p>
+<p>The default weights of <code>potential</code> were fitted once. On each public data set: <code>potential</code> against the best of the other {len(run['keys']) - 1} keys on that data set, on the same queries, at <code>recall_threshold</code> {stats.GUIDE_THRESHOLD}. The other key is chosen after the fact, which favours it. The settings above do not apply here.</p>
 {figure(chart_transfer(run, False))}
 {section_table(table_transfer(run))}
 """)

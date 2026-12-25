@@ -19,6 +19,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `error.context.persisted`) is raised too, instead of being sent again on a
   new session, which learned it twice. The client is version 5.0.1.
 
+### Documentation
+- **The docs describe `potential`'s weights as a session setting everywhere.**
+  Several pages still said the weights were fixed, and
+  `docs/research/potential-function.md` said `potential` was not configurable.
+  They now say which weights are defaults and what `potential_weights` changes.
+  The page has a new section, "Setting Your Own Weights": what follows the
+  weights and what does not, how their scale sets the spread of
+  `future_potentials`, how to read the eleven terms of a prediction, how to fit
+  weights to your own data, and which terms coincide when the STM holds a single
+  event. The user, operations, API and developer pages list the setting.
+- **Prediction examples show the `metadata` field.**
+- **Examples and commands that could not work are corrected:** the workflow
+  snippets in `examples/README.md` called async methods the client does not
+  have; the performance guide used endpoints without a session; the
+  performance-issues page called `/admin` endpoints KATO does not serve and
+  Redis key patterns it does not use; the FAQ named a route that does not exist.
+  Four broken links are fixed.
+
 ## [9.0.0] - 2026-12-23
 
 ### Changed (BREAKING)

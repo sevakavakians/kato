@@ -370,8 +370,8 @@ Two requests predict, and both end in `PatternProcessor.predictPattern()`
 Both flatten the STM into `state` (`list(chain(*stm))`) and call
 `_predict_with_config(state, stm_events, config)`. It resolves the session's
 `PredictionSettings` (`_prediction_settings(config)`: the session's
-`PatternSearcher`, `max_predictions`, `rank_sort_algo`, `use_token_matching`,
-`persistence`) and awaits `predictPattern(state, stm_events=..., settings=...)`.
+`PatternSearcher`, `max_predictions`, `rank_sort_algo`, `potential_weights`,
+`use_token_matching`, `persistence`) and awaits `predictPattern(state, stm_events=..., settings=...)`.
 `predictPattern()` runs `_drain_then_predict()` on a thread (`run_in_thread`).
 It makes recently learned rows queryable
 (`clickhouse_writer.ensure_visible(..., flush_client_buffer=False)`, which gives
@@ -504,12 +504,13 @@ candidate selection:
 
 1. `_attach_frequencies(causal_patterns)`: every candidate's frequency, from
    `{kb_id}:frequency:{name}` in Redis (`MGET`, 5000 names at a time).
-2. `score_ensemble(causal_patterns, observation, node)`
+2. `score_ensemble(causal_patterns, observation, node, potential_weights)`
    (`informatics/prediction_metrics.py`) sets `bayesian_prior`,
    `bayesian_likelihood`, `good_odds`, `potential`, `bayesian_posterior` and
    `predictive_information` on every candidate, and returns
    `future_potentials`, `chance_posterior` and `ends_here`. `potential` is a
-   weighted sum of eleven terms (`potential()`).
+   weighted sum of eleven terms (`potential()`), with the session's
+   `potential_weights` or, when it set none, `POTENTIAL_WEIGHTS`.
 3. `rank_predictions(predictions, settings.rank_sort_algo,
    settings.max_predictions)` (`representations/prediction.py`) sorts on the
    ranking key, then the pattern name, and cuts to `max_predictions`.

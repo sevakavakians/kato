@@ -16,7 +16,7 @@ This document provides file-by-file, line-by-line guidance for completing the st
 6. [Phase 1.6: Update observation_processor.py](#phase-16-update-observation_processorpy)
 7. [Phase 1.7: Update pattern_operations.py](#phase-17-update-pattern_operationspy)
 8. [Phase 1.8: Update Session Endpoints](#phase-18-update-session-endpoints)
-9. [Phase 1.9-1.10: Remove Processor Locks](#phase-19-110-remove-processor-locks)
+9. [Phase 1.9-1.10: Remove Processor Locks](#phase-19-remove-processor-locks-from-processor_managerpy)
 
 ---
 

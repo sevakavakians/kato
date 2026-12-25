@@ -224,6 +224,7 @@ The example is a node that has learned `login, browse, checkout` five times, `lo
       "event_cohesion": 1.0,
       "onset_alignment": 1.0,
       "emotives": {},
+      "metadata": {},
       "potential": 17.1968,
       "good_odds": 2.3439,
       "bayesian_prior": 0.5,
@@ -560,6 +561,7 @@ This enables continuous learning where every new observation after reaching 3 ev
 - `max_pattern_length`: Auto-learn threshold (0 = manual only)
 - `stm_mode`: Short-term memory mode ('CLEAR' or 'ROLLING')
 - `rank_sort_algo`: Prediction ranking metric. Any numeric metric of a prediction: 'potential' (default), 'good_odds', 'similarity', 'evidence', 'confidence', 'snr', 'fragmentation', 'frequency', 'bayesian_posterior', 'bayesian_prior', 'bayesian_likelihood', 'predictive_information', 'confluence', 'entropy', 'normalized_entropy', 'global_normalized_entropy', 'tfidf_score', 'itfdf_similarity', 'event_cohesion', 'onset_alignment', 'weighted_similarity', 'weighted_evidence', 'weighted_confidence', 'weighted_snr'
+- `potential_weights`: The weights of `potential`'s eleven terms, a list of eleven finite numbers. `null` restores the fitted defaults. Also shapes `future_potentials`, `ends_here` and `predictive_information` (see [Session Configuration](../reference/session-configuration.md#potential-weights))
 - `process_predictions`: Enable/disable prediction processing (true/false)
 - And others (see Configuration guide)
 
@@ -884,8 +886,10 @@ The numbers below are from the example response above: `login` and `browse` obse
 
 Predictions arrive ranked by `potential`, a weighted sum of eleven terms: how alike the observation and the matched part of the pattern are, whether the newest event is explained, how recent the matches are, how much is missing or extra, how broken up the match is, and how often the pattern was learned.
 
-- The first two patterns match identically. They differ only in frequency, which enters as `0.680 * ln(frequency)`: 5 learns against 3 is worth 0.35.
+- The first two patterns match identically. They differ only in frequency, which enters with its default weight as `0.680 * ln(frequency)`: 5 learns against 3 is worth 0.35.
 - The third matches one symbol of two and leaves the newest event unexplained. That costs 9 points.
+
+A session can replace the weights with `potential_weights`; see [Setting Your Own Weights](../research/potential-function.md#setting-your-own-weights).
 
 ### What comes next: `future_potentials`
 

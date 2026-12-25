@@ -49,7 +49,8 @@ The example is a node that has learned three patterns: `login, browse, checkout`
       "weighted_evidence": null,
       "weighted_confidence": null,
       "weighted_snr": null,
-      "emotives": {}
+      "emotives": {},
+      "metadata": {}
     }
   ],
   "future_potentials": [
@@ -354,7 +355,7 @@ kato.update_config({
 
 **How well STM matches the pattern** (0.0 - 1.0).
 
-**Calculation**: Fuzzy string matching or token overlap.
+**Calculation**: with token matching (the default), `2 * matched symbols / (pattern symbols + STM symbols)`. With character-level matching, the fuzzy ratio of the joined strings.
 
 **Values**:
 - **1.0**: Perfect match (all symbols match)
@@ -369,7 +370,7 @@ kato.update_config({
 
 # Pattern: ["coffee", "morning"]
 # STM:     ["coffee", "morning"]  → similarity = 1.0 ✓
-# STM:     ["coffee"]             → similarity = 0.5 ✓
+# STM:     ["coffee"]             → similarity = 0.667 ✓
 # STM:     ["tea"]                → similarity = 0.0 ✗ (filtered)
 ```
 
@@ -379,9 +380,9 @@ kato.update_config({
 
 **Higher = more likely to be the pattern that continues the observation.**
 
-**Formula**: `potential = Σ weight * term`, with fixed weights:
+**Formula**: `potential = Σ weight * term`, with these default weights:
 
-| Term | Weight |
+| Term | Default weight |
 |---|---|
 | Cosine between the STM and `present`, rare symbols counting more | +6.038 |
 | The newest STM event has a matched symbol (1 or 0) | +2.755 |
@@ -396,6 +397,8 @@ kato.update_config({
 | Matched share of the newest STM event | +0.022 |
 
 **Range**: Unbounded. In the example above the two predictions score 14.78 and 14.44; they match alike and differ only in how often each pattern was learned.
+
+**Your own weights**: a session's `potential_weights` replaces the default weights for that session, without changing any learned pattern. It also changes `future_potentials`, `ends_here` and `predictive_information`. See [Setting Your Own Weights](../research/potential-function.md#setting-your-own-weights).
 
 **What it does not depend on**: the other candidates, their order, and `max_predictions`. A long pattern is not penalised for the future it has yet to predict.
 
@@ -677,7 +680,7 @@ curl -X POST http://localhost:8000/sessions \
 **Options**: every numeric metric of a prediction. Predictions are ranked highest value first.
 
 *Core metrics:*
-- **potential** (default): Weighted sum of eleven match terms (recommended)
+- **potential** (default): Weighted sum of eleven match terms (recommended). A session can set its weights with `potential_weights`
 - **good_odds**: Posterior log-odds against chance, in bits
 - **similarity**: Pattern match score
 - **evidence**: Share of the pattern observed
@@ -755,7 +758,7 @@ Two figures come back beside the predictions and describe the whole set of candi
 ]
 ```
 
-Each candidate votes with weight `e^potential`. A candidate that has a `future` votes for its next event; patterns that agree on the next event add up, even when they differ later. A candidate whose pattern has ended votes for `ends_here`. Each sum is divided by the total, so the probabilities and `ends_here` add up to 1.0. It is computed over every candidate, including those `max_predictions` leaves out.
+Each candidate votes with weight `e^potential`, so a session's `potential_weights` changes these probabilities whatever `rank_sort_algo` is. A candidate that has a `future` votes for its next event; patterns that agree on the next event add up, even when they differ later. A candidate whose pattern has ended votes for `ends_here`. Each sum is divided by the total, so the probabilities and `ends_here` add up to 1.0. It is computed over every candidate, including those `max_predictions` leaves out.
 
 **Use Cases**:
 - **Next-event prediction**: `future_potentials[0]['next_event']`

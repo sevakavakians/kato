@@ -89,7 +89,9 @@ Which key to use when, measured on eight kinds of data: [Ranking Benchmark](rank
 
 `potential`, the default ranking key, is a weighted sum of eleven terms with weights fitted once offline. `potential_weights` replaces those weights for the session: a list of eleven finite numbers, one per term, in this order: `snr`, `fragmentation`, `inverse_fragmentation`, `last_event_matched`, `last_event_share`, `recency_07`, `recency_09`, `tversky`, `cosine_idf_present`, `evidence_to_end`, `log_frequency`. Any other value (another length, a string, a boolean, NaN or infinity) is a 400 naming `potential_weights`, on session create and on config update alike. `null` restores the fitted weights, and `GET /sessions/{session_id}/config` shows them when the session has none of its own.
 
-The weights also shape `future_potentials`, `ends_here` and `predictive_information`, which are computed from `e^potential` over the candidates. The terms and the fitted weights are described in [Predictive Potential Function](../research/potential-function.md#a-sessions-own-weights).
+The weights also shape `future_potentials`, `ends_here` and `predictive_information`, which are computed from `e^potential` over the candidates, whatever `rank_sort_algo` is. `good_odds`, the `bayesian_*` fields and `chance_posterior` do not use them. Dividing every weight by the same number above 1 keeps the ranking and spreads `future_potentials` over more candidates.
+
+The terms and the fitted weights are described in [Predictive Potential Function](../research/potential-function.md#terms-and-weights). How to choose weights for your own data is in [Setting Your Own Weights](../research/potential-function.md#setting-your-own-weights).
 
 **Example** (rank on frequency alone):
 ```json

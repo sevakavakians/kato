@@ -65,7 +65,7 @@ A query set has 200 queries; a set of endings has 100 (12 for `bach`, which hold
 
 **Generated data** (`generated.py`) is a library of distinct sequences of 2 to 100 events, each a chain of shared motifs and fresh symbols, with Zipf-distributed symbols and pattern frequencies. The base setting has 1,000 symbols, 3,000 patterns, 5% noise and an STM of 5 events from the middle of a pattern; every other set changes one thing. It is produced by integer arithmetic on a SplitMix64 stream, so the same arguments give the same data on any machine and any Python. KATO itself uses no random numbers.
 
-**The weights of `potential`** were fitted on generated data, system logs, click streams and text. Finance, healthcare, music and computing are kinds of data it never saw; the report gives them their own section.
+**The default weights of `potential`**, which the benchmark uses, were fitted on generated data, system logs, click streams and text. Finance, healthcare, music and computing are kinds of data it never saw; the report gives them their own section.
 
 ## The Public Data Sets
 

@@ -20,7 +20,7 @@ Welcome to the KATO research documentation! This section covers the theoretical 
 ### Metrics & Calculations
 - **[Similarity Metrics](similarity-metrics.md)** - ITFDF, LCS, token vs character
 - **[Entropy Calculations](entropy-calculations.md)** - Normalized entropy
-- **[Potential Function](potential-function.md)** - Prediction ranking: the eleven terms, their weights and how they were fitted
+- **[Potential Function](potential-function.md)** - Prediction ranking: the eleven terms, their default weights, how those were fitted, and how a session sets its own
 - **[Bayesian Framework](bayesian-framework-for-kato.md)** - Good-odds, weight of evidence, the posterior and the chance hypothesis
 
 ### Multi-Modal Processing

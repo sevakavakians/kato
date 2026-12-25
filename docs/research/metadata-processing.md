@@ -700,7 +700,7 @@ metadata = {'session_id': 'abc123', 'user_id': 'user456'}
 **Solution**: This should not happen - check storage operations
 
 - Query pattern storage to verify unique values
-- Check pattern via API: `GET /patterns/{pattern_name}`
+- Check pattern via API: `GET /pattern/{pattern_name}`
 - Expected: Unique values per key
 - If duplicates found, this is a bug
 

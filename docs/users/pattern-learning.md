@@ -385,7 +385,7 @@ Use the session setting `stm_mode` ROLLING to create overlapping patterns.
 # Pattern 2: B C D E F  (the next event fills the window again)
 # Pattern 3: C D E F G
 # Pattern 4: D E F G H
-# After each auto-learn the STM keeps the last MAX_PATTERN_LENGTH - 1 events,
+# After each auto-learn the STM keeps the last max_pattern_length - 1 events,
 # so every new event learns one more window, one event further on.
 ```
 

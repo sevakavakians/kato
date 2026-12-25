@@ -4803,3 +4803,27 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Branch feat/130-example-client-9 (PR #103, merged as 80c100a) deleted on GitHub and locally with the owner's approval. fix/136-no-resend-post still exists; deletion awaits the owner.
 - kato-lm PR #1 (feat/kato-9-client, head 9c87a37): tools/kato_client.py byte-identical to main's examples/python-client.py; held with language-lab PR #10, tutorials PR #10, dashboard PR #1 until the owner deploys 9.0.
 - CI on bb45b6e was running; result not recorded. Still open: items 137, 138, 91; lesson 2 rewrite for 9.0; Function-Tests swap after deploy and kato-lm PR #1 merge.
+
+## 2026-12-23 22:45 EST (DECISION-113: deploy 9.0.0 and run the full suite; plan recorded)
+- Owner request about 22:37 EST: deploy 9.0 to the deployment stack and run the full test suite against it. Recorded as DECISION-113 in DECISIONS.md (plan, pre-flight findings: deployment on 8.1.0, no learned data, stm:global 3.28M entries) and as the Current Task in SESSION_STATE.md. Not started.
+- Files changed: planning-docs/DECISIONS.md, planning-docs/SESSION_STATE.md, planning-docs/project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-23 after 22:55 EST (DECISION-113: steps 1-4 done, step 5 running; items 139-142)
+- Recorded in DECISIONS.md (DECISION-113 progress, steps 1-4 done, step 5 started with no result, step 6 not started), SESSION_STATE.md (Current Task and next action) and SPRINT_BACKLOG.md: new P3 items 139 (stale active-session index), 140 (test_compose_env_97 errors off the isolated stack), 141 (test_websocket_endpoint never fails), 142 (node_config and retired_patterns created on first node open, not at startup), all not started.
+- Files changed: planning-docs/DECISIONS.md, planning-docs/SESSION_STATE.md, planning-docs/SPRINT_BACKLOG.md, planning-docs/project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-23 23:46 EST (DECISION-113 DONE; new item 143)
+- DECISION-113 marked DONE with step 5 (391 passed on the isolated stack with the 9.0.0 image, 38 min 28 s) and step 6 (deployment residue removed in three passes; live-test stack down; make clean-venv and make clean run). Final state: deployment on 9.0.0, healthy, unchanged since the deploy. SESSION_STATE.md Current Task rewritten: next steps are the owner's merges of the held PRs (kato-lm #1, language-lab #10, tutorials #10, dashboard #1), the planning commit, and open items 137-143. New P3 item 143 (store cleanup gaps: merge resets quiet check, node_config rows never removed, unprefixed node ids leave stm:events streams) added to SPRINT_BACKLOG.md, not started.
+- Files changed: planning-docs/DECISIONS.md, planning-docs/SESSION_STATE.md, planning-docs/SPRINT_BACKLOG.md, planning-docs/project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-24 11:10 EST (DECISION-114 recorded; held PRs merged)
+- Added DECISION-114 (IN PROGRESS) to DECISIONS.md above DECISION-113: kato-lm #1 merged as 7dbbff9, kato-language-lab #10 as ea57654, kato-dashboard #1 as 2abe801; kato-tutorials #10 CONFLICTING (stale base 0b29947 vs main a43b8c7), lesson 3 never checked against 9.0, plan recorded. SESSION_STATE.md Current Task rewritten (DECISION-113 state kept below it). SPRINT_BACKLOG.md items 131, 134, 135 marked merged, item 132 marked merge blocked with lesson 3 check in progress.
+- Files changed: planning-docs/DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. DECISION-113 text untouched. No git write commands run.
+
+## 2026-12-24 11:47 EST (DECISION-114 progress; item 133 done; branches deleted)
+- DECISIONS.md: progress added to DECISION-114 (branch deletions 11:45 EST, item 133 done 11:46 EST, kato-tutorials merge 117b666 local, tests 24/24, lessons running). SESSION_STATE.md: Current Task updated. SPRINT_BACKLOG.md: item 133 DONE; one-line branch-deleted notes on items 131, 134, 135.
+- Files changed: planning-docs/DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-24 13:19 EST (DECISION-114 DONE; kato-tutorials #10 merged)
+- DECISIONS.md: DECISION-114 marked DONE 13:19 EST with the result (kato-tutorials #10 merged as f12c83f; lesson 1 to 3 and tests proven on 9.0.0; neighbour-baseline differences explained); Last Updated bumped. SESSION_STATE.md: Current Task update with next steps and owner reminders; Last Updated bumped. SPRINT_BACKLOG.md: item 132 MERGED; items 144 and 145 added (P3, not started). DECISION-113 text untouched.
+- Files changed: planning-docs/DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. No git write commands run.

@@ -4827,3 +4827,11 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-24 13:19 EST (DECISION-114 DONE; kato-tutorials #10 merged)
 - DECISIONS.md: DECISION-114 marked DONE 13:19 EST with the result (kato-tutorials #10 merged as f12c83f; lesson 1 to 3 and tests proven on 9.0.0; neighbour-baseline differences explained); Last Updated bumped. SESSION_STATE.md: Current Task update with next steps and owner reminders; Last Updated bumped. SPRINT_BACKLOG.md: item 132 MERGED; items 144 and 145 added (P3, not started). DECISION-113 text untouched.
 - Files changed: planning-docs/DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-25 14:50 EST (owner's git pull of four client checkouts; items 144, 145 detail)
+- SESSION_STATE.md: Current Task update (fast-forwards: kato-lm d0de522 to 7dbbff9, language-lab c007a6f to ea57654, dashboard 0adc9cb to 2abe801, tutorials 0b29947 to f12c83f; owner's local changes untouched); stale-local-main reminders removed; Last Updated bumped. SPRINT_BACKLOG.md: detail added to items 144 and 145.
+- Files changed: planning-docs/SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-25 20:58 EST (DECISION-115; lesson 3 note route)
+- DECISIONS.md: DECISION-115 added (owner chose a note for lesson 3 like lesson 2's; plan steps 1-6; result: kato-tutorials PR #11, commit 6a65d50, open, awaiting owner merge approval). SPRINT_BACKLOG.md: items 144 (note route, PR #11 pending, closes on merge) and 145 (open, known limitation) updated. SESSION_STATE.md: update paragraph added. Last Updated lines bumped.
+- Files changed: planning-docs/DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. No git write commands run.

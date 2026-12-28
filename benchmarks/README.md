@@ -9,6 +9,7 @@ This directory contains performance benchmarking tools for KATO pattern matching
 1. **test_service_scaling.py** - End-to-end prediction latency over the HTTP API, by corpus size. **Start here when judging a change to the prediction path.**
 2. **bottleneck_runner.py** - In-process timing breakdown of the learn and predict paths
 3. **ranking/** - Which `rank_sort_algo` to use: accuracy of every ranking key over the HTTP API, with a report. **Start here when choosing a ranking key or judging a change to a prediction metric.**
+4. **variation_learning/** - A study, in process: what would change if a learn looked at the node first, and kept a near copy of a stored pattern as a difference from it. KATO has no such feature.
 
 ---
 
@@ -32,6 +33,28 @@ The guide suite's results, measured on a running instance, are in
 It writes only to nodes named `rankbench_...` and clears each afterwards. See
 [ranking/README.md](ranking/README.md) for what it measures, the data sets and
 their licences, and the result files.
+
+---
+
+## Gated learning and variation patterns (a study, in process)
+
+`benchmarks/variation_learning/` studies a possible feature. A learn stores the
+short-term memory as a pattern whatever the node already holds; the harness
+asks which value, read from a prediction of the STM against the node, says that
+a stored pattern already explains it, and what it costs to leave the STM out or
+to keep it as a difference from that pattern. It calls KATO's own matcher and
+scores on a node kept in dicts, so it needs no service and changes nothing in
+`kato/`.
+
+```bash
+python -m benchmarks.variation_learning.run        # about three quarters of an hour on two cores
+python -m benchmarks.variation_learning.report     # notes.md, built from the result files
+```
+
+The reading of the pilot run is in
+[results/variation_learning/pilot/notes.md](results/variation_learning/pilot/notes.md).
+See [variation_learning/README.md](variation_learning/README.md) for what is
+measured and what the harness cannot tell.
 
 ---
 

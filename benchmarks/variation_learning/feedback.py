@@ -1,0 +1,395 @@
+"""A node that learns through a gate, against the node that learns everything.
+
+    python -m benchmarks.variation_learning.feedback OUT.json [--patterns 300] [--noise 5] [--seed N]
+                                                              [--arms a,b,...] [--jobs 2]
+
+One stream of noisy occurrences of a generated library (stream.py), learned in
+order by each arm. Then every arm's node answers the same next-event queries. A
+query is right when the top entry of `future_potentials` is the event that
+followed in the clean library pattern.
+
+    all                        every sequence is its own pattern: KATO as it learns today
+    oracle                     the clean library pattern of each occurrence is learned instead
+    count:<value>:<t>          gate fires -> the sequence is not stored; the chosen pattern is learned once more
+    drop:<value>:<t>           gate fires -> the sequence is not stored and nothing is counted
+    cleanfirst_count:...       as count, on a stream whose first occurrence of each library pattern is the clean one
+    variation:<value>:<t>      gate fires -> the sequence is kept as a variation of the chosen pattern
+
+`<value>` is a gate value of gates.py and `<t>` its threshold: a number up to 1
+for every value but `good_odds`, which is in bits. In a `variation`
+arm the gate is asked against **protos** only: the patterns that are not
+themselves variations. A variation keeps its own name, frequency and share of
+the node's counts, so the node holds exactly what `all` holds and answers as
+`all` does. What changes is how its content could be stored: a variation as a
+delta from its proto (delta.py). For those arms the result also holds
+
+    the size of every variation as a delta, from both alignments, each rebuilt and checked by name
+    the same sizes with another member of the family as the base: first learned, most learned, medoid
+    what a prediction would have to read and match, today and through the protos (selection_report)
+    the ensemble's sums taken family by family, against KATO's flat sums
+
+A result holds counts and no times, so the same arguments give the same file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from collections import Counter
+from multiprocessing import Pool
+
+from benchmarks.variation_learning import delta, gates, stream
+from benchmarks.variation_learning.node import Node
+from kato.filters.recall_bounds import compute_recall_bound
+
+SEED = 20261228
+QUERIES = 400
+RECALL = 0.1
+SELECTION_RECALLS = (0.1, 0.3)
+TWO_LEVEL_QUERIES = 100
+
+ARMS = (
+    'all', 'oracle',
+    'count:evidence_ratio:0.5', 'count:evidence_ratio:0.65', 'count:evidence_ratio:0.8',
+    'count:information_coverage:0.8', 'count:information_coverage:0.9',
+    'count:similarity:0.8', 'count:similarity:0.9',
+    'count:one_minus_chance:0.8', 'count:bayesian_posterior:0.8', 'count:good_odds:32',
+    'count:evidence_ratio_whole:0.65',
+    'drop:evidence_ratio:0.65',
+    'cleanfirst_count:evidence_ratio:0.65',
+    'variation:evidence_ratio:0.5', 'variation:evidence_ratio:0.65', 'variation:evidence_ratio:0.8',
+    'variation:evidence_ratio_whole:0.5', 'variation:evidence_ratio_whole:0.65',
+)
+
+
+def sign_test(gained: int, lost: int) -> float:
+    """Exact two-sided sign test on the queries only one of two nodes gets right."""
+    n = gained + lost
+    if n == 0:
+        return 1.0
+    tail = sum(math.comb(n, i) for i in range(min(gained, lost) + 1)) / 2 ** n
+    return min(1.0, 2 * tail)
+
+
+def top_answer(scores):
+    return scores.future_potentials[0]['next_event'] if scores and scores.future_potentials else None
+
+
+class Learned:
+    """What one arm's learning left: the node, and for a variation arm its families."""
+
+    def __init__(self) -> None:
+        self.node = Node()
+        self.owner: dict[str, str] = {}             # variation name -> proto name
+        self.family: dict[str, list[str]] = {}      # proto name -> its variations, in learn order
+        self.protos: list[str] = []                 # in learn order
+        self.first_source: dict[str, int] = {}      # stored name -> library index that first produced it
+        self.gate_queries = 0
+        self.fires = 0
+        self.fires_to_true_variant = 0
+
+
+def learn_stream(arm: str, made, occurrences) -> Learned:
+    """Learn the stream as `arm` does."""
+    parts = arm.split(':')
+    mode = parts[0]
+    key = parts[1] if len(parts) > 1 else None
+    threshold = float(parts[2]) if len(parts) > 2 else None
+    if mode == 'cleanfirst_count':
+        occurrences, mode = stream.clean_first(made, occurrences), 'count'
+    out = Learned()
+    node = out.node
+    for index, sequence in occurrences:
+        if mode == 'oracle':
+            node.learn([list(event) for event in made.patterns[index]])
+            continue
+        name = node.name_of(sequence)
+        if mode == 'all' or name in node.data:
+            if name not in node.data:
+                out.first_source[name] = index
+                out.protos.append(name)
+            node.learn(sequence)
+            continue
+        out.gate_queries += 1
+        predictions, scores, stats, state = node.predict(
+            sequence, recall=RECALL, names=out.protos if mode == 'variation' else None)
+        target = gates.choose(predictions, scores, stats, state, key, threshold)
+        if target is None:
+            out.first_source[node.learn(sequence)] = index
+            out.protos.append(name)
+            continue
+        out.fires += 1
+        out.fires_to_true_variant += out.first_source[target] == index
+        if mode == 'count':
+            node.relearn(target)
+        elif mode == 'variation':
+            out.first_source[node.learn(sequence)] = index
+            out.owner[name] = target
+            out.family.setdefault(target, []).append(name)
+        # mode 'drop': the sequence is gone
+    return out
+
+
+def run_arm(job) -> dict:
+    arm, seed, patterns, noise_percent, query_count = job
+    made = stream.library(seed, patterns)
+    occurrences = stream.noisy_stream(made, seed, noise_percent)
+    queries = stream.queries(made, seed, query_count, noise_percent)
+    learned = learn_stream(arm, made, occurrences)
+    node = learned.node
+
+    answers, candidates = [], 0
+    for stm, _truth in queries:
+        predictions, scores, _, _ = node.predict(stm, recall=RECALL)
+        answers.append(top_answer(scores))
+        candidates += len(predictions)
+    result = {
+        'arm': arm, 'learns': len(occurrences), 'gate_queries': learned.gate_queries,
+        'fires': learned.fires, 'fires_to_true_variant': learned.fires_to_true_variant,
+        'patterns': len(node.data), 'stored_symbols': sum(len(node.flat[name]) for name in node.data),
+        'right': sum(got == truth for got, (_stm, truth) in zip(answers, queries, strict=True)),
+        'candidates_each': candidates / len(queries),
+        'answers': answers,
+    }
+    if arm.startswith('variation'):
+        result.update(variation_report(learned, queries))
+    return result
+
+
+# ---------------------------------------------------------------------------------- variation arms
+
+def variation_report(learned: Learned, queries) -> dict:
+    node, owner, family, protos = learned.node, learned.owner, learned.family, learned.protos
+    sizes = sorted((len(members) for members in family.values()), reverse=True)
+    out = {'protos': len(protos), 'variations': len(owner), 'families_with_variations': len(family),
+           'largest_family': sizes[0] if sizes else 0, 'family_sizes_top10': sizes[:10],
+           'protos_without_variations': len(protos) - len(family)}
+
+    # Every variation as a delta from its proto, from both alignments, rebuilt and checked by name.
+    whole_json = whole_symbols = 0
+    deltas = {alignment: [0, 0, 0] for alignment in delta.ALIGNMENTS}    # json bytes, splices, symbols written
+    contiguous = 0
+    for name, proto in owner.items():
+        whole_json += delta.json_bytes(node.data[name])
+        whole_symbols += len(node.flat[name])
+        for alignment in delta.ALIGNMENTS:
+            made = delta.make(node.data[proto], node.data[name], alignment)
+            if node.name_of(delta.apply(node.data[proto], made)) != name:
+                raise AssertionError(f"the {alignment} delta of {name} does not rebuild it")
+            splices, symbols = delta.cost(made)
+            deltas[alignment][0] += delta.json_bytes(made)
+            deltas[alignment][1] += splices
+            deltas[alignment][2] += symbols
+        a, b = node.flat[proto], node.flat[name]
+        if len(b) < len(a) and any(a[i:i + len(b)] == b for i in range(len(a) - len(b) + 1)):
+            contiguous += 1
+    out['variations_whole_json_bytes'] = whole_json
+    out['variations_whole_symbols'] = whole_symbols
+    out['delta'] = {alignment: {'json_bytes': v[0], 'splices': v[1], 'symbols_written': v[2]}
+                    for alignment, v in deltas.items()}
+    out['protos_json_bytes'] = sum(delta.json_bytes(node.data[name]) for name in protos)
+    out['protos_symbols'] = sum(len(node.flat[name]) for name in protos)
+    out['variations_that_are_a_contiguous_part_of_their_proto'] = contiguous
+
+    # Which member should the deltas be taken from? The first learned, the most learned, or the medoid.
+    bases = {'first_learned': 0, 'most_learned': 0, 'medoid': 0}
+    for proto, members in family.items():
+        group = [proto] + members
+        order = {name: position for position, name in enumerate(group)}
+        flats = {name: delta.items(node.data[name]) for name in group}
+
+        def total(base, group=group, flats=flats):
+            return sum(delta.json_bytes(delta.from_lcs(flats[base], flats[name])) for name in group if name != base)
+
+        most = max(group, key=lambda name: (node.freq[name], -order[name]))
+        apart = {base: sum(delta.distance(flats[base], flats[name]) for name in group) for base in group}
+        medoid = min(group, key=lambda name: (apart[name], order[name]))
+        bases['first_learned'] += total(proto)
+        bases['most_learned'] += total(most)
+        bases['medoid'] += total(medoid)
+    out['delta_json_bytes_by_base'] = bases
+
+    out['selection'] = {str(recall): selection_report(learned, queries, recall) for recall in SELECTION_RECALLS}
+    out['two_level_sum_max_abs_difference'] = two_level_sums(learned, queries[:TWO_LEVEL_QUERIES])
+    return out
+
+
+def selection_report(learned: Learned, queries, recall: float) -> dict:
+    """What a prediction has to read and match, today and with families, at one recall threshold.
+
+    today          rows KATO's recall bound returns (kato.filters.recall_bounds), then the candidates
+                   the matcher keeps: each candidate costs one pass of the matcher
+    family bound   the same bound taken over a whole family (its shortest and longest member, and each
+                   symbol's highest count in a member): a family is opened unless no member can pass.
+                   Recall-safe: no pattern the matcher keeps is left out, which is checked on every query
+    proto-gated    a family is opened only when its proto is itself a candidate. Not recall-safe
+    """
+    node, owner, family, protos = learned.node, learned.owner, learned.family, learned.protos
+    members_of = {proto: [proto] + family.get(proto, []) for proto in protos}
+    family_stats = {}
+    for proto, group in members_of.items():
+        highest: Counter = Counter()
+        for name in group:
+            for symbol, n in Counter(node.flat[name]).items():
+                if n > highest[symbol]:
+                    highest[symbol] = n
+        lengths = [len(node.flat[name]) for name in group]
+        family_stats[proto] = (min(lengths), max(lengths), highest)
+
+    sums: Counter = Counter()
+    gated_differs = gated_right = full_right = 0
+    for stm, truth in queries:
+        state = [symbol for event in stm for symbol in sorted(event)]
+        bound = compute_recall_bound(state, recall, True)
+        state_set = set(state)
+        length = len(state)
+
+        def passes(tokens_in_state, pattern_length, bound=bound, length=length):
+            return (bound.min_length <= pattern_length <= bound.max_length
+                    and 2 * tokens_in_state * bound.den >= bound.num * (pattern_length + length))
+
+        rows_today = sum(1 for name in node.data
+                         if passes(sum(1 for token in node.flat[name] if token in state_set), len(node.flat[name])))
+        opened = []
+        for proto, (shortest, longest, highest) in family_stats.items():
+            most_in_state = sum(highest[symbol] for symbol in state_set)
+            if (longest >= bound.min_length and shortest <= bound.max_length
+                    and 2 * most_in_state * bound.den >= bound.num * (shortest + length)):
+                opened.append(proto)
+        covered = {name for proto in opened for name in members_of[proto]}
+
+        predictions, scores, _, _ = node.predict(stm, recall=recall)
+        if not {p['name'] for p in predictions} <= covered:
+            raise AssertionError("the family bound dropped a pattern the matcher keeps")
+        full_answer = top_answer(scores)
+        full_right += full_answer == truth
+        sums['rows_today'] += rows_today
+        sums['candidates'] += len(predictions)
+        sums['candidates_that_are_protos'] += sum(1 for p in predictions if p['name'] not in owner)
+        sums['family_bound_proto_rows'] += len(opened)
+        sums['family_bound_variation_rows'] += len(covered) - len(opened)
+
+        # proto-gated: only the families whose proto is itself a candidate
+        proto_names = {p['name'] for p in predictions if p['name'] not in owner}
+        kept = [p for p in predictions if owner.get(p['name'], p['name']) in proto_names]
+        sums['proto_gated_variation_rows'] += sum(len(family.get(name, [])) for name in proto_names)
+        sums['proto_gated_candidates'] += len(kept)
+        if predictions:
+            top = max(p['potential'] for p in predictions)
+            weight = sum(math.exp(p['potential'] - top) for p in sorted(predictions, key=lambda p: p['name']))
+            sums['weight_kept'] += sum(math.exp(p['potential'] - top)
+                                       for p in sorted(kept, key=lambda p: p['name'])) / weight
+        else:
+            sums['weight_kept'] += 1.0
+        if kept:
+            # matched and scored again: the ensemble's sums are over the kept candidates only
+            again, events, flat_state = node.candidates(stm, recall, names=sorted(p['name'] for p in kept))
+            rescored, _ = node.score(again, events, flat_state)
+            gated_answer = top_answer(rescored)
+        else:
+            gated_answer = None
+        gated_differs += gated_answer != full_answer
+        gated_right += gated_answer == truth
+
+    report = {key: value / len(queries) for key, value in sorted(sums.items())}
+    report.update({'patterns_in_node': len(node.data), 'protos_in_node': len(protos), 'queries': len(queries),
+                   'right_full': full_right, 'right_proto_gated': gated_right,
+                   'answers_proto_gated_differing_from_full': gated_differs})
+    return report
+
+
+def two_level_sums(learned: Learned, queries) -> dict:
+    """The largest difference between the ensemble's sums taken family by family and KATO's flat sums."""
+    node, owner = learned.node, learned.owner
+    worst_future = worst_chance = 0.0
+    for stm, _truth in queries:
+        predictions, scores, _, _ = node.predict(stm, recall=RECALL)
+        if not predictions:
+            continue
+        top = max(p['potential'] for p in predictions)
+        groups: dict = {}
+        for prediction in predictions:
+            groups.setdefault(owner.get(prediction['name'], prediction['name']), []).append(prediction)
+        total, events, odds = 0.0, {}, 0.0
+        for proto in sorted(groups):
+            weight, inner, family_odds = 0.0, {}, 0.0
+            for prediction in sorted(groups[proto], key=lambda p: p['name']):
+                share = math.exp(prediction['potential'] - top)
+                weight += share
+                family_odds += 2.0 ** prediction['good_odds']
+                if prediction['future']:
+                    event = tuple(prediction['future'][0])
+                    inner[event] = inner.get(event, 0.0) + share
+            total += weight
+            odds += family_odds
+            for event, share in inner.items():
+                events[event] = events.get(event, 0.0) + share
+        for entry in scores.future_potentials:
+            worst_future = max(worst_future, abs(events[tuple(entry['next_event'])] / total - entry['probability']))
+        worst_chance = max(worst_chance, abs(1.0 / (1.0 + odds) - scores.chance_posterior))
+    return {'future_potentials': worst_future, 'chance_posterior': worst_chance}
+
+
+# ---------------------------------------------------------------------------------- a run
+
+def run(patterns: int = 300, noise_percent: int = 5, seed: int = SEED, arms=ARMS, queries: int = QUERIES,
+        jobs: int = 2, log=None) -> dict:
+    """Every arm on one stream. `all` is always run: the other arms are compared with it."""
+    arms = list(arms)
+    if 'all' not in arms:
+        arms.insert(0, 'all')
+    runs = [(arm, seed, patterns, noise_percent, queries) for arm in arms]
+    results = {}
+    if jobs > 1:
+        with Pool(jobs) as pool:
+            for result in pool.imap_unordered(run_arm, runs):
+                results[result['arm']] = result
+                if log:
+                    log(f"{result['arm']}: {result['patterns']} patterns, {result['right']} right")
+    else:
+        for job in runs:
+            result = run_arm(job)
+            results[result['arm']] = result
+            if log:
+                log(f"{result['arm']}: {result['patterns']} patterns, {result['right']} right")
+
+    made = stream.library(seed, patterns)
+    truths = [truth for _stm, truth in stream.queries(made, seed, queries, noise_percent)]
+    base = results['all']['answers']
+    for result in results.values():
+        mine = result.pop('answers')
+        gained = sum(1 for a, b, t in zip(mine, base, truths, strict=True) if a == t and b != t)
+        lost = sum(1 for a, b, t in zip(mine, base, truths, strict=True) if a != t and b == t)
+        result['gained'], result['lost'], result['sign_test_p'] = gained, lost, sign_test(gained, lost)
+        result['answers_differing_from_all'] = sum(a != b for a, b in zip(mine, base, strict=True))
+    return {'experiment': 'feedback', 'seed': seed, 'library_patterns': patterns, 'noise_percent': noise_percent,
+            'queries': queries, 'learns': results['all']['learns'], 'recall_threshold': RECALL,
+            'arms': [results[arm] for arm in arms]}
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    parser.add_argument('out')
+    parser.add_argument('--patterns', type=int, default=300)
+    parser.add_argument('--noise', type=int, default=5)
+    parser.add_argument('--seed', type=int, default=SEED)
+    parser.add_argument('--queries', type=int, default=QUERIES)
+    parser.add_argument('--arms', default=','.join(ARMS))
+    parser.add_argument('--jobs', type=int, default=2)
+    arguments = parser.parse_args(argv)
+
+    def log(line: str) -> None:
+        sys.stderr.write(line + '\n')
+        sys.stderr.flush()
+
+    result = run(arguments.patterns, arguments.noise, arguments.seed, arguments.arms.split(','),
+                 arguments.queries, arguments.jobs, log)
+    with open(arguments.out, 'w') as out:
+        json.dump(result, out, indent=1)
+        out.write('\n')
+
+
+if __name__ == '__main__':
+    main()

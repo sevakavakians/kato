@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A study harness for gated learning and variation patterns,
+  `benchmarks/variation_learning/`.** It asks what would change if a learn
+  first looked at what the node already holds: which value, read from a
+  prediction of the STM against the node, says that a stored pattern explains
+  the STM, and what it costs to leave the STM out or to keep it as a
+  difference from that pattern. It runs in process on KATO's own matcher and
+  scores, on generated data. KATO has no gate and no variations, and nothing
+  in `kato/` changes. The pilot's results and their reading are in
+  `benchmarks/results/variation_learning/pilot/`: `notes.md` there is built
+  from the result files, and a unit test builds it again and compares it byte
+  for byte.
+
 ### Fixed
 - **The example client never sends a request KATO may have applied.**
   `examples/python-client.py` retried read errors for every method, POST

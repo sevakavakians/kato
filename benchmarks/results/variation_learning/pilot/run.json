@@ -1,0 +1,69 @@
+{
+ "benchmark": "variation_learning",
+ "suite": "pilot",
+ "kato": {
+  "version": "9.0.0",
+  "head": "55b7e444e46fba467200fc491f30e3b999569c37",
+  "tree": "3b5b08d65ccace5e31549592d43e12e9d4b35a74",
+  "unchanged": true
+ },
+ "client": {
+  "python": "3.10.20",
+  "rapidfuzz": "3.14.1",
+  "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39"
+ },
+ "settings": {
+  "noise_percent": 5,
+  "cases": {
+   "seed": 20261228,
+   "library_patterns": 600,
+   "p_symbols": 20
+  },
+  "separation": {
+   "seed": 20261228,
+   "library_patterns": 600,
+   "recall_threshold": 0.1
+  },
+  "feedback": {
+   "seeds": [
+    20261228,
+    20270101
+   ],
+   "library_patterns": 300,
+   "queries": 400,
+   "recall_threshold": 0.1,
+   "selection_recall_thresholds": [
+    0.1,
+    0.3
+   ],
+   "arms": [
+    "all",
+    "oracle",
+    "count:evidence_ratio:0.5",
+    "count:evidence_ratio:0.65",
+    "count:evidence_ratio:0.8",
+    "count:information_coverage:0.8",
+    "count:information_coverage:0.9",
+    "count:similarity:0.8",
+    "count:similarity:0.9",
+    "count:one_minus_chance:0.8",
+    "count:bayesian_posterior:0.8",
+    "count:good_odds:32",
+    "count:evidence_ratio_whole:0.65",
+    "drop:evidence_ratio:0.65",
+    "cleanfirst_count:evidence_ratio:0.65",
+    "variation:evidence_ratio:0.5",
+    "variation:evidence_ratio:0.65",
+    "variation:evidence_ratio:0.8",
+    "variation:evidence_ratio_whole:0.5",
+    "variation:evidence_ratio_whole:0.65"
+   ]
+  }
+ },
+ "results": {
+  "cases.json": "8ec21da282c1a3bc49280af49280505aab40ce1d8bdd0c1ea1fe9e2bdb504588",
+  "separation.json.gz": "b35bfde8a6acd8c4f6ddba32758aa084a003752674780dff4cb8c6408d9643d6",
+  "feedback_20261228.json": "33dc09641daa5cb1cb12af0dd4580f8db9059fb002764362a64c843668d70da6",
+  "feedback_20270101.json": "f295596fe9bf617e667169c6d5ea2c8d6312235cd965e95bc4880a46b0dac992"
+ }
+}

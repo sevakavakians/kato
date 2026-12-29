@@ -358,6 +358,7 @@ Each stored vector is a Qdrant `PointStruct`:
 | Field | Type | Description | Example |
 |---|---|---|---|
 | `vctr_name` | string | Original vector identifier (`VCTR\|{SHA1}` format) | `"VCTR\|7729f0ed56a13a9373fc1b1c17e34f61d4512ab4"` |
+| `values_f64` | string | The vector's exact values: base64 of little-endian float64, the bytes that `vctr_name` hashes. Qdrant keeps `vector` as float32, and at unit length under `cosine`, so those numbers no longer hash to the name. About 11 bytes per dimension, on disk. Absent on vectors learned before KATO kept it | `"mpmZmZmZuT8="` (`[0.1]`) |
 | *(custom)* | any | Optional user-provided metadata merged into payload | `{"source": "embedding_model_v2"}` |
 
 **Source**: [`kato/searches/vector_search_engine.py`](../../kato/searches/vector_search_engine.py), [`kato/storage/qdrant_store.py`](../../kato/storage/qdrant_store.py)

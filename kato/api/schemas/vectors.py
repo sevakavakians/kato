@@ -33,7 +33,7 @@ class VectorSearchRequest(BaseModel):
 
 class VectorRecord(BaseModel):
     name: str = Field(..., description="VCTR| and the SHA-1 of the vector's shape and float64 values")
-    values: list[float] | None = Field(None, description="Left out unless asked for")
+    values: list[float] | None = Field(None, description="null unless asked for")
     dimension: int | None = Field(None, description="Given with values")
     precision: Literal['float64', 'float32'] | None = Field(
         None, description="float64: exactly the values that were observed, checked against the name. "

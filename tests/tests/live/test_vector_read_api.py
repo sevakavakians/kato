@@ -5,9 +5,11 @@ name back into numbers, counted a node's vectors, or searched them without
 observing. These do, change nothing, and answer 503 when a store cannot.
 """
 
+import importlib.util
 import json
 import random
 from hashlib import sha1
+from pathlib import Path
 from urllib.parse import quote
 
 import numpy as np
@@ -374,3 +376,30 @@ def test_each_metric(live_stack, metric):
         for bound in (0.4, 1.0, 2.0, 6.0):
             within = {name_of(v) for v, (_, distance) in zip(vectors, truth, strict=True) if distance <= bound}
             assert set(names(api.found(query, max_distance=bound))) == within, bound
+
+
+# ---------------------------------------------------------------- the example client
+
+def test_the_example_client_reads_vectors(live_stack):
+    path = Path(__file__).resolve().parents[3] / "examples" / "python-client.py"
+    spec = importlib.util.spec_from_file_location("kato_example_client_vectors", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with module.KATOClient(base_url=live_stack.base_url, node_id=new_node("test_vread")) as client:
+        client.observe(vectors=[[0.1, 0.2]])
+        name = client.get_stm()["stm"][0][0]
+        assert client.get_vector(name)["state"] == "observed"
+        client.observe(strings=["label"])
+        client.learn()
+        assert client.get_vector(name)["vector"]["values"] == [0.1, 0.2]
+        assert client.get_vector_count()["vector_count"] == 1
+        page = client.list_vectors(limit=1, include_values=True)
+        assert [v["values"] for v in page["vectors"]] == [[0.1, 0.2]] and page["next_cursor"] is None
+        found = client.search_vectors([0.1, 0.5], limit=5, max_distance=0.5)
+        assert [m["name"] for m in found["matches"]] == [name]
+        assert client.search_vectors([0.1, 0.5], max_distance=0.1)["matches"] == []
+        with pytest.raises(ValueError):
+            client.search_vectors([0.1, 0.5])
+        with pytest.raises(module.KATOError) as refused:
+            client.get_vector("VCTR|" + "0" * 40)
+        assert refused.value.code == "NOT_FOUND"

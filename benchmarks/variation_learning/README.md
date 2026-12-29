@@ -15,8 +15,13 @@ This harness asks what would change if a learn looked first:
 **KATO has no gate and no variations.** This is a study of a possible feature.
 Nothing in `kato/` is changed by it, and nothing here is part of a release.
 
-The reading of the pilot run is in
-[results/variation_learning/pilot/notes.md](../results/variation_learning/pilot/notes.md).
+Two runs are kept, each with the notes built from its result files:
+
+- **The pilot**, on generated data, where the generator knows which sequences are copies of one another:
+  [results/variation_learning/pilot/notes.md](../results/variation_learning/pilot/notes.md).
+- **The real suite**, on nine public data sets:
+  [results/variation_learning/real/notes.md](../results/variation_learning/real/notes.md). It adds a third
+  question: what should a node send up to the node that learns from it?
 
 ## Running it
 
@@ -39,6 +44,26 @@ python -m benchmarks.variation_learning.separation OUT.json.gz --patterns 600 --
 python -m benchmarks.variation_learning.feedback OUT.json --patterns 300 --seed 20270101 \
     --arms all,count:similarity:0.9,variation:evidence_ratio_whole:0.65
 ```
+
+The real suite reads data that is not in this repository:
+
+```bash
+python -m benchmarks.variation_learning.run --suite real --data DATA --tutorials TUTORIALS   # about three hours
+python -m benchmarks.variation_learning.report benchmarks/results/variation_learning/real
+
+python -m benchmarks.variation_learning.feedback OUT.json --source hdfs --data DATA --learn 1000
+python -m benchmarks.variation_learning.order OUT.json --source hdfs --data DATA --learn 1000
+python -m benchmarks.variation_learning.hierarchy OUT.json --source hdfs --data DATA --learn 1000 \
+    --gate similarity:0.75
+```
+
+`DATA` is a folder with one folder for each of the ranking benchmark's seven
+data sets. That benchmark's code downloads each file there on first use, about
+195 MB in all, and checks it against its pin
+([ranking/README.md](../ranking/README.md) has the sources and licences).
+`TUTORIALS` is a checkout of
+[kato-tutorials](https://github.com/sevakavakians/kato-tutorials), which holds
+the two tables.
 
 ## The node
 
@@ -67,6 +92,14 @@ from each other in a symbol or two, so nearly every learn is a new pattern.
 The generator knows which library pattern each occurrence came from. A stored
 pattern is a **true variant** of another when both came from the same one. That
 is the ground truth of every figure about the gate.
+
+`real.py` reads nine public data sets as sequences a node can learn: the
+ranking benchmark's seven (server logs, click streams, text, a loan process,
+hospital pathways, chorales, shell sessions) and two tables from kato-tutorials
+(credit default, customer churn). A row of a table is one pattern of two events:
+every field as a symbol, then the outcome. Real data has no generator to say
+which sequences are copies, so it can be asked what a gate does to a node's
+answers and to its size, and not whether the gate chose well.
 
 ## The gate values
 
@@ -129,6 +162,35 @@ variation as a delta, which member of a family the deltas are best taken from,
 what a prediction would have to read and match, and whether the ensemble's sums
 can be taken family by family.
 
+**`hierarchy.py`: what a node sends up.** Two nodes. Every learned sequence is
+cut into chunks of eight events. The lower node learns each chunk and keeps it
+as a proto or as a variation of one. The upper node learns one event for each
+chunk, and what that event holds is the scheme under test:
+
+| Scheme | The event the upper node learns for a chunk |
+|---|---|
+| `member` | The chunk's own name: what a node returns today |
+| `family` | The name of the chunk's proto |
+| `family+member` | The proto's name and, for a variation, its own name |
+| `family+difference` | The proto's name and, for a variation, its stored difference as one symbol |
+| `family+splices` | The proto's name and one symbol for each splice of the difference |
+| `family+items` | The proto's name and one symbol for each item the difference drops or adds, with its position |
+| `family+changes` | The proto's name and one symbol for each symbol the difference drops or adds, without a position |
+| `family+member+changes` | `family+member` and the symbols of `family+changes` |
+
+The upper node is then shown the first chunks of a held-out sequence and asked
+for the next one, and its answer is read back to a chunk through the lower
+node. `family` and `family+changes` do not say which chunk was learned. Every
+other scheme does, and the three that carry the difference rebuild the chunk
+from the proto and the event alone. Each scheme is compared with `member`, what
+a node sends up today, query by query.
+
+**`order.py`: the same sequences in two orders.** Each arm learns a data set
+forwards and backwards. A node that keeps every sequence holds the same
+patterns and frequencies both times. An arm that does not store a near copy
+keeps whichever member of a family it met first, and the result says how far
+its two nodes and their answers differ.
+
 ## Deltas
 
 `delta.py`. A pattern is laid out as a flat list of items: its symbols in order,
@@ -154,6 +216,16 @@ and the result is checked against the name of the sequence that was learned.
 | `run.json` | The settings, the KATO code the run was made with, and a SHA-256 of each result file |
 | `notes.md` | The reading of the run, built by `report.py` |
 
+and, for the real suite, into `benchmarks/results/variation_learning/real/`:
+
+| File | Holds |
+|---|---|
+| `feedback_<data set>.json` | Every arm on one data set |
+| `order_<data set>.json` | One data set learned in two orders |
+| `hierarchy_<data set>_<gate>.json` | The two-node experiment on one data set, with the lower node learning through one gate |
+| `run.json` | As above, and the SHA-256 of every data file that was read |
+| `notes.md` | The reading of the run, built by `report.py` from `notes_real_template.md` |
+
 A result holds counts and no times. The data is integer arithmetic on a
 SplitMix64 stream and KATO uses no random numbers, so the same arguments give
 the same result. The tests run a small experiment under two values of
@@ -178,8 +250,10 @@ python -m pytest tests/tests/unit/test_variation_learning_study.py -q
 - **It is not KATO with a gate.** It measures what a gate and a variation store
   would do to a node's content and answers, with KATO's matcher and scores. The
   cost of a gated learn in a running service is not measured.
-- **Generated data.** One symbol per event, and noise that treats every symbol
-  alike. Whether a value that weights symbols by information beats `similarity`
-  needs data with symbols that vary without carrying information.
+- **No ground truth on real data.** Only the generator knows which sequences
+  are copies of one another. On real data the harness measures answers and
+  sizes.
+- **Small nodes.** At most a few thousand patterns, because the harness matches
+  in process and a gated learn costs a prediction.
 - **Pattern content only.** Sizes are bytes of compact JSON. ClickHouse's
   compressed bytes and Redis memory are something else.

@@ -20,7 +20,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from benchmarks.variation_learning import run, separation
+from benchmarks.variation_learning import feedback, hierarchy, run, separation
 
 TEMPLATE = Path(__file__).with_name('notes_template.md')
 THRESHOLDS = (0.5, 0.65, 0.8, 0.9, 0.95)
@@ -722,11 +722,525 @@ def build(run_dir: Path, template: str | None = None) -> str:
     return rewrap(re.sub(r"\{\{([^{}]+)\}\}", put, text))
 
 
+# ---------------------------------------------------------------------------------- the real suite
+
+REAL_TEMPLATE = Path(__file__).with_name('notes_real_template.md')
+SOURCE_LABELS = {
+    'hdfs': "HDFS server logs", 'msnbc': "msnbc click streams", 'wikitext': "WikiText-2 sentences",
+    'bpi2012': "BPI 2012 loan applications", 'sepsis': "Sepsis hospital pathways", 'bach': "Bach chorales",
+    'unix': "UNIX shell sessions", 'credit': "Credit default (table)", 'churn': "Customer churn (table)",
+}
+SEQUENCE_IS = {
+    'hdfs': "The log events of one HDFS block", 'msnbc': "The page categories of one visit",
+    'wikitext': "The tokens of one sentence", 'bpi2012': "The steps of one loan application",
+    'sepsis': "The steps of one patient's stay", 'bach': "The chords of one chorale",
+    'unix': "The commands of one shell session", 'credit': "One cardholder: 23 fields, then default or not",
+    'churn': "One telephone customer: 19 fields, then left or stayed",
+}
+SHORT_LABELS = {
+    'hdfs': "HDFS", 'msnbc': "msnbc", 'wikitext': "WikiText-2", 'bpi2012': "BPI 2012", 'sepsis': "Sepsis",
+    'bach': "Bach", 'unix': "UNIX", 'credit': "Credit", 'churn': "Churn",
+}
+MAIN_VARIATION = 'variation:similarity:0.8'
+COSTLY = ('hdfs', 'credit')            # the data sets on which an arm that does not store lost answers beyond chance
+BASELINE = ('member', 'top1')          # what a node sends up today
+
+
+def load_real(run_dir: Path) -> dict:
+    """The result files of the real suite: one feedback result for each data set, and the two-node results by
+    (data set, gate)."""
+    record = json.loads((run_dir / 'run.json').read_text())
+    settings = record['settings']
+    return {
+        'record': record,
+        'feedback': {key: json.loads((run_dir / f'feedback_{key}.json').read_text())
+                     for key in settings['feedback']['sources']},
+        'order': {key: json.loads((run_dir / f'order_{key}.json').read_text())
+                  for key in settings['order']['sources']},
+        'hierarchy': {(key, gate): json.loads((run_dir / run.hierarchy_file(key, gate)).read_text())
+                      for gate in settings['hierarchy']['gates'] for key in settings['hierarchy']['sources']},
+    }
+
+
+def points(arm: dict, base: dict, queries: int) -> float:
+    return 100 * (arm['right'] - base['right']) / queries
+
+
+def cell_of(result: dict, scheme: str, mode: str) -> dict:
+    return next(cell for cell in result['cells'] if cell['scheme'] == scheme and cell['mode'] == mode)
+
+
+def cells_of(schemes) -> list[tuple[str, str]]:
+    """Every (scheme, mode) the two-node experiment runs, in the order of its tables."""
+    return [(scheme, mode) for scheme in schemes for mode in hierarchy.MODES
+            if (scheme, mode) != ('member', 'recognized')]
+
+
+def paired(results: list, scheme: str, mode: str, new_only: bool = False) -> dict:
+    """A cell against what a node sends up today, query by query, over several results.
+
+    gained and lost: the queries only this cell, or only the baseline, answers with the exact chunk.
+    closer and less_close: the queries whose answer is closer to the chunk that followed, or less close.
+    closeness_change: the mean closeness of this cell's answers less the baseline's.
+    With `new_only`, among the queries with a context chunk the lower node does not hold.
+    """
+    out = {'queries': 0, 'gained': 0, 'lost': 0, 'closer': 0, 'less_close': 0}
+    change = 0
+    for result in results:
+        base, cell = cell_of(result, *BASELINE), cell_of(result, scheme, mode)
+        rows = zip(result['new_context_each'], base['exact_each'], cell['exact_each'],
+                   base['closeness_each'].split(), cell['closeness_each'].split(), strict=True)
+        for new, base_exact, exact, base_close, close in rows:
+            if new_only and new != '1':
+                continue
+            out['queries'] += 1
+            out['gained'] += exact > base_exact
+            out['lost'] += exact < base_exact
+            out['closer'] += int(close) > int(base_close)
+            out['less_close'] += int(close) < int(base_close)
+            change += int(close) - int(base_close)
+    out['closeness_change'] = change / 10000 / out['queries'] if out['queries'] else 0.0
+    out['p_exact'] = feedback.sign_test(out['gained'], out['lost'])
+    out['p_closeness'] = feedback.sign_test(out['closer'], out['less_close'])
+    return out
+
+
+def pair_text(first: int, second: int, p: float) -> str:
+    return f"{first}, {second} ({p_value(p)})"
+
+
+def real_tables(results: dict) -> dict:
+    feedbacks, hierarchies = results['feedback'], results['hierarchy']
+    settings = results['record']['settings']
+    lossy_arms = [arm for arm in settings['feedback']['arms'] if lossy(arm)]
+
+    rows = []
+    for key, result in feedbacks.items():
+        base = arms_of(result)['all']
+        rows.append([SOURCE_LABELS[key], SEQUENCE_IS[key], number(result['learns']), number(base['patterns']),
+                     str(result['queries']), f"{base['right'] / result['queries']:.3f}"])
+    out = {'table:real_data': table(
+        ["Data set", "One sequence is", "Sequences learned", "Patterns in `all`", "Queries", "`all`: share right"],
+        rows)}
+
+    rows = []
+    for key, result in feedbacks.items():
+        arms, queries = arms_of(result), result['queries']
+        base = arms['all']
+        rows.append([SHORT_LABELS[key]] + [
+            f"{percent(arms[arm]['patterns'], base['patterns'])}; {points(arms[arm], base, queries):+.1f} "
+            f"({p_value(arms[arm]['sign_test_p'])})" for arm in lossy_arms])
+    totals = ["**All, query by query**"]
+    for arm in lossy_arms:
+        gained = sum(arms_of(result)[arm]['gained'] for result in feedbacks.values())
+        lost = sum(arms_of(result)[arm]['lost'] for result in feedbacks.values())
+        asked = sum(result['queries'] for result in feedbacks.values())
+        totals.append(f"gained {gained}, lost {lost}: {100 * (gained - lost) / asked:+.1f} "
+                      f"({p_value(feedback.sign_test(gained, lost))})")
+    out['table:real_answers'] = table(["Data set"] + [f"`{arm}`" for arm in lossy_arms], rows + [totals])
+
+    rows = []
+    for key, result in feedbacks.items():
+        for arm in variation_arms(result):
+            bases = arm['delta_json_bytes_by_base']
+            json_share, symbol_share = node_share(arm)
+            rows.append([SOURCE_LABELS[key], f"`{arm['arm'].split(':', 1)[1]}`", f"{arm['protos']} + {arm['variations']}",
+                         str(arm['largest_family']), f"{100 * json_share:.1f}%; {100 * symbol_share:.1f}%",
+                         f"{number(bases['first_learned'])} / {number(bases['most_learned'])} / {number(bases['medoid'])}",
+                         f"{arm['answers_differing_from_all']} of {result['queries']}"])
+    out['table:real_sizes'] = table(
+        ["Data set", "Gate", "Protos + variations", "Largest family",
+         "Node with deltas as a share of the node stored whole: JSON bytes; symbols",
+         "Delta bytes by base, LCS: first learned / most learned / medoid", "Answers that differ from `all`"], rows)
+
+    rows = []
+    for key, result in feedbacks.items():
+        arm = arms_of(result)[MAIN_VARIATION]
+        near, far = arm['selection']['0.1'], arm['selection']['0.3']
+        rows.append([SOURCE_LABELS[key], number(near['patterns_in_node']),
+                     f"{near['rows_today']:.0f} ({percent(near['rows_today'], near['patterns_in_node'])})",
+                     f"{near['candidates']:.0f} ({percent(near['candidates'], near['patterns_in_node'])})",
+                     f"{near['family_bound_proto_rows'] + near['family_bound_variation_rows']:.0f}",
+                     f"{near['answers_proto_gated_differing_from_full']} of {near['queries']}",
+                     f"{far['answers_proto_gated_differing_from_full']} of {far['queries']}"])
+    out['table:real_selection'] = table(
+        ["Data set", "Patterns in the node", "Rows KATO's recall bound returns today", "Candidates the matcher keeps",
+         "Rows a family bound returns", "Proto-gated: top answers changed at 0.1", "At 0.3"], rows)
+
+    counting = [arm for arm in settings['order']['arms'] if lossy(arm)]
+    keeping = [arm for arm in settings['order']['arms'] if arm.startswith('variation:')]
+    rows = []
+    for key, result in results['order'].items():
+        arms = arms_of(result)
+        cells = [SHORT_LABELS[key]]
+        for arm in counting:
+            done = arms[arm]
+            cells += [f"{done['patterns'][0]}; {done['patterns'][1]}; {done['patterns_in_both']}",
+                      f"{done['answers_differing']} of {done['queries']}"]
+        for arm in keeping:
+            done = arms[arm]
+            cells.append(f"{done['protos'][0]}; {done['protos'][1]}; {done['protos_in_both']}")
+        rows.append(cells)
+    out['table:real_order'] = table(
+        ["Data set"] + [text for arm in counting for text in (
+            f"`{arm}`: patterns forwards; backwards; in both", "Top answers that differ")]
+        + [f"`{arm}`: protos forwards; backwards; in both" for arm in keeping], rows)
+
+    rows = []
+    for (key, gate), result in hierarchies.items():
+        rows.append([SOURCE_LABELS[key], f"`{gate}`", number(result['chunk_instances']), number(result['chunks']),
+                     f"{number(result['protos'])} + {number(result['variations'])}",
+                     percent(result['instances_that_are_variations'], result['chunk_instances']),
+                     f"{result['splices_per_variation']:.1f}; {result['items_per_variation']:.1f}; "
+                     f"{result['changes_per_variation']:.1f}",
+                     f"{result['queries']}; {result['targets_stored']}; {result['queries_with_a_new_context_chunk']}"])
+    out['table:hierarchy_lower'] = table(
+        ["Data set", "Gate", "Chunks learned", "Distinct chunks", "Protos + variations",
+         "Chunks learned that are variations", "In a variation's difference: splices; items; changes",
+         "Queries; whose next chunk the lower node holds; with a context chunk it does not hold"], rows)
+
+    schemes, sources = settings['hierarchy']['schemes'], settings['hierarchy']['sources']
+    for index, gate in enumerate(settings['hierarchy']['gates'], 1):
+        of_gate = [hierarchies[(key, gate)] for key in sources]
+        rows = []
+        for scheme, mode in cells_of(schemes):
+            rows.append([f"`{scheme}`", f"`{mode}`"] + [
+                f"{cell_of(result, scheme, mode)['event']['exact']}; "
+                f"{cell_of(result, scheme, mode)['event']['closeness'] / result['queries']:.3f}" for result in of_gate])
+        out[f'table:hierarchy_answers:{index}'] = table(
+            ["Scheme", "Mode"] + [f"{SHORT_LABELS[key]} ({hierarchies[(key, gate)]['queries']})" for key in sources], rows)
+
+        rows = []
+        for scheme, mode in cells_of(schemes):
+            if (scheme, mode) == BASELINE:
+                continue
+            whole, new = paired(of_gate, scheme, mode), paired(of_gate, scheme, mode, new_only=True)
+            rows.append([f"`{scheme}`", f"`{mode}`",
+                         pair_text(whole['gained'], whole['lost'], whole['p_exact']),
+                         pair_text(whole['closer'], whole['less_close'], whole['p_closeness']),
+                         f"{whole['closeness_change']:+.3f}",
+                         pair_text(new['gained'], new['lost'], new['p_exact']),
+                         pair_text(new['closer'], new['less_close'], new['p_closeness']),
+                         f"{new['closeness_change']:+.3f}"])
+        whole, new = paired(of_gate, *BASELINE), paired(of_gate, *BASELINE, new_only=True)
+        out[f'table:hierarchy_paired:{index}'] = table(
+            ["Scheme", "Mode", f"All {number(whole['queries'])} queries: exact gained, lost (p)", "Closer, less close (p)",
+             "Mean closeness, change",
+             f"The {number(new['queries'])} with a context chunk the lower node does not hold: exact gained, lost (p)",
+             "Closer, less close (p)", "Mean closeness, change"], rows)
+
+    rows = []
+    for scheme in schemes[1:]:
+        cells = [f"`{scheme}`"]
+        for gate in settings['hierarchy']['gates']:
+            of_gate = [hierarchies[(key, gate)] for key in sources]
+            symbols = spread((result['upper'][scheme]['symbols'] / result['upper']['member']['symbols']
+                              for result in of_gate), "{:.1f}".format)
+            candidates = spread((cell_of(result, scheme, 'top1')['candidates_each']
+                                 / cell_of(result, 'member', 'top1')['candidates_each'] for result in of_gate
+                                 if cell_of(result, 'member', 'top1')['candidates_each']), "{:.1f}".format)
+            stands = spread((result['chunks_an_event_stands_for'][scheme] for result in of_gate), "{:.1f}".format)
+            cells += [f"{symbols[0]} to {symbols[1]}", f"{candidates[0]} to {candidates[1]}", f"{stands[0]} to {stands[1]}"]
+        rows.append(cells)
+    out['table:hierarchy_cost'] = table(
+        ["Scheme"] + [f"`{gate}`: {what}" for gate in settings['hierarchy']['gates']
+                      for what in ("symbols in the upper node, `member` = 1", "candidates for a query, `member` = 1",
+                                   "stored chunks one event stands for")], rows)
+    return out
+
+
+def real_figures(results: dict) -> dict:
+    feedbacks, hierarchies = results['feedback'], results['hierarchy']
+    settings = results['record']['settings']
+    out = {'real.learn_cap': number(settings['learn_cap']), 'real.queries': str(settings['queries']),
+           'real.sources': str(len(feedbacks)), 'hier.sources': str(len(settings['hierarchy']['sources'])),
+           'hier.chunk': str(settings['hierarchy']['chunk']), 'hier.group': str(settings['hierarchy']['group']),
+           'hier.results': str(len(hierarchies))}
+
+    # Not storing: every (data set, arm) against `all`.
+    pairs = [(key, name, arm, arms_of(result)['all'], result['queries'])
+             for key, result in feedbacks.items() for name, arm in arms_of(result).items() if lossy(name)]
+    out['real.lossy.pairs'] = str(len(pairs))
+    out['real.lossy.below'] = str(sum(1 for _k, _n, arm, base, _q in pairs if arm['right'] < base['right']))
+    out['real.lossy.level'] = str(sum(1 for _k, _n, arm, base, _q in pairs if arm['right'] == base['right']))
+    out['real.lossy.above'] = str(sum(1 for _k, _n, arm, base, _q in pairs if arm['right'] > base['right']))
+    out['real.lossy.significant_below'] = str(sum(
+        1 for _k, _n, arm, base, _q in pairs if arm['right'] < base['right'] and arm['sign_test_p'] < 0.05))
+    out['real.lossy.significant_above'] = str(sum(
+        1 for _k, _n, arm, base, _q in pairs if arm['right'] > base['right'] and arm['sign_test_p'] < 0.05))
+    changes = [points(arm, base, queries) for _k, _n, arm, base, queries in pairs]
+    out['real.lossy.points.min'], out['real.lossy.points.max'] = spread(changes, "{:+.1f}".format)
+    out['real.lossy.points.mean'] = f"{sum(changes) / len(changes):+.1f}"
+    out['real.lossy.kept.min'], out['real.lossy.kept.max'] = spread(
+        (arm['patterns'] / base['patterns'] for _k, _n, arm, base, _q in pairs), "{:.0%}".format)
+    for arm_name in settings['feedback']['arms']:
+        if not lossy(arm_name):
+            continue
+        mine = [(arm, base, queries) for _k, name, arm, base, queries in pairs if name == arm_name]
+        stem = f'real.arm.{arm_name}'
+        out[f'{stem}.points.min'], out[f'{stem}.points.max'] = spread(
+            (points(arm, base, queries) for arm, base, queries in mine), "{:+.1f}".format)
+        out[f'{stem}.kept.min'], out[f'{stem}.kept.max'] = spread(
+            (arm['patterns'] / base['patterns'] for arm, base, _q in mine), "{:.0%}".format)
+        out[f'{stem}.left.max'] = f"{max(1 - arm['patterns'] / base['patterns'] for arm, base, _q in mine):.0%}"
+        gained, lost = sum(arm['gained'] for arm, _base, _q in mine), sum(arm['lost'] for arm, _base, _q in mine)
+        out[f'{stem}.gained'], out[f'{stem}.lost'] = str(gained), str(lost)
+        out[f'{stem}.p'] = p_value(feedback.sign_test(gained, lost))
+        out[f'{stem}.queries'] = number(sum(queries for _arm, _base, queries in mine))
+        out[f'{stem}.points'] = f"{100 * (gained - lost) / sum(queries for _arm, _base, queries in mine):+.1f}"
+        out[f'{stem}.significant'] = str(sum(1 for arm, _base, _q in mine if arm['sign_test_p'] < 0.05))
+        out[f'{stem}.significant_below'] = str(sum(
+            1 for arm, base, _q in mine if arm['sign_test_p'] < 0.05 and arm['right'] < base['right']))
+    for key in feedbacks:
+        mine = [points(arm, base, queries) for k, _n, arm, base, queries in pairs if k == key]
+        out[f'real.lossy.points.min.{key}'], out[f'real.lossy.points.max.{key}'] = spread(mine, "{:+.1f}".format)
+        out[f'real.right.all.{key}'] = f"{arms_of(feedbacks[key])['all']['right'] / feedbacks[key]['queries']:.3f}"
+    for group, keys in (('sequences', [k for k in feedbacks if k not in ('credit', 'churn')]),
+                        ('tables', [k for k in feedbacks if k in ('credit', 'churn')])):
+        mine = [points(arm, base, queries) for k, _n, arm, base, queries in pairs if k in keys]
+        out[f'real.lossy.points.mean.{group}'] = f"{sum(mine) / len(mine):+.1f}"
+        out[f'real.lossy.below.{group}'] = str(sum(1 for value in mine if value < 0))
+        out[f'real.lossy.pairs.{group}'] = str(len(mine))
+
+    out['real.main_variation'] = MAIN_VARIATION
+    out['real.patterns.max'] = number(max(arms_of(result)['all']['patterns'] for result in feedbacks.values()))
+    for key, result in feedbacks.items():
+        out[f'real.learns.{key}'], out[f'real.queries.{key}'] = number(result['learns']), str(result['queries'])
+        out[f'real.patterns.{key}'] = number(arms_of(result)['all']['patterns'])
+        for name, arm in arms_of(result).items():
+            if lossy(name):
+                out[f'real.kept.{key}.{name}'] = percent(arm['patterns'], arms_of(result)['all']['patterns'])
+                out[f'real.left.{key}.{name}'] = percent(arms_of(result)['all']['patterns'] - arm['patterns'],
+                                                         arms_of(result)['all']['patterns'])
+                out[f'real.points.{key}.{name}'] = f"{points(arm, arms_of(result)['all'], result['queries']):+.1f}"
+                out[f'real.p.{key}.{name}'] = p_value(arm['sign_test_p'])
+
+    varied = [(key, arm, result['queries']) for key, result in feedbacks.items() for arm in variation_arms(result)]
+    out['real.variation.arms'] = str(len(varied))
+    out['real.variation.differing'] = str(sum(arm['answers_differing_from_all'] for _key, arm, _q in varied))
+    out['real.variation.answers'] = number(sum(queries for _key, _arm, queries in varied))
+    out['real.variation.rebuilt'] = number(sum(arm['variations'] for _key, arm, _q in varied))
+    out['real.variation.json.min'], out['real.variation.json.max'] = spread(
+        (node_share(arm)[0] for _key, arm, _q in varied), "{:.0%}".format)
+    out['real.variation.protos.min'], out['real.variation.protos.max'] = spread(
+        (arm['protos'] / arm['patterns'] for _key, arm, _q in varied), "{:.0%}".format)
+    for key, arm, _queries in varied:
+        gate = arm['arm'].split(':', 1)[1]
+        out[f'real.json.{key}.{gate}'] = f"{node_share(arm)[0]:.0%}"
+        out[f'real.protos.{key}.{gate}'] = f"{arm['protos'] / arm['patterns']:.0%}"
+    # Which member the differences are taken from: the arms that have variations at all.
+    based = [arm['delta_json_bytes_by_base'] for _key, arm, _q in varied if arm['variations']]
+    out['real.bases.arms'] = str(len(based))
+    for other in ('most_learned', 'medoid'):
+        out[f'real.bases.{other}.smaller'] = str(sum(1 for bases in based if bases[other] < bases['first_learned']))
+        out[f'real.bases.{other}.larger'] = str(sum(1 for bases in based if bases[other] > bases['first_learned']))
+        out[f'real.bases.{other}.min'], out[f'real.bases.{other}.max'] = spread(
+            (bases[other] / bases['first_learned'] - 1 for bases in based), "{:+.0%}".format)
+    out['real.blocks.smaller'] = str(sum(
+        1 for _key, arm, _q in varied
+        if arm['variations'] and arm['delta']['blocks']['json_bytes'] < arm['delta']['lcs']['json_bytes']))
+    out['real.blocks.unequal'] = str(sum(
+        1 for _key, arm, _q in varied
+        if arm['variations'] and arm['delta']['blocks']['json_bytes'] != arm['delta']['lcs']['json_bytes']))
+    out['real.blocks.larger'] = str(sum(
+        1 for _key, arm, _q in varied
+        if arm['variations'] and arm['delta']['blocks']['json_bytes'] > arm['delta']['lcs']['json_bytes']))
+    main = [arms_of(result)[MAIN_VARIATION]['selection']['0.1'] for result in feedbacks.values()]
+    out['real.candidates.share.min'], out['real.candidates.share.max'] = spread(
+        (seen['candidates'] / seen['patterns_in_node'] for seen in main), "{:.0%}".format)
+    out['real.family_bound.more'] = str(sum(
+        1 for seen in main
+        if seen['family_bound_proto_rows'] + seen['family_bound_variation_rows'] > seen['rows_today']))
+    out['real.gated.changed.min'], out['real.gated.changed.max'] = spread(
+        (seen['answers_proto_gated_differing_from_full'] for seen in main), str)
+    out['real.gated.changed.far.max'] = str(max(
+        arms_of(result)[MAIN_VARIATION]['selection']['0.3']['answers_proto_gated_differing_from_full']
+        for result in feedbacks.values()))
+    out['real.sources.other'] = str(len(feedbacks) - len(COSTLY))
+
+    # The same sequences in two orders.
+    ordered = [(key, arm) for key, result in results['order'].items() for arm in result['arms']]
+    counted = [(key, arm) for key, arm in ordered if lossy(arm['arm'])]
+    fired = [(key, arm) for key, arm in counted if min(arm['patterns']) < arms_of(results['order'][key])['all']['patterns'][0]]
+    out['order.counting.pairs'] = str(len(counted))
+    out['order.counting.fired'] = str(len(fired))
+    out['order.counting.differ'] = str(sum(1 for _key, arm in fired if not arm['identical']))
+    out['order.shared.min'], out['order.shared.max'] = spread(
+        (arm['patterns_in_both'] / min(arm['patterns']) for _key, arm in fired), "{:.0%}".format)
+    out['order.answers.min'], out['order.answers.max'] = spread(
+        (arm['answers_differing'] / arm['queries'] for _key, arm in fired), "{:.0%}".format)
+    out['order.answers.total'] = number(sum(arm['answers_differing'] for _key, arm in fired))
+    out['order.answers.asked'] = number(sum(arm['queries'] for _key, arm in fired))
+    kept = [(key, arm) for key, arm in ordered if arm['arm'].startswith('variation:') and arm['protos'][0] < arm['patterns'][0]]
+    out['order.protos.shared.min'], out['order.protos.shared.max'] = spread(
+        (arm['protos_in_both'] / min(arm['protos']) for _key, arm in kept), "{:.0%}".format)
+    for key, result in results['order'].items():
+        for arm in result['arms']:
+            stem = f"order.{key}.{arm['arm']}"
+            out[f'{stem}.forwards'], out[f'{stem}.backwards'] = (number(count) for count in arm['patterns'])
+            out[f'{stem}.both'] = number(arm['patterns_in_both'])
+            out[f'{stem}.answers'] = str(arm['answers_differing'])
+
+    # The two-node experiment.
+    schemes, sources = settings['hierarchy']['schemes'], settings['hierarchy']['sources']
+    out['hier.schemes'] = str(len(schemes))
+    out['hier.gates'] = str(len(settings['hierarchy']['gates']))
+    out['hier.rebuilt'] = number(sum(count for result in hierarchies.values()
+                                     for count in result['rebuilt_from_the_event'].values()))
+    out['hier.variations'] = number(sum(result['variations'] for result in hierarchies.values()))
+    new = [result['queries_with_a_new_context_chunk'] / result['queries'] for result in hierarchies.values()]
+    out['hier.new.min'], out['hier.new.max'] = spread(new, "{:.0%}".format)
+    out['hier.comparisons'] = str(4 * (len(cells_of(schemes)) - 1) * len(settings['hierarchy']['gates']))
+    out['hier.chunks.max'] = number(max(result['chunks'] for result in hierarchies.values()))
+    for gate_index, gate in enumerate(settings['hierarchy']['gates'], 1):
+        of_gate = [hierarchies[(key, gate)] for key in sources]
+        out[f'hier.gate.{gate_index}'] = gate
+        for key in sources:
+            result = hierarchies[(key, gate)]
+            stem = f'hier.{gate_index}.{key}'
+            out[f'{stem}.variation_share'] = percent(result['instances_that_are_variations'], result['chunk_instances'])
+            out[f'{stem}.chunks'], out[f'{stem}.variations'] = number(result['chunks']), number(result['variations'])
+            out[f'{stem}.new'] = percent(result['queries_with_a_new_context_chunk'], result['queries'])
+            out[f'{stem}.stored_targets'] = percent(result['targets_stored'], result['queries'])
+        out[f'hier.{gate_index}.splices.min'], out[f'hier.{gate_index}.splices.max'] = spread(
+            (result['splices_per_variation'] for result in of_gate if result['variations']), "{:.1f}".format)
+        out[f'hier.{gate_index}.items.min'], out[f'hier.{gate_index}.items.max'] = spread(
+            (result['items_per_variation'] for result in of_gate if result['variations']), "{:.1f}".format)
+        out[f'hier.{gate_index}.stands.family.min'], out[f'hier.{gate_index}.stands.family.max'] = spread(
+            (result['chunks_an_event_stands_for']['family'] for result in of_gate), "{:.1f}".format)
+        out[f'hier.{gate_index}.stands.changes.min'], out[f'hier.{gate_index}.stands.changes.max'] = spread(
+            (result['chunks_an_event_stands_for']['family+changes'] for result in of_gate), "{:.2f}".format)
+        out[f'hier.queries.{gate_index}'] = number(sum(result['queries'] for result in of_gate))
+        out[f'hier.new.{gate_index}'] = number(sum(result['queries_with_a_new_context_chunk'] for result in of_gate))
+        for scheme, mode in cells_of(schemes):
+            exact = sum(cell_of(result, scheme, mode)['event']['exact'] for result in of_gate)
+            out[f'hier.exact.{gate_index}.{scheme}.{mode}'] = number(exact)
+            if (scheme, mode) == BASELINE:
+                continue
+            for name, tally in (('all', paired(of_gate, scheme, mode)), ('new', paired(of_gate, scheme, mode, True))):
+                stem = f'hier.{name}.{gate_index}.{scheme}.{mode}'
+                out[f'{stem}.gained'], out[f'{stem}.lost'] = str(tally['gained']), str(tally['lost'])
+                out[f'{stem}.p'] = p_value(tally['p_exact'])
+                out[f'{stem}.closer'], out[f'{stem}.less_close'] = str(tally['closer']), str(tally['less_close'])
+                out[f'{stem}.p_closeness'] = p_value(tally['p_closeness'])
+                out[f'{stem}.change'] = f"{tally['closeness_change']:+.3f}"
+        for scheme in schemes[1:]:
+            out[f'hier.symbols.{gate_index}.{scheme}.min'], out[f'hier.symbols.{gate_index}.{scheme}.max'] = spread(
+                (result['upper'][scheme]['symbols'] / result['upper']['member']['symbols'] for result in of_gate),
+                "{:.1f}".format)
+            out[f'hier.candidates.{gate_index}.{scheme}.min'], out[f'hier.candidates.{gate_index}.{scheme}.max'] = spread(
+                (cell_of(result, scheme, 'top1')['candidates_each'] / cell_of(result, 'member', 'top1')['candidates_each']
+                 for result in of_gate if cell_of(result, 'member', 'top1')['candidates_each']), "{:.1f}".format)
+    # A p value as words: "p = 0.625" or "p < 0.001".
+    for name in list(out):
+        said = "p < " + out[name][1:] if out[name].startswith('<') else "p = " + out[name]
+        if name.endswith('.p'):
+            out[name + 't'] = said
+        elif name.endswith('.p_closeness'):
+            out[name[:-len('.p_closeness')] + '.pt_closeness'] = said
+        elif name.startswith('real.p.'):
+            out['real.pt.' + name[len('real.p.'):]] = said
+    return out
+
+
+def real_claims(results: dict) -> list[tuple[str, bool]]:
+    feedbacks, hierarchies = results['feedback'], results['hierarchy']
+    out = []
+    varied = [(key, arm, arms_of(result)['all']) for key, result in feedbacks.items() for arm in variation_arms(result)]
+    out.append(("on real data every variation arm holds `all`'s patterns and gives `all`'s answers",
+                all(arm['patterns'] == base['patterns'] and arm['answers_differing_from_all'] == 0
+                    and arm['right'] == base['right'] for _key, arm, base in varied)))
+    for key, result in results['order'].items():
+        for arm in result['arms']:
+            if not lossy(arm['arm']):
+                out.append((f"{key}, {arm['arm']}: both orders leave the same patterns, frequencies and answers",
+                            arm['identical'] and arm['answers_differing'] == 0 and arm['right'][0] == arm['right'][1]))
+        forwards = {arm['arm']: arm['patterns'][0] for arm in result['arms']}
+        stored = arms_of(feedbacks[key])
+        out.append((f"{key}: learned forwards, each arm leaves the patterns it left in the feedback experiment",
+                    all(forwards[name] == stored[name]['patterns'] for name in forwards)))
+    for (key, gate), result in hierarchies.items():
+        out.append((f"{key}, {gate}: every variation is rebuilt from its proto and its event alone",
+                    all(count == result['variations'] for count in result['rebuilt_from_the_event'].values())))
+    gates = results['record']['settings']['hierarchy']['gates']
+    sources = results['record']['settings']['hierarchy']['sources']
+    for key in sources:
+        cells = [cell_of(hierarchies[(key, gate)], *BASELINE) for gate in gates]
+        out.append((f"{key}: what a node sends up today gives the same answers whatever gate the lower node learned through",
+                    all(cell['exact_each'] == cells[0]['exact_each'] and cell['closeness_each'] == cells[0]['closeness_each']
+                        for cell in cells)))
+
+    # Section 2: what the text says about the arms that do not store.
+    out.append(("count:similarity:0.9: no data set differs from `all` with p below 0.05",
+                all(arms_of(result)['count:similarity:0.9']['sign_test_p'] >= 0.05 for result in feedbacks.values())))
+    out.append((f"apart from {' and '.join(COSTLY)}, no arm that does not store differs from `all` with p below 0.05",
+                all(arm['sign_test_p'] >= 0.05 for key, result in feedbacks.items() if key not in COSTLY
+                    for arm in result['arms'] if lossy(arm['arm']))))
+    fired = [arm for result in results['order'].values() for arm in result['arms']
+             if lossy(arm['arm']) and min(arm['patterns']) < arms_of(result)['all']['patterns'][0]]
+    out.append(("learned backwards, a node that does not store near copies differs wherever its gate left something out",
+                bool(fired) and all(not arm['identical'] for arm in fired)))
+
+    # Section 4.4: what the text says about each scheme against `member`, under every gate.
+    def against(scheme, mode, new_only=False):
+        return [paired([hierarchies[(key, gate)] for key in sources], scheme, mode, new_only) for gate in gates]
+
+    out.append(("the proto's name alone loses exact answers under every gate",
+                all(tally['lost'] > tally['gained'] and tally['p_exact'] < 0.05 for tally in against('family', 'top1'))))
+    for scheme in ('family+member', 'family+difference', 'family+splices', 'family+items', 'family+member+changes'):
+        out.append((f"{scheme} under top1 gives `member`'s exact answers within chance under every gate",
+                    all(tally['p_exact'] >= 0.05 for tally in against(scheme, 'top1'))))
+        out.append((f"{scheme} under top1 is not closer than `member` under every gate, on the queries new to the lower node",
+                    not all(tally['closer'] > tally['less_close'] and tally['p_closeness'] < 0.05
+                            for tally in against(scheme, 'top1', new_only=True))))
+    out.append(("without positions and without the member's name, the difference in parts loses exact answers under every gate",
+                all(tally['lost'] > tally['gained'] and tally['p_exact'] < 0.05
+                    for tally in against('family+changes', 'top1'))))
+    for scheme in ('family+member', 'family+difference'):
+        out.append((f"{scheme} under recognized is not closer than `member` under any gate",
+                    all(tally['closer'] <= tally['less_close'] for tally in against(scheme, 'recognized'))))
+    schemes = results['record']['settings']['hierarchy']['schemes']
+    out.append(("an ensemble loses exact answers under every scheme and every gate",
+                all(tally['lost'] > tally['gained'] for scheme in schemes for tally in against(scheme, 'top5'))))
+    out.append(("`member` as an ensemble loses exact answers beyond chance",
+                all(tally['p_exact'] < 0.05 for tally in against('member', 'top5'))))
+    out.append(("`member` as an ensemble is closer beyond chance on the queries new to the lower node",
+                all(tally['closer'] > tally['less_close'] and tally['p_closeness'] < 0.05
+                    for tally in against('member', 'top5', new_only=True))))
+    out.append(("an ensemble leans closer on the queries new to the lower node under every scheme and every gate",
+                all(tally['closer'] > tally['less_close'] for scheme in schemes
+                    for tally in against(scheme, 'top5', new_only=True))))
+    return out
+
+
+def build_real(run_dir: Path, template: str | None = None) -> str:
+    """The notes of the real suite in `run_dir`, as text."""
+    results = load_real(run_dir)
+    stale = [name for name in run.real_files() if run.digest(run_dir / name) != results['record']['results'][name]]
+    if stale:
+        raise ValueError(f"run.json does not describe these result files: {', '.join(stale)}")
+    failed = [statement for statement, holds in real_claims(results) if not holds]
+    if failed:
+        raise ValueError("the notes say what the results do not: " + "; ".join(failed))
+    values = {**real_tables(results), **real_figures(results)}
+    text = REAL_TEMPLATE.read_text() if template is None else template
+
+    def put(match) -> str:
+        name = match.group(1)
+        if name not in values:
+            raise KeyError(f"the template asks for {name!r}, which no result gives")
+        return values[name]
+
+    return rewrap(re.sub(r"\{\{([^{}]+)\}\}", put, text))
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('run_dir', nargs='?', type=Path, default=run.PILOT)
     arguments = parser.parse_args(argv)
-    (arguments.run_dir / 'notes.md').write_text(build(arguments.run_dir))
+    suite = json.loads((arguments.run_dir / 'run.json').read_text())['suite']
+    text = build_real(arguments.run_dir) if suite == 'real' else build(arguments.run_dir)
+    (arguments.run_dir / 'notes.md').write_text(text)
     sys.stderr.write(f"{arguments.run_dir / 'notes.md'} written\n")
 
 

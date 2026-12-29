@@ -1,0 +1,160 @@
+{
+ "benchmark": "variation_learning",
+ "suite": "real",
+ "kato": {
+  "version": "9.0.0",
+  "head": "bb1646baa93b6ad10bef9fe47a635e8cac5a2e63",
+  "tree": "3b5b08d65ccace5e31549592d43e12e9d4b35a74",
+  "unchanged": true
+ },
+ "client": {
+  "python": "3.10.20",
+  "rapidfuzz": "3.14.1",
+  "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39"
+ },
+ "settings": {
+  "learn_cap": 1000,
+  "queries": 200,
+  "feedback": {
+   "sources": [
+    "hdfs",
+    "msnbc",
+    "wikitext",
+    "bpi2012",
+    "sepsis",
+    "bach",
+    "unix",
+    "credit",
+    "churn"
+   ],
+   "arms": [
+    "all",
+    "count:similarity:0.8",
+    "count:similarity:0.9",
+    "count:evidence_ratio_whole:0.5",
+    "count:evidence_ratio_whole:0.65",
+    "count:good_odds:32",
+    "drop:similarity:0.9",
+    "variation:similarity:0.8",
+    "variation:evidence_ratio_whole:0.65"
+   ],
+   "recall_threshold": 0.1
+  },
+  "order": {
+   "sources": [
+    "hdfs",
+    "msnbc",
+    "wikitext",
+    "bpi2012",
+    "sepsis",
+    "bach",
+    "unix",
+    "credit",
+    "churn"
+   ],
+   "arms": [
+    "all",
+    "count:similarity:0.9",
+    "count:evidence_ratio_whole:0.65",
+    "variation:similarity:0.8"
+   ]
+  },
+  "hierarchy": {
+   "sources": [
+    "bpi2012",
+    "hdfs",
+    "unix",
+    "sepsis",
+    "wikitext",
+    "bach"
+   ],
+   "gates": [
+    "similarity:0.75",
+    "evidence_ratio_whole:0.5"
+   ],
+   "chunk": 8,
+   "group": 8,
+   "schemes": [
+    "member",
+    "family",
+    "family+member",
+    "family+difference",
+    "family+splices",
+    "family+items",
+    "family+changes",
+    "family+member+changes"
+   ],
+   "modes": [
+    "top1",
+    "top5",
+    "recognized"
+   ],
+   "recall_threshold": 0.1
+  }
+ },
+ "data": {
+  "files": {
+   "hdfs": {
+    "HDFS_v1.zip": "04f919f2185821f23f045dca611a7586429bdabc601bd7b43f30005f8e289b01"
+   },
+   "msnbc": {
+    "msnbc_com_anonymous_web_data.zip": "c5b8295caef74a6ed592e743c1c92c488e44a1e3c0287ed6940f3778a83df708"
+   },
+   "wikitext": {
+    "wikitext-2.valid.txt": "f0737ed31fc1329026e95cb8b98e19c2a182c39c240ab909dc31abf2f8af58e8",
+    "wikitext-2.test.txt": "d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0"
+   },
+   "bpi2012": {
+    "BPI_Challenge_2012.xes.gz": "5cd9cc16b9bcb20bd4aae45666a5d87479ddbf47e6371618b6ad217174cecdf3"
+   },
+   "sepsis": {
+    "Sepsis_Cases_Event_Log.xes.gz": "709c52340306415952811b9b9c5dc6bcc8f8d47d583eba39df9a538459dc543a"
+   },
+   "bach": {
+    "bach_choral_harmony.zip": "6b5a0d52262839ead7605b8b95f455d464299a245638f44990fcb443bd0f4aaf"
+   },
+   "unix": {
+    "unix_user_data.zip": "136fc89929dab49b8f376ffb2b49a403bd35f0d03b09ffb232400c0d9c97f7eb"
+   },
+   "credit": {
+    "lessons/03-encoding-is-the-model/data/default_of_credit_card_clients.csv": "4edce6da569b2c30788a85fd98a9bafb1a983e8ca1a7aac875dd7ff853cbd0bb"
+   },
+   "churn": {
+    "data/churn.csv": "43f5302ec5e700b8d9eafab8f0149d211ae7a93fd322963dcdbab529f9790497"
+   }
+  },
+  "kato_tutorials_commit": "d118d296835a3b80878055a61989c5b62884e51a"
+ },
+ "results": {
+  "feedback_hdfs.json": "30d3279bfa590730c5092e28a5a1eec7b81b6455c797611aa57818ae7e0f8968",
+  "feedback_msnbc.json": "da431af30b98c08d7df9aaf6f27ac46e1c8a3e554d7ee58f075725bc670cfd2a",
+  "feedback_wikitext.json": "2531d3a8c3d2ba042fb1ac75e475ea3e4fc818070415f1c5bb1a7dc1bd7a2e4b",
+  "feedback_bpi2012.json": "fd22326358202e8c1d60f522d73d03c382903b0600c342fb901c8bc896b2202a",
+  "feedback_sepsis.json": "698902e0f2db09c5d78b24f8bc4a91aed9ce463ea18ac04eac2057be031105bc",
+  "feedback_bach.json": "110ead35eb161b78f5a4616f05585fdfc1960ad0ebab634e0717a567a9641a8e",
+  "feedback_unix.json": "b8d0ed6af71eaa8410a1e1fbeb6910c1363654f3b487cb5a3c0e332692889efe",
+  "feedback_credit.json": "713ec40fe20850c721d6ed3d1ecde3bbf9d8b732b60d767681e9abe9fcf357fc",
+  "feedback_churn.json": "3a3b1d15cd3741120c0ded3b143102a67ab23ac8ed3f60e810ade25462d93d90",
+  "order_hdfs.json": "833009ea851dea5754164c03e50345625f715eedda71e0032977edcb58c3b38f",
+  "order_msnbc.json": "6e20e57c69a2cfcb1ba52f8b49ae2d82d8f2eb2f45fcc3ffcbfe6c26888da995",
+  "order_wikitext.json": "f5c3dba768a2b8300f25d8200f65867cef64353fe99fc37db5afcdb5962fece2",
+  "order_bpi2012.json": "89f65d3bf9fd3d6e5ef25e8d6ab66cb2f6bf75db37afd2911f96157322cf5609",
+  "order_sepsis.json": "8cda53bb7885d1b91db9cfcd415161b2fcd0287a148a528a1d90e15e8426af53",
+  "order_bach.json": "a9937735279f48d40a492df98073db4ed875c0e2bfb5351b38a24beeb9174956",
+  "order_unix.json": "d15fea00cd3726647409aa2d8fb58c627183573ae909e815ea76118dd3c24923",
+  "order_credit.json": "c62fc332fa003199950146ddab34c583789310ff84cae79d08d5c4cb1c323340",
+  "order_churn.json": "963638560111d29ab4731b2415c300d3426923d7fae2fee443e163158f355372",
+  "hierarchy_bpi2012_similarity_0.75.json": "eeadee383e1d67102b9ff0302f6034d84a676f789cc135002dfdb64e250b5239",
+  "hierarchy_hdfs_similarity_0.75.json": "fce9b5025a7204d88c8a30906adde2b87882115a389fae7026d06bcb6bb74f9b",
+  "hierarchy_unix_similarity_0.75.json": "3a817b6f6c17cee079d6a852258fc6037b1cb75cf704cfa63df17633ef5be861",
+  "hierarchy_sepsis_similarity_0.75.json": "850050e32f35075a05959f7a459eedbd6b54ae89a69d4561caad604ca14ddcf3",
+  "hierarchy_wikitext_similarity_0.75.json": "63e44d135d02c6e2b3533c500895e014a9073394e94a367e267d8399f73919b6",
+  "hierarchy_bach_similarity_0.75.json": "932e743550574f2bd2b0d3593a90febea4d2b8d438260868c8d04774d44ec686",
+  "hierarchy_bpi2012_evidence_ratio_whole_0.5.json": "502a21b5930c1167414a2d8d10245bc5c49847b198e686b773a77e46c20d4008",
+  "hierarchy_hdfs_evidence_ratio_whole_0.5.json": "442e83266912dd9594de94292a0f453e37c69c8ba3d476561c5d1cf961c35db3",
+  "hierarchy_unix_evidence_ratio_whole_0.5.json": "2ac865b375c62c471a11973560f1775f375cf9b48dde08774329a69795bf65bc",
+  "hierarchy_sepsis_evidence_ratio_whole_0.5.json": "e536c7d070dea0a97b4b40409a198ec45b7e6eadd346e3b8942daed54a4e1228",
+  "hierarchy_wikitext_evidence_ratio_whole_0.5.json": "c56a066368666a05587f1425f3c04554749fe5588c07ddf9c1f36be238cb9085",
+  "hierarchy_bach_evidence_ratio_whole_0.5.json": "c4893264d7ccea00311221330a62c27654d577ccd942cff31da2394c45361fca"
+ }
+}

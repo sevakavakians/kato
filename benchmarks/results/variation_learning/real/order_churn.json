@@ -1,0 +1,81 @@
+{
+ "experiment": "order",
+ "source": "churn",
+ "learn_cap": 1000,
+ "recall_threshold": 0.1,
+ "arms": [
+  {
+   "arm": "all",
+   "learns": 1000,
+   "queries": 200,
+   "patterns": [
+    1000,
+    1000
+   ],
+   "patterns_in_both": 1000,
+   "same_frequency": 1000,
+   "identical": true,
+   "right": [
+    158,
+    158
+   ],
+   "answers_differing": 0
+  },
+  {
+   "arm": "count:similarity:0.9",
+   "learns": 1000,
+   "queries": 200,
+   "patterns": [
+    999,
+    999
+   ],
+   "patterns_in_both": 998,
+   "same_frequency": 998,
+   "identical": false,
+   "right": [
+    158,
+    158
+   ],
+   "answers_differing": 0
+  },
+  {
+   "arm": "count:evidence_ratio_whole:0.65",
+   "learns": 1000,
+   "queries": 200,
+   "patterns": [
+    999,
+    999
+   ],
+   "patterns_in_both": 998,
+   "same_frequency": 998,
+   "identical": false,
+   "right": [
+    158,
+    158
+   ],
+   "answers_differing": 0
+  },
+  {
+   "arm": "variation:similarity:0.8",
+   "learns": 1000,
+   "queries": 200,
+   "patterns": [
+    1000,
+    1000
+   ],
+   "patterns_in_both": 1000,
+   "same_frequency": 1000,
+   "identical": true,
+   "right": [
+    158,
+    158
+   ],
+   "answers_differing": 0,
+   "protos": [
+    905,
+    907
+   ],
+   "protos_in_both": 822
+  }
+ ]
+}

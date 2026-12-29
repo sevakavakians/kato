@@ -22,8 +22,21 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 
 import kato  # noqa: E402
+from benchmarks.ranking import datasets  # noqa: E402
 from benchmarks.ranking.generated import Rng  # noqa: E402
-from benchmarks.variation_learning import cases, delta, feedback, gates, report, run, separation, stream  # noqa: E402
+from benchmarks.variation_learning import (  # noqa: E402
+    cases,
+    delta,
+    feedback,
+    gates,
+    hierarchy,
+    order,
+    real,
+    report,
+    run,
+    separation,
+    stream,
+)
 from benchmarks.variation_learning.node import Node, count  # noqa: E402
 from kato.informatics.extractor import SequenceMatcher  # noqa: E402
 from kato.informatics.prediction_metrics import PENALTY_BITS  # noqa: E402
@@ -32,6 +45,7 @@ from kato.storage.identifiers import PATTERN_NAME_RE  # noqa: E402
 
 SEED = 20261228
 PILOT = run.PILOT
+REAL = run.REAL
 
 
 def events(text: str) -> list:
@@ -535,6 +549,29 @@ def test_the_order_of_learning_changes_a_node_that_counts_and_not_one_that_keeps
     assert counted.node.total_freq == recounted.node.total_freq == len(occurrences)
 
 
+def test_two_orders_of_one_stream_are_compared_arm_by_arm(small):
+    made, occurrences, _node = small
+    sequences = [sequence for _index, sequence in occurrences]
+    asked = [(stm, truth) for stm, truth in stream.queries(made, SEED, 30, 5)]
+
+    everything = order.compare('all', sequences, asked)
+    assert everything['identical'] and everything['answers_differing'] == 0
+    assert everything['patterns'][0] == everything['patterns'][1] == everything['patterns_in_both'] \
+        == everything['same_frequency']
+    assert everything['right'][0] == everything['right'][1] and 'protos' not in everything
+
+    kept = order.compare('variation:evidence_ratio_whole:0.65', sequences, asked)
+    assert kept['identical'] and kept['answers_differing'] == 0, "every sequence is kept, whatever came first"
+    assert kept['patterns'] == everything['patterns'] and kept['right'] == everything['right']
+    assert kept['protos_in_both'] < min(kept['protos']), "only the grouping depends on the order"
+
+    counted = order.compare('count:evidence_ratio_whole:0.65', sequences, asked)
+    assert not counted['identical'] and counted['patterns_in_both'] < min(counted['patterns'])
+    assert counted['same_frequency'] <= counted['patterns_in_both'] and max(counted['patterns']) < kept['patterns'][0]
+    assert (counted['learns'], counted['queries']) == (len(sequences), 30)
+    assert order.compare('count:evidence_ratio_whole:0.65', sequences, asked) == counted
+
+
 def test_the_sign_test():
     assert feedback.sign_test(0, 0) == 1.0
     assert feedback.sign_test(5, 5) == 1.0
@@ -559,6 +596,208 @@ def test_results_do_not_depend_on_string_hashing(tmp_path):
                            env={**os.environ, 'PYTHONHASHSEED': hash_seed})
             written.append(out.read_bytes())
         assert written[0] == written[1], name
+
+
+# ---------------------------------------------------------------------------------- real data
+
+def test_a_cap_takes_sequences_at_even_steps():
+    assert real.evenly(list(range(10)), 4) == [0, 2, 5, 7]
+    assert real.evenly(list(range(3)), 10) == [0, 1, 2]
+    assert real.evenly([], 3) == []
+
+
+def test_a_query_on_a_held_out_sequence_is_five_events_and_the_one_that_followed():
+    held_out = [[[f"s{sequence}_{event}"] for event in range(length)] for sequence, length in enumerate((3, 5, 6, 9, 40))]
+    asked = real.sequence_queries(held_out, 10)
+    assert len(asked) == 3, "a sequence of five events or fewer has no event left to ask for"
+    for stm, truth in asked:
+        sequence, first = stm[0][0].split('_')
+        assert [event[0] for event in stm] == [f"{sequence}_{int(first) + step}" for step in range(5)]
+        assert truth == [f"{sequence}_{int(first) + 5}"]
+    assert real.sequence_queries(held_out, 10) == asked and real.sequence_queries(held_out, 10, seed=1) != asked
+
+
+def a_table(folder: Path, rows: int = 60) -> Path:
+    """A small table laid out as kato-tutorials lays out its churn data."""
+    path = folder / real.TABLE_FILES['churn'][0]
+    path.parent.mkdir(parents=True)
+    lines = ["State,Account Length,Phone,Int'l Plan,Day Mins,CustServ Calls,Churn?"]
+    for row in range(rows):
+        lines.append(f"{'KS' if row % 3 else 'OH'},{row},555-{row:04d},{'yes' if row % 4 == 0 else 'no'},"
+                     f"{(row * 37) % 100}.5,{row % 5},{'True.' if row % 4 == 0 else 'False.'}")
+    path.write_text('\n'.join(lines) + '\n')
+    return folder
+
+
+def test_a_row_of_a_table_is_its_fields_and_then_its_outcome(tmp_path):
+    learned, held_out = real.read_table('churn', a_table(tmp_path))
+    assert (len(learned), len(held_out)) == (54, 6), "row j is held out when j % 10 is 9"
+    fields, outcome = learned[0]
+    assert outcome == ['Churn?|True'] and learned[1][1] == ['Churn?|False']
+    assert fields == ['State|OH', 'Account Length|q1', "Int'l Plan|yes", 'Day Mins|q1', 'CustServ Calls|0'], \
+        "the telephone number is left out, and a number is the quartile it falls in"
+    assert {row[0][1] for row in learned} == {f'Account Length|q{quarter}' for quarter in (1, 2, 3, 4)}
+    assert real.quartile_edges([1, 1, 1, 1, 5, 9]) == [1, 5], "repeats leave fewer than three edges"
+
+    source = real.load('churn', tmp_path / 'no data needed', tmp_path, learn_cap=20, queries=4)
+    assert (len(source.learn), len(source.queries)) == (20, 4)
+    stm, truth = source.queries[0]
+    assert len(stm) == 1 and len(stm[0]) == 5 and truth in (['Churn?|True'], ['Churn?|False'])
+    with pytest.raises(ValueError, match="checkout of kato-tutorials"):
+        real.load('churn', tmp_path)
+    with pytest.raises(ValueError, match="unknown data set 'payments'"):
+        real.load('payments', tmp_path)
+
+
+def test_real_data_is_learned_through_the_same_arms(tmp_path):
+    a_table(tmp_path, rows=120)
+    arms = ['all', 'count:similarity:0.8', 'drop:similarity:0.8', 'variation:similarity:0.8']
+    result = feedback.run_real('churn', tmp_path, tmp_path, learn_cap=80, queries=10, arms=arms, jobs=1)
+    by_arm = {arm['arm']: arm for arm in result['arms']}
+    assert (result['source'], result['learns'], result['queries'], list(by_arm)) == ('churn', 80, 10, arms)
+    assert all(arm['fires_to_true_variant'] is None for arm in by_arm.values()), "real data has no library to say"
+    kept, base = by_arm['variation:similarity:0.8'], by_arm['all']
+    assert kept['variations'] > 0 and kept['patterns'] == base['patterns']
+    assert (kept['right'], kept['answers_differing_from_all']) == (base['right'], 0)
+    assert by_arm['count:similarity:0.8']['patterns'] < base['patterns']
+    with pytest.raises(ValueError, match="oracle needs the generator's clean patterns"):
+        feedback.learn_stream('oracle', None, [(None, [['a'], ['b']])])
+
+
+# ---------------------------------------------------------------------------------- what a node sends up
+
+def test_a_sequence_is_cut_into_chunks_and_a_last_symbol_alone_is_left_out():
+    sequence = [[f"e{event}"] for event in range(17)]
+    assert [len(part) for part in hierarchy.chunks_of(sequence, 8)] == [8, 8]
+    assert [len(part) for part in hierarchy.chunks_of(sequence[:11], 8)] == [8, 3]
+    assert hierarchy.chunks_of([['a', 'b']], 8) == [[['a', 'b']]], "one event of two symbols can be learned"
+    assert hierarchy.chunks_of([['a']], 8) == []
+
+
+@pytest.mark.parametrize("scheme", ['family+difference', 'family+splices', 'family+items'])
+def test_the_symbols_of_a_difference_rebuild_the_chunk(scheme):
+    rng = Rng(11)
+    alphabet = [chr(ord('a') + i) for i in range(6)] + ['|', ':', '.', '1']
+
+    def chunk():
+        return [sorted({alphabet[rng.below(10)] for _ in range(1 + rng.below(3))}) for _ in range(1 + rng.below(8))]
+
+    for _ in range(300):
+        proto, other = chunk(), chunk()
+        made = delta.make(proto, other, 'blocks')
+        symbols = hierarchy.components(made, scheme, delta.items(proto))
+        assert all(isinstance(symbol, str) for symbol in symbols) and len(set(symbols)) == len(symbols)
+        assert bool(symbols) == (proto != other)
+        assert delta.events_of(hierarchy.rebuild(delta.items(proto), sorted(symbols))) == other, \
+            "in any order: a node sorts the symbols of an event"
+    base = ['a', None, 'b', None, 'c']
+    assert hierarchy.components([[2, 1, ['x', None]]], 'family+items', base) == \
+        ['R|2|\"b\"', 'I|2.0|\"x\"', 'I|2.1|null'], "a dropped item is named, so only the same drop is the same symbol"
+    assert hierarchy.components([[2, 1, ['x']]], 'family+splices', base) == ['S|2:1:[\"x\"]']
+    assert hierarchy.components([[2, 1, ['x']]], 'family+difference', base) == ['D|[[2,1,[\"x\"]]]']
+    assert hierarchy.components([[2, 1, ['x']]], 'family+member', base) == \
+        hierarchy.components([], 'family+items', base) == []
+
+
+def test_the_changes_of_a_difference_carry_no_position():
+    base = ['a', None, 'b', None, 'c', None, 'b']
+    here = hierarchy.components([[2, 1, ['x']]], 'family+changes', base)
+    there = hierarchy.components([[6, 1, ['x']]], 'family+changes', base)
+    assert here == there == ['+|x', '-|b'], "the same change at another place is the same symbols"
+    assert hierarchy.components([[1, 2, [None, 'x', 'x']]], 'family+changes', base) == ['+|x', '-|b'], \
+        "an event boundary is not a symbol, and a symbol that came twice is named once"
+    assert hierarchy.components([], 'family+changes', base) == []
+
+
+@pytest.fixture(scope="module")
+def lower(small):
+    made, occurrences, _node = small
+    parts = [part for _index, sequence in occurrences for part in hierarchy.chunks_of(sequence, 8)]
+    learned = feedback.learn_stream('variation:similarity:0.75', None, [(None, part) for part in parts])
+    return hierarchy.Lower(learned, 'similarity', 0.75), parts
+
+
+def test_what_the_lower_node_sends_up_reads_back_to_the_chunk(lower):
+    lower, parts = lower
+    node = lower.node
+    assert lower.owner and len(lower.protos) + len(lower.owner) == len(node.data)
+    for name, content in node.data.items():
+        proto = lower.proto_of(name)
+        assert lower.event(name, 'member') == ['M|' + name]
+        assert lower.event(name, 'family') == ['F|' + proto]
+        for scheme in hierarchy.SCHEMES:
+            event = sorted(lower.event(name, scheme))
+            read_proto, read_content = lower.read_back(event, scheme)
+            assert read_proto == proto
+            if scheme not in ('family', 'family+changes'):
+                assert read_content == content, "the event says which chunk it was"
+            if scheme != 'member':
+                assert event.count('F|' + proto) == 1
+            if proto == name and scheme != 'member':
+                assert event == ['F|' + name], "a proto sends its own name and nothing else"
+        for scheme in hierarchy.REBUILDING:
+            assert lower.rebuilt(name, scheme), "from the proto and the event alone"
+    assert {lower.event(name, 'family+member')[1] for name in lower.owner} == {'M|' + name for name in lower.owner}
+    for name in lower.owner:
+        both, changes = lower.event(name, 'family+member+changes'), lower.event(name, 'family+changes')
+        assert both == [changes[0], 'M|' + name] + changes[1:]
+
+    # An event that several chunks give is read back as the most learned of them, the first by name among equals.
+    for proto in lower.protos:
+        family = [name for name in node.data if lower.proto_of(name) == proto]
+        most = max(node.freq[name] for name in family)
+        expected = min(name for name in family if node.freq[name] == most)
+        assert lower.read_back(['F|' + proto], 'family') == (proto, node.data[expected])
+
+    # A chunk the node holds is seen as itself. One it does not hold goes where the gate sends it.
+    held = lower.seen(parts[0])
+    assert held['stored'] == node.name_of(parts[0]) and held['ranked'][0] == held['stored']
+    assert lower.shown(parts[0], 'family+splices', 'recognized') == lower.event(held['stored'], 'family+splices')
+    changed = [list(event) for event in parts[0]]
+    changed[2] = ['never seen']
+    new = lower.seen(changed)
+    assert new['stored'] is None and new['proto'] == lower.proto_of(held['stored'])
+    shown = lower.shown(changed, 'family+items', 'recognized')
+    assert shown[0] == 'F|' + new['proto']
+    assert [symbol for symbol in shown if symbol.endswith('|\"never seen\"')], "the item it gained is one symbol"
+    assert delta.events_of(hierarchy.rebuild(delta.items(node.data[new['proto']]), shown)) == changed
+    assert lower.shown(changed, 'family+member', 'recognized') == ['F|' + new['proto']], "it was never learned: no name"
+    assert '+|never seen' in lower.shown(changed, 'family+member+changes', 'recognized')
+    assert lower.shown(changed, 'member', 'top1') == ['M|' + new['ranked'][0]]
+    assert len(lower.shown(changed, 'member', 'top5')) == len(new['ranked']) <= 5
+    assert lower.shown([['nothing'], ['like it']], 'family', 'recognized') == []
+
+
+def test_the_two_node_experiment_asks_every_scheme_the_same_queries(small):
+    made, occurrences, _node = small
+    sequences = [sequence for _index, sequence in occurrences if len(sequence) >= 12]
+    source = real.Source('generated', sequences[:60], sequences[60:], [])
+    result = hierarchy.run_source(source, chunk=6, gate='similarity:0.75', queries=25)
+    assert result == hierarchy.run_source(source, chunk=6, gate='similarity:0.75', queries=25)
+    assert result['protos'] + result['variations'] == result['chunks'] <= result['chunk_instances']
+    assert 0 < result['queries'] <= 25 and result['variations'] > 0
+    cells = {(cell['scheme'], cell['mode']): cell for cell in result['cells']}
+    assert len(cells) == len(hierarchy.SCHEMES) * len(hierarchy.MODES) - 1 and ('member', 'recognized') not in cells
+    for cell in cells.values():
+        for read in (*hierarchy.READS, 'new_context'):
+            tally = cell[read]
+            assert max(tally['exact'], tally['first_event'], tally['family']) <= tally['answered'] <= result['queries']
+            assert tally['exact'] <= tally['closeness'] <= tally['answered'] + 1e-9
+        assert cell['new_context']['answered'] <= result['queries_with_a_new_context_chunk']
+        assert len(cell['exact_each']) == result['queries'] and cell['exact_each'].count('1') == cell['event']['exact']
+        each = [int(value) for value in cell['closeness_each'].split()]
+        assert len(each) == result['queries'] and abs(sum(each) / 10000 - cell['event']['closeness']) < 0.01
+    assert len(result['new_context_each']) == result['queries']
+    assert result['new_context_each'].count('1') == result['queries_with_a_new_context_chunk']
+    assert result['rebuilt_from_the_event'] == dict.fromkeys(hierarchy.REBUILDING, result['variations'])
+    stands_for = result['chunks_an_event_stands_for']
+    assert stands_for['family'] == result['chunks'] / result['protos'] and stands_for['family+changes'] >= 1
+    assert all(stands_for[scheme] == 1 for scheme in hierarchy.SCHEMES if scheme not in ('family', 'family+changes'))
+    for cell in cells.values():
+        assert cell['event']['answered'] == cell['family']['answered'], "both reads answer when the ensemble has entries"
+    upper = result['upper']
+    assert upper['family']['distinct_symbols'] == result['protos'] or upper['family']['distinct_symbols'] < result['protos']
+    assert upper['family']['symbols'] <= upper['family+member']['symbols'] <= upper['family+items']['symbols']
 
 
 # ---------------------------------------------------------------------------------- the notes
@@ -642,6 +881,32 @@ def test_filled_text_is_wrapped_again_and_markup_is_left_alone():
         report.rewrap("word " * 22 + "1. and a line that would begin a numbered list")
 
 
+def two_node_result(cells: dict, new: str) -> dict:
+    """A two-node result of four queries: `cells` gives each (scheme, mode) its exact answers and its closeness."""
+    return {'new_context_each': new, 'cells': [
+        {'scheme': scheme, 'mode': mode, 'exact_each': exact, 'closeness_each': closeness}
+        for (scheme, mode), (exact, closeness) in cells.items()]}
+
+
+def test_a_cell_is_compared_with_what_a_node_sends_up_today_query_by_query():
+    one = two_node_result({('member', 'top1'): ('1100', '10000 10000 2000 0'),
+                           ('family+member', 'top1'): ('1011', '10000 5000 10000 10000')}, new='0011')
+    other = two_node_result({('member', 'top1'): ('0000', '0 0 0 0'),
+                             ('family+member', 'top1'): ('0001', '0 0 0 10000')}, new='1000')
+    whole = report.paired([one, other], 'family+member', 'top1')
+    assert (whole['queries'], whole['gained'], whole['lost']) == (8, 3, 1)
+    assert (whole['closer'], whole['less_close']) == (3, 1), "the second query of the first result lost closeness"
+    assert whole['p_exact'] == feedback.sign_test(3, 1) == 0.625
+    assert math.isclose(whole['closeness_change'], (-0.5 + 0.8 + 1.0 + 1.0) / 8)
+    new = report.paired([one, other], 'family+member', 'top1', new_only=True)
+    assert (new['queries'], new['gained'], new['lost'], new['closer'], new['less_close']) == (3, 2, 0, 2, 0)
+    same = report.paired([one, other], *report.BASELINE)
+    assert (same['gained'], same['lost'], same['closer'], same['less_close'], same['p_exact']) == (0, 0, 0, 0, 1.0)
+    assert report.pair_text(3, 1, 0.625) == "3, 1 (0.625)"
+    assert ('member', 'recognized') not in report.cells_of(hierarchy.SCHEMES)
+    assert len(report.cells_of(hierarchy.SCHEMES)) == len(hierarchy.SCHEMES) * len(hierarchy.MODES) - 1
+
+
 def test_the_notes_are_built_from_the_result_files():
     """Every table and every figure of the notes comes from a result file, so building them again changes nothing."""
     assert report.build(PILOT) == (PILOT / 'notes.md').read_text()
@@ -691,8 +956,78 @@ def test_notes_are_refused_when_they_say_what_the_results_do_not(tmp_path):
         report.build(tmp_path)
 
 
+# ---------------------------------------------------------------------------------- the real-data run
+
+def test_the_real_notes_are_built_from_the_result_files():
+    assert report.build_real(REAL) == (REAL / 'notes.md').read_text()
+
+
+def test_the_real_run_json_describes_the_result_files_and_the_data():
+    described = json.loads((REAL / 'run.json').read_text())
+    assert described['suite'] == 'real'
+    assert described['results'] == {name: run.digest(REAL / name) for name in run.real_files()}
+    assert described['kato']['unchanged'] is True, "the results were made with kato/ as it was committed"
+    settings = described['settings']
+    assert (settings['learn_cap'], settings['queries']) == (run.REAL_LEARN, run.REAL_QUERIES)
+    assert settings['feedback'] == {'sources': list(real.SOURCES), 'arms': list(feedback.REAL_ARMS),
+                                    'recall_threshold': feedback.RECALL}
+    assert settings['order'] == {'sources': list(real.SOURCES), 'arms': list(order.ARMS)}
+    assert settings['hierarchy']['schemes'] == list(hierarchy.SCHEMES)
+    assert settings['hierarchy']['gates'] == list(run.HIERARCHY_GATES)
+
+    # The data that was read is the pinned data, and the tables come from one commit of kato-tutorials.
+    files = described['data']['files']
+    assert set(files) == set(real.SOURCES)
+    for key in real.SEQUENCES:
+        for download in datasets.DATASETS[key].downloads:
+            assert len(files[key][download.filename]) == 64
+            if download.sha256:
+                assert files[key][download.filename] == download.sha256
+    assert len(described['data']['kato_tutorials_commit']) == 40
+
+    for key in real.SOURCES:
+        result = json.loads((REAL / f'feedback_{key}.json').read_text())
+        assert (result['source'], result['learn_cap']) == (key, run.REAL_LEARN)
+        assert [arm['arm'] for arm in result['arms']] == list(feedback.REAL_ARMS)
+        assert result['learns'] <= run.REAL_LEARN and 0 < result['queries'] <= run.REAL_QUERIES
+        ordered = json.loads((REAL / f'order_{key}.json').read_text())
+        assert (ordered['source'], [arm['arm'] for arm in ordered['arms']]) == (key, list(order.ARMS))
+    for gate in run.HIERARCHY_GATES:
+        for key in run.HIERARCHY_SOURCES:
+            result = json.loads((REAL / run.hierarchy_file(key, gate)).read_text())
+            assert (result['source'], result['gate'], result['chunk']) == (key, gate, run.HIERARCHY_CHUNK)
+            assert {(cell['scheme'], cell['mode']) for cell in result['cells']} == set(report.cells_of(hierarchy.SCHEMES))
+
+
+def test_every_statement_the_real_notes_make_about_the_results_holds():
+    statements = report.real_claims(report.load_real(REAL))
+    assert len(statements) > 60
+    assert [statement for statement, holds in statements if not holds] == []
+
+
+def test_real_notes_are_refused_when_they_say_what_the_results_do_not(tmp_path):
+    for name in [*run.real_files(), 'run.json']:
+        shutil.copy(REAL / name, tmp_path / name)
+    assert report.build_real(tmp_path, template="{{real.sources}} data sets") == f"{len(real.SOURCES)} data sets"
+    with pytest.raises(KeyError, match="no result gives"):
+        report.build_real(tmp_path, template="{{real.quarrels}}")
+
+    # A variation arm whose answers differ from `all`'s: the notes say none does.
+    path = tmp_path / 'feedback_hdfs.json'
+    result = json.loads(path.read_text())
+    next(arm for arm in result['arms'] if arm['arm'] == 'variation:similarity:0.8')['answers_differing_from_all'] = 1
+    run.write_json(result, path)
+    with pytest.raises(ValueError, match="run.json does not describe these result files"):
+        report.build_real(tmp_path)
+    described = json.loads((tmp_path / 'run.json').read_text())
+    described['results'][path.name] = run.digest(path)
+    run.write_json(described, tmp_path / 'run.json')
+    with pytest.raises(ValueError, match="every variation arm holds `all`'s patterns and gives `all`'s answers"):
+        report.build_real(tmp_path)
+
+
 def test_every_link_of_the_studys_pages_leads_to_a_file():
-    pages = [PILOT / 'notes.md', REPO / 'benchmarks' / 'variation_learning' / 'README.md',
+    pages = [PILOT / 'notes.md', REAL / 'notes.md', REPO / 'benchmarks' / 'variation_learning' / 'README.md',
              REPO / 'benchmarks' / 'README.md']
     found = 0
     for page in pages:
@@ -707,5 +1042,6 @@ def test_every_link_of_the_studys_pages_leads_to_a_file():
 def test_the_study_names_no_release():
     """Release numbers belong in CHANGELOG.md; run.json records the code the run was made with, as data."""
     package = REPO / 'benchmarks' / 'variation_learning'
-    for path in [PILOT / 'notes.md', package / 'README.md', package / 'notes_template.md']:
+    for path in [PILOT / 'notes.md', REAL / 'notes.md', package / 'README.md', package / 'notes_template.md',
+                 package / 'notes_real_template.md']:
         assert kato.__version__ not in path.read_text(), path.name

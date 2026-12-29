@@ -48,7 +48,8 @@ it: `python -m benchmarks.variation_learning.report`.
 6. **Not storing the STM cost answers.** Every arm that left it out answered fewer next-event queries right
    than the node that learns everything, on both seeds: {{fb.lossy.below.min}} to {{fb.lossy.below.max}}
    points fewer, for {{fb.lossy.fewer.min}} to {{fb.lossy.fewer.max}} fewer patterns.
-   {{fb.lossy.within_chance}} of the {{fb.lossy.differences}} differences are within chance.
+   {{fb.lossy.within_chance}} of the {{fb.lossy.differences}} differences are within chance. **On real
+   data it did not, where little was left out:** [the real-data notes](../real/notes.md), section 2.
 7. **Keeping the STM as a variation cost none.** The node then holds what it holds today and answers as it
    does today. Stored as differences from one whole pattern, its content came to {{st.loose.json.min}} to
    {{st.loose.json.max}} of its JSON bytes at thresholds of 0.5 and 0.65, with {{st.loose.protos.min}} to
@@ -64,7 +65,8 @@ it: `python -m benchmarks.variation_learning.report`.
     {{sel.candidates.share.max.010}} of the node at a `recall_threshold` of 0.1.
 11. **If a family's base is changed, take its medoid.** Differences taken from it were
     {{st.medoid.smaller.min.1}} to {{st.medoid.smaller.max.1}} smaller than from the first learned member on
-    one seed and {{st.medoid.smaller.min.2}} to {{st.medoid.smaller.max.2}} on the other.
+    one seed and {{st.medoid.smaller.min.2}} to {{st.medoid.smaller.max.2}} on the other. **On real data the
+    first learned member was as good a base as any:** [the real-data notes](../real/notes.md), section 3.
 
 ## 1. Three sequences, two differences
 
@@ -281,7 +283,10 @@ Gained, lost: the queries only that arm, or only `all`, gets right. p: an exact 
 - **On the plain stream, every arm that does not store the STM is below `all` on both seeds,** by
   {{fb.lossy.below.min.1}} to {{fb.lossy.below.max.1}} points on seed 1 and {{fb.lossy.below.min.2}} to
   {{fb.lossy.below.max.2}} on seed 2 ({{fb.lossy.arms}} arms). {{fb.lossy.within_chance}} of the
-  {{fb.lossy.differences}} differences are within chance at {{fb.queries}} queries (p above 0.1).
+  {{fb.lossy.differences}} differences are within chance at {{fb.queries}} queries (p above 0.1). This is a
+  result on generated data, whose queries ask for the continuation of the very patterns whose copies were
+  left out. On nine real data sets an arm that left out little lost nothing:
+  [the real-data notes](../real/notes.md), section 2.
 - **Which sequence stands for the family matters.** `cleanfirst_count` is
   {{fb.right.cleanfirst_count:evidence_ratio:0.65.1}} and {{fb.right.cleanfirst_count:evidence_ratio:0.65.2}},
   against {{fb.right.count:evidence_ratio:0.65.1}} and {{fb.right.count:evidence_ratio:0.65.2}} for the same
@@ -388,21 +393,30 @@ noise. Under the `present`-only gate a family also holds short stretches that ar
 most learned member can be one of them. With names that come from content (4.4), changing the base is a
 storage operation: no name changes, in this node or in a node above it.
 
+This is a property of the generated families, which are noisy copies of one clean pattern. On nine real
+data sets the first learned member was as good a base as any, and the most learned one was a larger one:
+[the real-data notes](../real/notes.md), section 3.
+
 ### 4.4 Names
 
 **Reasoning.** A variation's name should be the SHA-1 of its own content, computed as `Pattern.name` is
 today, and never a hash of the difference: two different lists of splices can give the same content.
 
-| Name of a variation | Read back by name | A node above | The base changes later | KATO's name rule |
+| Name of a variation | Read back by name | A node above | The base changes later | Today's check on a stored name |
 |---|---|---|---|---|
 | **SHA-1 of its own content** | Exact, rebuilt from the proto | Learns the strings it would have learned without the feature | Nothing to rename | Passes |
-| Proto's name plus the stored difference | Exact | Names depend on which proto a sequence met first | Every name of the family changes, and every pattern above that holds one | Fails |
-| Proto's name plus the difference to the STM | Not the learned sequence | The name at prediction differs from the name at learn | As above | Fails |
+| Proto's name plus the stored difference | Exact | Names depend on which proto a sequence met first | Every name of the family changes, and every pattern above that holds one | Would have to be widened |
+| Proto's name plus the difference to the STM | Not the learned sequence | The name at prediction differs from the name at learn | As above | Would have to be widened |
 | Proto's name only | Gives the proto's content | Sees one symbol for a whole family | Names change | Passes |
 
-- Pattern names are held to `^[0-9a-f]{40}$` (`kato/storage/identifiers.py`): they are written into
-  ClickHouse statement text where a parameter cannot be bound. A name that embeds symbols would put observed
-  data there.
+- A stored pattern name is checked against `^[0-9a-f]{40}$` today (`validate_pattern_name` in
+  `kato/storage/identifiers.py`): the storage code writes names into ClickHouse statement text where a
+  parameter cannot be bound, and a name that embeds symbols would put observed data there. That is a
+  safeguard of the present code and not a rule of the design. It governs what is stored, not what one node
+  sends to another.
+- **What a node sends up is a separate question from what a variation is called,** and it was tested on real
+  data: the proto's name with the member's name, with the stored difference, or with the difference in
+  parts, each as one event of the node above. [The real-data notes](../real/notes.md), section 4.
 - Where one node's pattern names are another node's symbols, the node above learns the names the node below
   returned from its learns and later observes the names the node below predicts. A name has to be the same
   string both times. A name that includes the difference to the current STM is new for every observation
@@ -511,7 +525,8 @@ Two more things a design has to settle. **Reasoning:**
 ## 7. What this does not show
 
 1. **Generated data only.** One symbol in each event. Noise that treats every symbol alike. No symbol that
-   varies without carrying information, and no real data set.
+   varies without carrying information. Nine real data sets are in
+   [the real-data notes](../real/notes.md).
 2. **Small.** Nodes of a few hundred to {{sep.patterns}} patterns. Two seeds for the answers and one for the
    separation. {{fb.queries}} queries, so one point is four queries.
 3. **Thresholds chosen on the data they are reported on.** The thresholds "for 99 in 100" in section 2.4 are
@@ -520,8 +535,8 @@ Two more things a design has to settle. **Reasoning:**
    request times.
 5. **One `recall_threshold` at learn (0.1), two at prediction (0.1 and 0.3), one noise level.**
 6. **Not run:** a gate inside KATO; emotives and metadata; events of several symbols; vectors; rolling
-   windows; retiring and purging; scoring a variation from its splices; a changed base in a live node; a
-   hierarchy of nodes.
+   windows; retiring and purging; scoring a variation from its splices; a changed base in a live node. A
+   hierarchy of two nodes is in the real-data notes, section 4.
 
 ## 8. Files
 

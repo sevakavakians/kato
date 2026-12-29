@@ -14,11 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prediction of the STM against the node, says that a stored pattern explains
   the STM, and what it costs to leave the STM out or to keep it as a
   difference from that pattern. It runs in process on KATO's own matcher and
-  scores, on generated data. KATO has no gate and no variations, and nothing
-  in `kato/` changes. The pilot's results and their reading are in
-  `benchmarks/results/variation_learning/pilot/`: `notes.md` there is built
-  from the result files, and a unit test builds it again and compares it byte
-  for byte.
+  scores. KATO has no gate and no variations, and nothing in `kato/` changes.
+  Two runs are kept under `benchmarks/results/variation_learning/`, each with
+  a `notes.md` that is built from its result files and that a unit test
+  builds again and compares byte for byte. `pilot/` is generated data. `real/`
+  is nine public data sets: the ranking benchmark's seven and two tables of
+  kato-tutorials. It measures what not storing a near copy does to a node's
+  answers and to its dependence on the order of learning, what storing
+  differences saves, and what a node could send up to a node that learns from
+  it once its patterns come in families.
 
 ### Fixed
 - **The example client never sends a request KATO may have applied.**

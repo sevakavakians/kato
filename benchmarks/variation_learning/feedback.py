@@ -34,13 +34,14 @@ A result holds counts and no times, so the same arguments give the same file.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import sys
 from collections import Counter
 from multiprocessing import Pool
 
-from benchmarks.variation_learning import delta, gates, stream
+from benchmarks.variation_learning import delta, gates, real, stream
 from benchmarks.variation_learning.node import Node
 from kato.filters.recall_bounds import compute_recall_bound
 
@@ -61,6 +62,17 @@ ARMS = (
     'cleanfirst_count:evidence_ratio:0.65',
     'variation:evidence_ratio:0.5', 'variation:evidence_ratio:0.65', 'variation:evidence_ratio:0.8',
     'variation:evidence_ratio_whole:0.5', 'variation:evidence_ratio_whole:0.65',
+)
+
+
+# On real data: no arm that needs the generator's clean patterns, and both shares as the gate.
+REAL_ARMS = (
+    'all',
+    'count:similarity:0.8', 'count:similarity:0.9',
+    'count:evidence_ratio_whole:0.5', 'count:evidence_ratio_whole:0.65',
+    'count:good_odds:32',
+    'drop:similarity:0.9',
+    'variation:similarity:0.8', 'variation:evidence_ratio_whole:0.65',
 )
 
 
@@ -92,11 +104,18 @@ class Learned:
 
 
 def learn_stream(arm: str, made, occurrences) -> Learned:
-    """Learn the stream as `arm` does."""
+    """Learn the stream as `arm` does.
+
+    `occurrences` is [(library index, events)]. Real data has no library: its
+    index is None, `made` is None, and the two arms that need the clean library
+    pattern (`oracle`, `cleanfirst_count`) cannot run on it.
+    """
     parts = arm.split(':')
     mode = parts[0]
     key = parts[1] if len(parts) > 1 else None
     threshold = float(parts[2]) if len(parts) > 2 else None
+    if made is None and mode in ('oracle', 'cleanfirst_count'):
+        raise ValueError(f"{mode} needs the generator's clean patterns, which real data does not have")
     if mode == 'cleanfirst_count':
         occurrences, mode = stream.clean_first(made, occurrences), 'count'
     out = Learned()
@@ -121,7 +140,7 @@ def learn_stream(arm: str, made, occurrences) -> Learned:
             out.protos.append(name)
             continue
         out.fires += 1
-        out.fires_to_true_variant += out.first_source[target] == index
+        out.fires_to_true_variant += index is not None and out.first_source[target] == index
         if mode == 'count':
             node.relearn(target)
         elif mode == 'variation':
@@ -132,11 +151,23 @@ def learn_stream(arm: str, made, occurrences) -> Learned:
     return out
 
 
+@functools.lru_cache(maxsize=4)
+def source_of(spec: tuple, query_count: int) -> tuple:
+    """(library or None, occurrences, queries) for ('generated', seed, patterns, noise percent) or
+    ('real', data set, data folder, kato-tutorials folder or None, most sequences to learn)."""
+    if spec[0] == 'generated':
+        _kind, seed, patterns, noise_percent = spec
+        made = stream.library(seed, patterns)
+        return (made, stream.noisy_stream(made, seed, noise_percent),
+                stream.queries(made, seed, query_count, noise_percent))
+    _kind, key, data, tutorials, learn_cap = spec
+    source = real.load(key, data, tutorials, learn_cap, query_count)
+    return None, [(None, sequence) for sequence in source.learn], source.queries
+
+
 def run_arm(job) -> dict:
-    arm, seed, patterns, noise_percent, query_count = job
-    made = stream.library(seed, patterns)
-    occurrences = stream.noisy_stream(made, seed, noise_percent)
-    queries = stream.queries(made, seed, query_count, noise_percent)
+    arm, spec, query_count = job
+    made, occurrences, queries = source_of(spec, query_count)
     learned = learn_stream(arm, made, occurrences)
     node = learned.node
 
@@ -147,7 +178,8 @@ def run_arm(job) -> dict:
         candidates += len(predictions)
     result = {
         'arm': arm, 'learns': len(occurrences), 'gate_queries': learned.gate_queries,
-        'fires': learned.fires, 'fires_to_true_variant': learned.fires_to_true_variant,
+        'fires': learned.fires,
+        'fires_to_true_variant': learned.fires_to_true_variant if made is not None else None,
         'patterns': len(node.data), 'stored_symbols': sum(len(node.flat[name]) for name in node.data),
         'right': sum(got == truth for got, (_stm, truth) in zip(answers, queries, strict=True)),
         'candidates_each': candidates / len(queries),
@@ -334,13 +366,13 @@ def two_level_sums(learned: Learned, queries) -> dict:
 
 # ---------------------------------------------------------------------------------- a run
 
-def run(patterns: int = 300, noise_percent: int = 5, seed: int = SEED, arms=ARMS, queries: int = QUERIES,
-        jobs: int = 2, log=None) -> dict:
-    """Every arm on one stream. `all` is always run: the other arms are compared with it."""
+def run_arms(spec: tuple, arms, queries: int, jobs: int, log) -> list:
+    """Every arm on one source, each compared with `all`, which is always run."""
     arms = list(arms)
     if 'all' not in arms:
         arms.insert(0, 'all')
-    runs = [(arm, seed, patterns, noise_percent, queries) for arm in arms]
+    runs = [(arm, spec, queries) for arm in arms]
+    source_of(spec, queries)          # read once here, so that forked workers find the data already read
     results = {}
     if jobs > 1:
         with Pool(jobs) as pool:
@@ -355,8 +387,7 @@ def run(patterns: int = 300, noise_percent: int = 5, seed: int = SEED, arms=ARMS
             if log:
                 log(f"{result['arm']}: {result['patterns']} patterns, {result['right']} right")
 
-    made = stream.library(seed, patterns)
-    truths = [truth for _stm, truth in stream.queries(made, seed, queries, noise_percent)]
+    truths = [truth for _stm, truth in source_of(spec, queries)[2]]
     base = results['all']['answers']
     for result in results.values():
         mine = result.pop('answers')
@@ -364,9 +395,24 @@ def run(patterns: int = 300, noise_percent: int = 5, seed: int = SEED, arms=ARMS
         lost = sum(1 for a, b, t in zip(mine, base, truths, strict=True) if a != t and b == t)
         result['gained'], result['lost'], result['sign_test_p'] = gained, lost, sign_test(gained, lost)
         result['answers_differing_from_all'] = sum(a != b for a, b in zip(mine, base, strict=True))
+    return [results[arm] for arm in arms]
+
+
+def run(patterns: int = 300, noise_percent: int = 5, seed: int = SEED, arms=ARMS, queries: int = QUERIES,
+        jobs: int = 2, log=None) -> dict:
+    """Every arm on one generated stream."""
+    results = run_arms(('generated', seed, patterns, noise_percent), arms, queries, jobs, log)
     return {'experiment': 'feedback', 'seed': seed, 'library_patterns': patterns, 'noise_percent': noise_percent,
-            'queries': queries, 'learns': results['all']['learns'], 'recall_threshold': RECALL,
-            'arms': [results[arm] for arm in arms]}
+            'queries': queries, 'learns': results[0]['learns'], 'recall_threshold': RECALL, 'arms': results}
+
+
+def run_real(key: str, data, tutorials=None, learn_cap: int = 1500, queries: int = 200, arms=REAL_ARMS,
+             jobs: int = 2, log=None) -> dict:
+    """Every arm on one real data set (real.py). The queries are held-out next events."""
+    spec = ('real', key, str(data), None if tutorials is None else str(tutorials), learn_cap)
+    results = run_arms(spec, arms, queries, jobs, log)
+    return {'experiment': 'feedback', 'source': key, 'learn_cap': learn_cap, 'queries': len(source_of(spec, queries)[2]),
+            'learns': results[0]['learns'], 'recall_threshold': RECALL, 'arms': results}
 
 
 def main(argv=None) -> None:
@@ -375,17 +421,27 @@ def main(argv=None) -> None:
     parser.add_argument('--patterns', type=int, default=300)
     parser.add_argument('--noise', type=int, default=5)
     parser.add_argument('--seed', type=int, default=SEED)
-    parser.add_argument('--queries', type=int, default=QUERIES)
-    parser.add_argument('--arms', default=','.join(ARMS))
+    parser.add_argument('--queries', type=int, default=None, help="400 on generated data, 200 on a real data set")
+    parser.add_argument('--arms', default=None)
     parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--source', default=None, help="a real data set of real.py, in place of a generated stream")
+    parser.add_argument('--data', default=None, help="the folder that holds one folder of downloads for each data set")
+    parser.add_argument('--tutorials', default=None, help="a checkout of kato-tutorials, for credit and churn")
+    parser.add_argument('--learn', type=int, default=1500, help="most sequences to learn from a real data set")
     arguments = parser.parse_args(argv)
 
     def log(line: str) -> None:
         sys.stderr.write(line + '\n')
         sys.stderr.flush()
 
-    result = run(arguments.patterns, arguments.noise, arguments.seed, arguments.arms.split(','),
-                 arguments.queries, arguments.jobs, log)
+    if arguments.source:
+        result = run_real(arguments.source, arguments.data, arguments.tutorials, arguments.learn,
+                          arguments.queries or 200, (arguments.arms or ','.join(REAL_ARMS)).split(','),
+                          arguments.jobs, log)
+    else:
+        result = run(arguments.patterns, arguments.noise, arguments.seed,
+                     (arguments.arms or ','.join(ARMS)).split(','), arguments.queries or QUERIES,
+                     arguments.jobs, log)
     with open(arguments.out, 'w') as out:
         json.dump(result, out, indent=1)
         out.write('\n')

@@ -1,0 +1,725 @@
+{
+ "experiment": "hierarchy",
+ "source": "bach",
+ "learn_cap": 1000,
+ "chunk": 8,
+ "group": 8,
+ "gate": "similarity:0.75",
+ "recall_threshold": 0.1,
+ "chunk_instances": 320,
+ "chunks": 317,
+ "protos": 252,
+ "variations": 65,
+ "instances_that_are_variations": 65,
+ "splices_per_variation": 2.353846153846154,
+ "items_per_variation": 5.876923076923077,
+ "changes_per_variation": 3.353846153846154,
+ "rebuilt_from_the_event": {
+  "family+difference": 65,
+  "family+splices": 65,
+  "family+items": 65
+ },
+ "chunks_an_event_stands_for": {
+  "member": 1.0,
+  "family": 1.257936507936508,
+  "family+member": 1.0,
+  "family+difference": 1.0,
+  "family+splices": 1.0,
+  "family+items": 1.0,
+  "family+changes": 1.0,
+  "family+member+changes": 1.0
+ },
+ "upper": {
+  "member": {
+   "patterns": 52,
+   "symbols": 318,
+   "distinct_symbols": 315
+  },
+  "family": {
+   "patterns": 52,
+   "symbols": 318,
+   "distinct_symbols": 250
+  },
+  "family+member": {
+   "patterns": 52,
+   "symbols": 383,
+   "distinct_symbols": 315
+  },
+  "family+difference": {
+   "patterns": 52,
+   "symbols": 383,
+   "distinct_symbols": 314
+  },
+  "family+splices": {
+   "patterns": 52,
+   "symbols": 471,
+   "distinct_symbols": 350
+  },
+  "family+items": {
+   "patterns": 52,
+   "symbols": 700,
+   "distinct_symbols": 443
+  },
+  "family+changes": {
+   "patterns": 52,
+   "symbols": 536,
+   "distinct_symbols": 322
+  },
+  "family+member+changes": {
+   "patterns": 52,
+   "symbols": 601,
+   "distinct_symbols": 387
+  }
+ },
+ "queries": 12,
+ "targets_stored": 0,
+ "targets_with_a_proto": 2,
+ "queries_with_a_new_context_chunk": 12,
+ "new_context_each": "111111111111",
+ "cells": [
+  {
+   "scheme": "member",
+   "mode": "top1",
+   "candidates_each": 2.6666666666666665,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 6000 4667 4667 4667 5333 4667 5333 6000 4667 5333 5333"
+  },
+  {
+   "scheme": "member",
+   "mode": "top5",
+   "candidates_each": 4.166666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.933333333333333,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.933333333333333,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.933333333333333,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "6667 4667 4667 5333 4667 5333 4667 4667 6000 2000 5333 5333"
+  },
+  {
+   "scheme": "family",
+   "mode": "top1",
+   "candidates_each": 3.4166666666666665,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 5.9393939393939394,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 5.9393939393939394,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 5.9393939393939394,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 6000 4667 4667 4667 5333 4667 5333 6000 4667 5333 2727"
+  },
+  {
+   "scheme": "family",
+   "mode": "top5",
+   "candidates_each": 5.416666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 0,
+    "closeness": 6.0,
+    "family": 1
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 0,
+    "closeness": 6.0,
+    "family": 1
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 0,
+    "closeness": 6.0,
+    "family": 1
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "6000 4667 4667 5333 4667 5333 4667 4667 7333 2000 5333 5333"
+  },
+  {
+   "scheme": "family",
+   "mode": "recognized",
+   "candidates_each": 3.75,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 5.9393939393939394,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 5.9393939393939394,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 3,
+    "closeness": 5.9393939393939394,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 6000 4667 4667 4667 5333 4667 5333 6000 4667 5333 2727"
+  },
+  {
+   "scheme": "family+member",
+   "mode": "top1",
+   "candidates_each": 3.4166666666666665,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 6000 4667 5333 5333"
+  },
+  {
+   "scheme": "family+member",
+   "mode": "top5",
+   "candidates_each": 5.166666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.333333333333333,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.333333333333333,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.333333333333333,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "6000 6000 4667 5333 4667 5333 4667 4667 7333 4667 5333 4667"
+  },
+  {
+   "scheme": "family+member",
+   "mode": "recognized",
+   "candidates_each": 3.75,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 6000 4667 5333 5333"
+  },
+  {
+   "scheme": "family+difference",
+   "mode": "top1",
+   "candidates_each": 3.4166666666666665,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 6000 4667 5333 5333"
+  },
+  {
+   "scheme": "family+difference",
+   "mode": "top5",
+   "candidates_each": 4.833333333333333,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.0,
+    "family": 1
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.0,
+    "family": 1
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.0,
+    "family": 1
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "6667 4667 4667 5333 4667 5333 4667 4667 6667 2000 6000 4667"
+  },
+  {
+   "scheme": "family+difference",
+   "mode": "recognized",
+   "candidates_each": 3.75,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.066666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 6000 4667 5333 5333"
+  },
+  {
+   "scheme": "family+splices",
+   "mode": "top1",
+   "candidates_each": 3.6666666666666665,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 7333 4667 5333 5333"
+  },
+  {
+   "scheme": "family+splices",
+   "mode": "top5",
+   "candidates_each": 4.916666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.056410256410256,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.056410256410256,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.056410256410256,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5385 4667 4667 5333 4667 5333 4667 4667 7333 4667 5333 3846"
+  },
+  {
+   "scheme": "family+splices",
+   "mode": "recognized",
+   "candidates_each": 5.666666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.933333333333334,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.933333333333334,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.933333333333334,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 7333 2000 5333 5333"
+  },
+  {
+   "scheme": "family+items",
+   "mode": "top1",
+   "candidates_each": 4.0,
+   "event": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "4667 4667 0 4667 4667 5333 4667 5333 7333 4667 5333 5333"
+  },
+  {
+   "scheme": "family+items",
+   "mode": "top5",
+   "candidates_each": 7.333333333333333,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.932400932400933,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.932400932400933,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.932400932400933,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5385 4667 5333 5333 4667 5333 4667 3636 7333 4667 3636 4667"
+  },
+  {
+   "scheme": "family+items",
+   "mode": "recognized",
+   "candidates_each": 8.083333333333334,
+   "event": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.3999999999999995,
+    "family": 0
+   },
+   "family": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.3999999999999995,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.3999999999999995,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "4667 4667 0 4667 4667 5333 4667 5333 7333 2000 5333 5333"
+  },
+  {
+   "scheme": "family+changes",
+   "mode": "top1",
+   "candidates_each": 4.25,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 7333 4667 5333 5333"
+  },
+  {
+   "scheme": "family+changes",
+   "mode": "top5",
+   "candidates_each": 5.666666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.865734265734266,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.865734265734266,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.865734265734266,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5385 4667 4667 5333 4667 5333 4667 3636 7333 4667 3636 4667"
+  },
+  {
+   "scheme": "family+changes",
+   "mode": "recognized",
+   "candidates_each": 5.583333333333333,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 6.2,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5333 4667 4667 4667 4667 5333 4667 5333 7333 4667 5333 5333"
+  },
+  {
+   "scheme": "family+member+changes",
+   "mode": "top1",
+   "candidates_each": 3.4166666666666665,
+   "event": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "4667 4667 0 4667 4667 5333 4667 5333 7333 4667 5333 5333"
+  },
+  {
+   "scheme": "family+member+changes",
+   "mode": "top5",
+   "candidates_each": 5.416666666666667,
+   "event": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.865734265734266,
+    "family": 0
+   },
+   "family": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.865734265734266,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 12,
+    "exact": 0,
+    "first_event": 2,
+    "closeness": 5.865734265734266,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "5385 4667 4667 5333 4667 5333 4667 3636 7333 4667 3636 4667"
+  },
+  {
+   "scheme": "family+member+changes",
+   "mode": "recognized",
+   "candidates_each": 4.75,
+   "event": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "family": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "new_context": {
+    "answered": 11,
+    "exact": 0,
+    "first_event": 1,
+    "closeness": 5.666666666666666,
+    "family": 0
+   },
+   "exact_each": "000000000000",
+   "closeness_each": "4667 4667 0 4667 4667 5333 4667 5333 7333 4667 5333 5333"
+  }
+ ]
+}

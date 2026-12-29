@@ -1,0 +1,81 @@
+{
+ "experiment": "order",
+ "source": "sepsis",
+ "learn_cap": 1000,
+ "recall_threshold": 0.1,
+ "arms": [
+  {
+   "arm": "all",
+   "learns": 840,
+   "queries": 188,
+   "patterns": [
+    691,
+    691
+   ],
+   "patterns_in_both": 691,
+   "same_frequency": 691,
+   "identical": true,
+   "right": [
+    110,
+    110
+   ],
+   "answers_differing": 0
+  },
+  {
+   "arm": "count:similarity:0.9",
+   "learns": 840,
+   "queries": 188,
+   "patterns": [
+    484,
+    483
+   ],
+   "patterns_in_both": 392,
+   "same_frequency": 355,
+   "identical": false,
+   "right": [
+    108,
+    108
+   ],
+   "answers_differing": 10
+  },
+  {
+   "arm": "count:evidence_ratio_whole:0.65",
+   "learns": 840,
+   "queries": 188,
+   "patterns": [
+    498,
+    496
+   ],
+   "patterns_in_both": 405,
+   "same_frequency": 350,
+   "identical": false,
+   "right": [
+    110,
+    107
+   ],
+   "answers_differing": 9
+  },
+  {
+   "arm": "variation:similarity:0.8",
+   "learns": 840,
+   "queries": 188,
+   "patterns": [
+    691,
+    691
+   ],
+   "patterns_in_both": 691,
+   "same_frequency": 691,
+   "identical": true,
+   "right": [
+    110,
+    110
+   ],
+   "answers_differing": 0,
+   "protos": [
+    207,
+    205
+   ],
+   "protos_in_both": 127
+  }
+ ]
+}

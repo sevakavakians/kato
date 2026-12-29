@@ -49,7 +49,8 @@ it: `python -m benchmarks.variation_learning.report`.
    than the node that learns everything, on both seeds: {{fb.lossy.below.min}} to {{fb.lossy.below.max}}
    points fewer, for {{fb.lossy.fewer.min}} to {{fb.lossy.fewer.max}} fewer patterns.
    {{fb.lossy.within_chance}} of the {{fb.lossy.differences}} differences are within chance. **On real
-   data it did not, where little was left out:** [the real-data notes](../real/notes.md), section 2.
+   data there was no cost beyond chance with `similarity` at 0.9, and a cost on two data sets of nine with
+   gates that left out more:** [the real-data notes](../real/notes.md), section 2.
 7. **Keeping the STM as a variation cost none.** The node then holds what it holds today and answers as it
    does today. Stored as differences from one whole pattern, its content came to {{st.loose.json.min}} to
    {{st.loose.json.max}} of its JSON bytes at thresholds of 0.5 and 0.65, with {{st.loose.protos.min}} to
@@ -285,7 +286,8 @@ Gained, lost: the queries only that arm, or only `all`, gets right. p: an exact 
   {{fb.lossy.below.max.2}} on seed 2 ({{fb.lossy.arms}} arms). {{fb.lossy.within_chance}} of the
   {{fb.lossy.differences}} differences are within chance at {{fb.queries}} queries (p above 0.1). This is a
   result on generated data, whose queries ask for the continuation of the very patterns whose copies were
-  left out. On nine real data sets an arm that left out little lost nothing:
+  left out. On nine real data sets the arm with `similarity` at 0.9 was within chance of `all` on every
+  one, and the arms that left out more lost answers on two of them:
   [the real-data notes](../real/notes.md), section 2.
 - **Which sequence stands for the family matters.** `cleanfirst_count` is
   {{fb.right.cleanfirst_count:evidence_ratio:0.65.1}} and {{fb.right.cleanfirst_count:evidence_ratio:0.65.2}},
@@ -394,8 +396,8 @@ most learned member can be one of them. With names that come from content (4.4),
 storage operation: no name changes, in this node or in a node above it.
 
 This is a property of the generated families, which are noisy copies of one clean pattern. On nine real
-data sets the first learned member was as good a base as any, and the most learned one was a larger one:
-[the real-data notes](../real/notes.md), section 3.
+data sets the first learned member was as good a base as any, and the most learned one was never a smaller
+one: [the real-data notes](../real/notes.md), section 3.
 
 ### 4.4 Names
 

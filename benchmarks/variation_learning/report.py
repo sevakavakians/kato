@@ -1069,6 +1069,8 @@ def real_figures(results: dict) -> dict:
         (arm['patterns_in_both'] / min(arm['patterns']) for _key, arm in fired), "{:.0%}".format)
     out['order.answers.min'], out['order.answers.max'] = spread(
         (arm['answers_differing'] / arm['queries'] for _key, arm in fired), "{:.0%}".format)
+    most = max((arm for _key, arm in fired), key=lambda arm: arm['answers_differing'] / arm['queries'])
+    out['order.answers.most'] = f"{most['answers_differing']} of {most['queries']}"
     out['order.answers.total'] = number(sum(arm['answers_differing'] for _key, arm in fired))
     out['order.answers.asked'] = number(sum(arm['queries'] for _key, arm in fired))
     kept = [(key, arm) for key, arm in ordered if arm['arm'].startswith('variation:') and arm['protos'][0] < arm['patterns'][0]]

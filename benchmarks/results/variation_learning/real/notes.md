@@ -19,16 +19,16 @@ benchmarks.variation_learning.report benchmarks/results/variation_learning/real`
 
 ## In short
 
-1. **With `similarity` at 0.9, not storing a near copy did not change the answers** on any of the 9 data sets:
-   6 answers gained and 7 lost of 1,600, with up to 66% of a node's patterns left out. Gates that left out
-   more cost answers on two data sets: -8.0 points on the HDFS logs and -4.5 on the credit table. How much can
-   be left out before answers are lost differs by data set, so a threshold has to be checked on the data it is
-   used on (2).
+1. **With `similarity` at 0.9, not storing a near copy cost no more answers than chance** on any of the 9 data
+   sets: the share right moved by -1.1 to +0.5 points, and 6 answers were gained and 7 lost of 1,600, with up
+   to 66% of a node's patterns left out. Gates that left out more cost answers on two data sets: -8.0 points
+   on the HDFS logs and -4.5 on the credit table. How much can be left out before answers are lost differs by
+   data set, so a threshold has to be checked on the data it is used on (2).
 2. **The pilot said every arm that does not store loses answers. Real data does not say so.** The pilot asked
    for the continuation of the very patterns whose copies were left out. A held-out real sequence needs the
    common continuation, which survives in the pattern that was kept and in its count (2).
 3. **What a node that does not store near copies holds depends on the order of learning.** Learned backwards,
-   as few as 53% of its patterns are the same, and up to 12% of a data set's top answers differ. A node that
+   as few as 53% of its patterns are the same, and on one data set 25 of 200 top answers differ. A node that
    keeps every sequence is the same in both orders (2.1).
 4. **Kept as variations, the answers are `all`'s:** 0 of 3,200 differ. With differences in place of the
    variations a node is 39% to 100% of its JSON bytes, depending on how much of the data is near copies. A
@@ -98,17 +98,17 @@ gate fires on, and learns the chosen pattern once more. `drop` does not store it
 A cell holds the patterns the node is left with as a share of `all`'s, then the change in the share right in
 points, then p.
 
-- **`count:similarity:0.9` did not change the answers on any data set.** Query by query over the 9 data sets
-  it gained 6 answers and lost 7 of 1,600 (p = 1.000). It left out 66% of the patterns of the HDFS logs, 41%
-  of the loan applications', 8% of the click streams' and 1% of the shell sessions'. How much a gate leaves
-  out is a property of the data.
+- **`count:similarity:0.9` moved the share right by no more than chance on every data set:** by -1.1 to +0.5
+  points. Query by query over the 9 data sets it gained 6 answers and lost 7 of 1,600 (p = 1.000). It left out
+  66% of the patterns of the HDFS logs, 41% of the loan applications', 8% of the click streams' and 1% of the
+  shell sessions'. How much a gate leaves out is a property of the data.
 - **The gates that left out more cost answers on two data sets.** On the HDFS logs `count:similarity:0.8` is
   -8.0 points (p = 0.011) with 88% left out, and `count:evidence_ratio_whole:0.5` is -4.0 (p = 0.057) with 78%
   left out. On the credit table `count:similarity:0.8` is -4.5 (p = 0.049) with 34% left out, and
   `count:evidence_ratio_whole:0.65` is -4.0 (p = 0.057) with 23% left out. On the other 7 data sets no arm
   differs from `all` with p below 0.05.
-- **How much can be left out before answers are lost differs by data set.** The answers on the HDFS logs did
-  not change with 66% of the patterns left out. Those on the credit table did not change with 13% left out,
+- **How much can be left out before answers are lost differs by data set.** The share right on the HDFS logs
+  did not change with 66% of the patterns left out. On the credit table it did not change with 13% left out,
   and changed by -4.0 points with 23% left out. A threshold that is safe on one data set is not thereby safe
   on another.
 - **A number of bits is not one threshold.** `count:good_odds:32` keeps 8% of the loan applications' patterns
@@ -144,7 +144,7 @@ order.
   the two nodes differ in every one of them. In the least alike pair, 53% of the smaller node's patterns are
   in the other node too.
 - **The answers differ less than the nodes.** 67 of 3,176 top answers differ between the two orders, at most
-  12% of one data set's.
+  25 of 200 on one data set.
 - **With variations only the grouping depends on the order.** Where a gate fired, as few as 34% of the protos
   are the same in both orders.
 - **Reasoning.** What the order changes most is the record: which sequences the node can show that it learned.

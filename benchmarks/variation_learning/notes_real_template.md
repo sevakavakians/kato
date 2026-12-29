@@ -19,10 +19,12 @@ that two nodes answer differently. This file is built from the result files besi
 
 ## In short
 
-1. **With `similarity` at 0.9, not storing a near copy did not change the answers** on any of the
-   {{real.sources}} data sets: {{real.arm.count:similarity:0.9.gained}} answers gained and
-   {{real.arm.count:similarity:0.9.lost}} lost of {{real.arm.count:similarity:0.9.queries}}, with up to
-   {{real.arm.count:similarity:0.9.left.max}} of a node's patterns left out. Gates that left out more cost
+1. **With `similarity` at 0.9, not storing a near copy cost no more answers than chance** on any of the
+   {{real.sources}} data sets: the share right moved by {{real.arm.count:similarity:0.9.points.min}} to
+   {{real.arm.count:similarity:0.9.points.max}} points, and {{real.arm.count:similarity:0.9.gained}} answers
+   were gained and {{real.arm.count:similarity:0.9.lost}} lost of
+   {{real.arm.count:similarity:0.9.queries}}, with up to {{real.arm.count:similarity:0.9.left.max}} of a
+   node's patterns left out. Gates that left out more cost
    answers on two data sets: {{real.points.hdfs.count:similarity:0.8}} points on the HDFS logs and
    {{real.points.credit.count:similarity:0.8}} on the credit table. How much can be left out before answers
    are lost differs by data set, so a threshold has to be checked on the data it is used on (2).
@@ -30,8 +32,9 @@ that two nodes answer differently. This file is built from the result files besi
    for the continuation of the very patterns whose copies were left out. A held-out real sequence needs the
    common continuation, which survives in the pattern that was kept and in its count (2).
 3. **What a node that does not store near copies holds depends on the order of learning.** Learned
-   backwards, as few as {{order.shared.min}} of its patterns are the same, and up to {{order.answers.max}}
-   of a data set's top answers differ. A node that keeps every sequence is the same in both orders (2.1).
+   backwards, as few as {{order.shared.min}} of its patterns are the same, and on one data set
+   {{order.answers.most}} top answers differ. A node that keeps every sequence is the same in both orders
+   (2.1).
 4. **Kept as variations, the answers are `all`'s:** {{real.variation.differing}} of
    {{real.variation.answers}} differ. With differences in place of the variations a node is
    {{real.variation.json.min}} to {{real.variation.json.max}} of its JSON bytes, depending on how much of the
@@ -87,8 +90,10 @@ gate fires on, and learns the chosen pattern once more. `drop` does not store it
 A cell holds the patterns the node is left with as a share of `all`'s, then the change in the share right in
 points, then p.
 
-- **`count:similarity:0.9` did not change the answers on any data set.** Query by query over the
-  {{real.sources}} data sets it gained {{real.arm.count:similarity:0.9.gained}} answers and lost
+- **`count:similarity:0.9` moved the share right by no more than chance on every data set:** by
+  {{real.arm.count:similarity:0.9.points.min}} to {{real.arm.count:similarity:0.9.points.max}} points. Query
+  by query over the {{real.sources}} data sets it gained {{real.arm.count:similarity:0.9.gained}} answers and
+  lost
   {{real.arm.count:similarity:0.9.lost}} of {{real.arm.count:similarity:0.9.queries}} ({{real.arm.count:similarity:0.9.pt}}). It left out {{real.left.hdfs.count:similarity:0.9}} of the patterns of
   the HDFS logs, {{real.left.bpi2012.count:similarity:0.9}} of the loan applications',
   {{real.left.msnbc.count:similarity:0.9}} of the click streams' and
@@ -103,8 +108,8 @@ points, then p.
   `count:evidence_ratio_whole:0.65` is {{real.points.credit.count:evidence_ratio_whole:0.65}} ({{real.pt.credit.count:evidence_ratio_whole:0.65}}) with
   {{real.left.credit.count:evidence_ratio_whole:0.65}} left out. On the other {{real.sources.other}} data
   sets no arm differs from `all` with p below 0.05.
-- **How much can be left out before answers are lost differs by data set.** The answers on the HDFS logs did
-  not change with {{real.left.hdfs.count:similarity:0.9}} of the patterns left out. Those on the credit table
+- **How much can be left out before answers are lost differs by data set.** The share right on the HDFS logs
+  did not change with {{real.left.hdfs.count:similarity:0.9}} of the patterns left out. On the credit table it
   did not change with {{real.left.credit.count:similarity:0.9}} left out, and changed by
   {{real.points.credit.count:evidence_ratio_whole:0.65}} points with
   {{real.left.credit.count:evidence_ratio_whole:0.65}} left out. A threshold that is safe on one data set is
@@ -135,7 +140,7 @@ order.
   the {{order.counting.pairs}} cases above, and the two nodes differ in every one of them. In the least alike
   pair, {{order.shared.min}} of the smaller node's patterns are in the other node too.
 - **The answers differ less than the nodes.** {{order.answers.total}} of {{order.answers.asked}} top answers
-  differ between the two orders, at most {{order.answers.max}} of one data set's.
+  differ between the two orders, at most {{order.answers.most}} on one data set.
 - **With variations only the grouping depends on the order.** Where a gate fired, as few as
   {{order.protos.shared.min}} of the protos are the same in both orders.
 - **Reasoning.** What the order changes most is the record: which sequences the node can show that it

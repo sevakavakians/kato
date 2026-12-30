@@ -67,6 +67,19 @@ Diagnostics are returned with the request and are not stored in session state or
 in learned pattern events. They are absent from the response unless the session
 opted in.
 
+## When the vector store cannot answer
+
+An observation with a vector asks Qdrant for the node's dimension and, in
+`neighbors_plus_self` mode, for the nearest vectors. If Qdrant cannot answer,
+the observe is a `503` (`STORAGE_ERROR`, `storage_type` `qdrant`) and changes
+nothing: the STM is as it was and the vector is not staged, so send the same
+request again. The event is never stored without its neighbors, because the same
+input would then give another pattern during an outage than outside one.
+
+A node that has learned no vector has no neighbors to name. That is an ordinary
+answer: the event holds the vector's own name. Observations without vectors do
+not need Qdrant.
+
 ## Process-level controls
 
 `KATO_DISTRIBUTED_STM_ENABLED=false` turns off the distributed STM event log, a

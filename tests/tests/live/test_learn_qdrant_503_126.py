@@ -30,8 +30,10 @@ def _storage_error(resp) -> str:
 def test_a_learn_with_qdrant_down_is_a_503_and_the_retry_stores_the_vector(live_stack, faults):
     node = new_node("test_qvec126")
     s = live_stack.session(node)
+    # The vector is observed before the outage: an observe with a vector is itself
+    # a 503 while Qdrant is down (test_observe_qdrant_outage.py).
+    observed = [s.observe(["v"], vectors=[VECTOR]).status_code, s.observe(["w"]).status_code]
     with faults.stopped("qdrant"):
-        observed = [s.observe(["v"], vectors=[VECTOR]).status_code, s.observe(["w"]).status_code]
         learned = s.learn()
     answered = _storage_error(learned)
     after = _points(live_stack, node)
@@ -51,8 +53,8 @@ def test_a_learn_with_qdrant_down_is_a_503_and_the_retry_stores_the_vector(live_
 def test_an_auto_learn_with_qdrant_down_is_a_503_and_the_retry_stores_the_vector(live_stack, faults):
     node = new_node("test_qvec126")
     s = live_stack.session(node, config={"max_pattern_length": 2})
+    first = s.observe(["v"], vectors=[VECTOR]).status_code
     with faults.stopped("qdrant"):
-        first = s.observe(["v"], vectors=[VECTOR]).status_code
         triggering = s.observe(["w"])
     answered = _storage_error(triggering)
     expect_fixed("QVEC-126", answered == "503 STORAGE_ERROR qdrant",

@@ -510,7 +510,17 @@ class QdrantStore(VectorStore):
         include_vectors: bool = False,
         **kwargs
     ) -> list[VectorSearchResult]:
-        """Search for similar vectors"""
+        """Search for similar vectors.
+
+        A collection that does not exist holds nothing, so the answer is empty:
+        the node has learned no vector yet.
+
+        Raises:
+            StorageError: Qdrant could not answer. Never an empty result: the
+                neighbours name symbols in the observed event, so an event
+                observed during an outage would differ from the same event
+                observed outside it.
+        """
         try:
             self._ensure_client()
             # Build Qdrant filter from dict
@@ -551,8 +561,15 @@ class QdrantStore(VectorStore):
             return search_results
 
         except Exception as e:
-            logger.error(f"Search failed: {e}")
-            return []
+            if getattr(e, 'status_code', None) == 404:
+                return []
+            from kato.exceptions import StorageError
+
+            logger.error(f"Search in {collection_name} failed: {type(e).__name__}: {e}")
+            raise StorageError(
+                storage_type="qdrant", operation="search_vectors", resource_id=collection_name,
+                message=f"Qdrant could not search collection {collection_name}: {e}",
+            ) from e
 
     async def batch_search(
         self,

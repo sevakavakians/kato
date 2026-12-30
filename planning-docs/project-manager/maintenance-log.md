@@ -4835,3 +4835,10 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 ## 2026-12-25 20:58 EST (DECISION-115; lesson 3 note route)
 - DECISIONS.md: DECISION-115 added (owner chose a note for lesson 3 like lesson 2's; plan steps 1-6; result: kato-tutorials PR #11, commit 6a65d50, open, awaiting owner merge approval). SPRINT_BACKLOG.md: items 144 (note route, PR #11 pending, closes on merge) and 145 (open, known limitation) updated. SESSION_STATE.md: update paragraph added. Last Updated lines bumped.
 - Files changed: planning-docs/DECISIONS.md, SESSION_STATE.md, SPRINT_BACKLOG.md, project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-30 13:36 EST (phase completion; owner-approved push and cleanup of DECISION-115)
+- Owner approval ("yes", ~13:33 EST): planning edits (DECISION-115 done, item 144 closed, PR #105 noted) committed and pushed to KATO main as 46f9a0b (GitHub main was 55b7e44 before the push; CI on 46f9a0b running, main session reports it). CI on 55b7e44 passed (2026-12-27 14:39 EST); annotation: actions/checkout@v4 and actions/setup-python@v5 target Node.js 20 (deprecated; runner forces Node 24) -> new SPRINT_BACKLOG item 146 (P4, not urgent, not started).
+- kato-tutorials branch lesson3-kato-9-note deleted on GitHub after verifying PR #11 merged (head 6a65d50, merged as d118d29, main contains it). Remaining branches: lesson1-chart-tied-baselines, lesson1-data-credit, lesson1-simple-label-wording, lesson2-kato-9-recording, lesson2-strings-vectors, lesson3-encoding-is-the-model, main, season-1, setup-hello-world.
+- Owner's local kato-tutorials checkout fast-forwarded f12c83f -> d118d29; untracked-status hash identical before and after (notebooks and shorts/ untouched). Local branch feat/kato-9 (44362cb) still exists; its deletion NOT approved.
+- Still open for the owner: kato-dashboard release, lesson 2 text rewrite for 9.0, items 137-143 and 145, item 91 (deferred), item 146.
+- These planning edits ride with the next planning commit. Files changed: planning-docs/SESSION_STATE.md, SPRINT_BACKLOG.md, DECISIONS.md, project-manager/maintenance-log.md. No git write commands run.

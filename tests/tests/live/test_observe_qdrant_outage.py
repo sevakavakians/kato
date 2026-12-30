@@ -95,7 +95,7 @@ def test_an_outage_never_lets_an_observe_set_the_nodes_dimension(live_stack, fau
 
 def test_a_sequence_stopped_by_an_outage_can_be_sent_again(live_stack, faults):
     s = _taught(live_stack)
-    body = {"observations": [{"strings": ["a"]}, {"vectors": [ASKED]}, {"strings": ["b"]}], "learn_at_end": True}
+    body = {"observations": [{"strings": ["a"]}, {"vectors": [ASKED]}, {"strings": ["b"]}]}  # no learn: that is a 503 of its own
 
     def send():
         return live_stack.http.post(s.url("/observe-sequence"), json=body, timeout=60)
@@ -107,7 +107,8 @@ def test_a_sequence_stopped_by_an_outage_can_be_sent_again(live_stack, faults):
                  f"with Qdrant down the sequence answered {_answer(refused)}")
     assert stm == [], "nothing was learned, so the session is as it was"
     again = send()
-    assert again.status_code == 200 and again.json()["final_learned_pattern"], again.text[:300]
+    assert again.status_code == 200, again.text[:300]
+    assert [len(event) for event in s.stm().json()["stm"]] == [1, 4, 1], "the vector's event has its neighbours"
 
 
 def test_what_needs_no_vector_search_works_through_an_outage(live_stack, faults):

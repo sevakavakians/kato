@@ -31,6 +31,7 @@ from kato.exceptions import (
     ConfigurationError,
     DatabaseConnectionError,
     DataConsistencyError,
+    KatoBaseException,
     KatoTimeoutError,
     KatoV2Exception,
     RateLimitExceededError,
@@ -266,9 +267,28 @@ async def http_exception_handler(request: Request, exc: HTTPException | Starlett
     )
 
 
+async def untyped_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """An error with no status of its own: a 503 when a full Redis caused it, else a 500.
+
+    Registered for KATO's own untyped errors (ObservationError, LearningError, ...)
+    and for Redis's refusal of a write, so they are answered inside the app and
+    the connection stays usable. The catch-all gives the same answer.
+    """
+    refusal = redis_refusal(exc)
+    if refusal is not None:
+        return await kato_v2_exception_handler(request, refusal)
+    logger.error(f"Unexpected error in {request.url.path}: {str(exc)}", exc_info=exc)
+    return create_error_response(
+        error_code="INTERNAL_ERROR",
+        message="An unexpected error occurred",
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        context={"exception_type": exc.__class__.__name__},
+    )
+
+
 async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """
-    Handle unexpected exceptions.
+    Handle exceptions no other handler takes.
 
     Args:
         request: FastAPI request object
@@ -277,17 +297,11 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
     Returns:
         Generic error response
     """
-    refusal = redis_refusal(exc)
-    if refusal is not None:
-        response = await kato_v2_exception_handler(request, refusal)
-    else:
-        logger.error(f"Unexpected error in {request.url.path}: {str(exc)}", exc_info=True)
-        response = create_error_response(
-            error_code="INTERNAL_ERROR",
-            message="An unexpected error occurred",
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            context={"exception_type": exc.__class__.__name__},
-        )
+    response = await untyped_error_handler(request, exc)
+    # Starlette raises the exception again once this response is sent, and
+    # uvicorn then closes the connection. Say so, or the client reuses it and
+    # its next request is dropped without an answer.
+    response.headers["Connection"] = "close"
     # This handler runs in Starlette's ServerErrorMiddleware, outside every user
     # middleware, so neither CORSMiddleware nor the trace middleware touches
     # its response. Add their headers here, or a browser sees a CORS failure
@@ -455,6 +469,11 @@ def setup_error_handlers(app):
     """
     # KATO custom exceptions -> mapped status codes + structured body
     app.add_exception_handler(KatoV2Exception, kato_v2_exception_handler)
+
+    # KATO's untyped errors, and a write refused by a full Redis. Without these
+    # they reach the catch-all, which costs the client its connection.
+    app.add_exception_handler(KatoBaseException, untyped_error_handler)
+    app.add_exception_handler(RedisOutOfMemoryError, untyped_error_handler)
 
     # Catch-all: structured 500 without leaking a traceback to the client
     app.add_exception_handler(Exception, generic_exception_handler)

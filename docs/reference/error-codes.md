@@ -78,6 +78,11 @@ and the others) add members alongside:
 }
 ```
 
+An error KATO did not expect (`INTERNAL_ERROR`, with an `exception_type` that is
+not one of KATO's own) also closes the connection, and its response carries
+`Connection: close`. HTTP clients honor that header by opening a new connection
+for the next request. Every other error leaves the connection open.
+
 ### Codes
 
 | Code | Status | Meaning | `context` |

@@ -17,8 +17,9 @@ from contextlib import asynccontextmanager
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from redis.exceptions import OutOfMemoryError
 
-from kato.exceptions import KatoV2Exception, SessionNotFoundError, ValidationError
+from kato.exceptions import KatoV2Exception, LearningError, ObservationError, SessionNotFoundError, ValidationError
 from kato.exceptions.handlers import setup_error_handlers
 
 
@@ -139,6 +140,45 @@ def test_unexpected_exception_does_not_leak_detail():
     assert body["error"]["code"] == "INTERNAL_ERROR"
     assert "unexpected" not in body["error"]["message"].lower() or \
         body["error"]["message"] == "An unexpected error occurred"
+
+
+def _refused_write():
+    """An ObservationError caused by a full Redis, as process_observation wraps it."""
+    try:
+        try:
+            raise OutOfMemoryError("command not allowed when used memory > 'maxmemory'.")
+        except OutOfMemoryError as e:
+            raise ObservationError("Failed to process observation") from e
+    except ObservationError as wrapped:
+        return wrapped
+
+
+@pytest.mark.parametrize("error, status, code", [
+    (ObservationError("x"), 500, "INTERNAL_ERROR"),
+    (LearningError("x"), 500, "INTERNAL_ERROR"),
+    (_refused_write(), 503, "STORAGE_ERROR"),
+    (OutOfMemoryError("command not allowed when used memory > 'maxmemory'."), 503, "STORAGE_ERROR"),
+])
+def test_katos_untyped_errors_are_answered_inside_the_app(error, status, code):
+    """Raised again after its answer, an error makes uvicorn close the connection,
+    and the client's next request on it is dropped. TestClient raises whatever
+    leaves the app, so an answer here means that nothing did."""
+    app = _app_with_handlers()
+
+    @app.get("/untyped")
+    async def untyped():
+        raise error
+
+    with TestClient(app, raise_server_exceptions=True) as client:
+        response = client.get("/untyped")
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+    assert response.headers.get("connection") != "close"
+
+
+def test_the_catch_all_tells_the_client_that_the_connection_closes():
+    with TestClient(_app_with_handlers(), raise_server_exceptions=False) as client:
+        assert client.get("/boom").headers["connection"] == "close"
+        assert client.get("/invalid").headers.get("connection") != "close"
 
 
 def test_a_structured_detail_names_its_code_and_context():

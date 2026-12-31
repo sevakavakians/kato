@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A vector holding `NaN` or an infinity is refused at the observe (422).** It
   was accepted, and its learn then answered a retryable 503 for ever, because
   Qdrant can never store it.
+- **An error no longer costs the client its next request.** With Redis full, an
+  observe that predicts answered its 503, and KATO then closed the connection
+  without saying so; a client that keeps connections open lost its next request
+  ("Remote end closed connection without response"). KATO's own errors are now
+  answered inside the app and leave the connection open, and the request metrics
+  count such a 503 as a 503, not a 500. An error KATO did not expect still
+  closes the connection, and its response now says `Connection: close`. Status
+  codes and bodies are unchanged.
 
 ### Documentation
 - **The docs describe `potential`'s weights as a session setting everywhere.**

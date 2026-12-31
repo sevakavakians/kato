@@ -175,11 +175,11 @@ async def concurrency_monitor_middleware(request: Request, call_next):
 @app.middleware("http")
 async def metrics_middleware(request: Request, call_next):
     started = time.perf_counter()
-    # Only exceptions without a typed handler escape call_next: KatoV2Exception,
-    # HTTPException and validation errors become responses inside the app and
-    # are recorded with their real status. What escapes is answered by the
-    # catch-all handler in ServerErrorMiddleware, outside this middleware, and
-    # that answer is always a 500.
+    # Only exceptions without a handler of their own escape call_next: KATO's
+    # errors, HTTPException, validation errors and a full Redis's refusals
+    # become responses inside the app and are recorded with their real status.
+    # What escapes is answered by the catch-all handler in ServerErrorMiddleware,
+    # outside this middleware: a 500.
     status = 500
     try:
         response = await call_next(request)

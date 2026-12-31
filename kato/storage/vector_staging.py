@@ -99,6 +99,11 @@ class VectorStaging:
                 return int(dimension)
         raise RuntimeError(f"Could not record the vector dimension of {self.kb_id}")
 
+    def recorded_dimension(self) -> int | None:
+        """The recorded dimension, or None. Never records one: for reads."""
+        recorded = self.client.get(self._dimension_key())
+        return None if recorded is None else int(recorded)
+
     def stage(self, vector_object: VectorObject, ttl_seconds: int) -> None:
         """Hold an observed vector until a learn indexes it. Raises on failure."""
         self.client.set(

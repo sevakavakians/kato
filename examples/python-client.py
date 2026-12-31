@@ -51,7 +51,9 @@ USAGE:
         predictions = client.get_predictions()
 
 Author: KATO Team
-Version: 5.0.1 - a request KATO may already have applied is raised, not sent again:
+Version: 5.1.0 - get_vector(), list_vectors(), get_vector_count() and
+    search_vectors() read a node's vectors
+5.0.1 - a request KATO may already have applied is raised, not sent again:
     a POST whose answer is lost or times out, and a learn whose session expired
     after the pattern was stored
 """
@@ -1150,6 +1152,87 @@ class KATOClient:
         """
         params = {'node_id': self.node_id, 'flush': flush}
         return self._request('GET', '/patterns/count', params=params)
+
+    def get_vector(self, name: str) -> Dict[str, Any]:
+        """
+        Get a vector's values by its name from this client's node.
+
+        Args:
+            name: Vector name as it appears in events, matches and patterns,
+                with or without the "VCTR|" prefix
+
+        Returns:
+            {'vector': {'name', 'values', 'dimension', 'precision', 'normalized'},
+            'state', 'node_id'}. precision is 'float64' when the values are
+            exactly those observed; state is 'learned' or 'observed'.
+            An unknown name raises KATOError (404).
+
+        Example:
+            >>> client.observe(vectors=[[0.1, 0.2]])
+            >>> name = client.get_stm()['stm'][0][0]
+            >>> client.get_vector(name)['vector']['values']
+            [0.1, 0.2]
+        """
+        return self._request('GET', f"/vectors/{quote(name, safe='')}", params={'node_id': self.node_id})
+
+    def get_vector_count(self) -> Dict[str, Any]:
+        """
+        Get the number of vectors learned in this client's node.
+
+        Returns:
+            Result with vector_count and node_id
+        """
+        return self._request('GET', '/vectors/count', params={'node_id': self.node_id})
+
+    def list_vectors(self, limit: int = 100, cursor: str | None = None,
+                     include_values: bool = False) -> Dict[str, Any]:
+        """
+        List the vectors learned in this client's node, one page at a time.
+
+        Args:
+            limit: Vectors per page (1-1000)
+            cursor: next_cursor of the page before; None for the first page
+            include_values: Return each vector's values
+
+        Returns:
+            Result with vectors, next_cursor (None on the last page) and node_id
+        """
+        params = {'node_id': self.node_id, 'limit': limit, 'include_values': include_values}
+        if cursor is not None:
+            params['cursor'] = cursor
+        return self._request('GET', '/vectors', params=params)
+
+    def search_vectors(self, vector: List[float], limit: int | None = None, max_distance: float | None = None,
+                       exact: bool = False, include_values: bool = False) -> Dict[str, Any]:
+        """
+        Find the learned vectors nearest to `vector`, without observing it.
+
+        Args:
+            vector: The vector to compare with. Not stored, and not in the STM
+            limit: How many nearest vectors to return at most (1-1000)
+            max_distance: Return only vectors at this distance or nearer
+            exact: Compare with every vector, not through an approximate index.
+                Always so without limit
+            include_values: Return each vector's values
+
+        At least one of limit and max_distance is required.
+
+        Returns:
+            Result with matches (nearest first; each with name, rank, score and
+            distance), metric, exact, truncated and node_id
+
+        Example:
+            >>> found = client.search_vectors([0.1, 0.2], limit=5, max_distance=0.3)
+            >>> [(match['name'], match['distance']) for match in found['matches']]
+        """
+        if limit is None and max_distance is None:
+            raise ValueError('give limit, max_distance or both')
+        body: Dict[str, Any] = {'vector': vector, 'exact': exact, 'include_values': include_values}
+        if limit is not None:
+            body['limit'] = limit
+        if max_distance is not None:
+            body['max_distance'] = max_distance
+        return self._request('POST', '/vectors/search', data=body, params={'node_id': self.node_id})
 
     def retire_patterns(self, pattern_ids: List[str]) -> Dict[str, Any]:
         """

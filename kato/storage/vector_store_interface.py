@@ -213,7 +213,8 @@ class VectorStore(ABC):
         self,
         collection_name: str,
         vector_ids: list[str],
-        include_vectors: bool = True
+        include_vectors: bool = True,
+        include_payload: bool = True
     ) -> list[VectorSearchResult]:
         """
         Retrieve multiple vectors by IDs.
@@ -222,6 +223,7 @@ class VectorStore(ABC):
             collection_name: Name of the collection
             vector_ids: List of vector IDs to retrieve
             include_vectors: Whether to include vector data
+            include_payload: Whether to include each vector's stored fields
 
         Returns:
             List of VectorSearchResults (may be shorter than input if some not found)

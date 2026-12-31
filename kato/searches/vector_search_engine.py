@@ -6,6 +6,7 @@ modern vector databases and optimization techniques.
 """
 
 import asyncio
+import base64
 import logging
 import uuid
 from typing import Any
@@ -36,6 +37,21 @@ logger = logging.getLogger('kato.searches.vector_engine')
 
 # Key used to store original VCTR|hash name in Qdrant payload
 VCTR_PAYLOAD_KEY = 'vctr_name'
+
+# Key holding the vector's values exactly as KATO named them (encode_values).
+# Qdrant keeps vectors as float32, and scaled to unit length under cosine, so
+# the numbers it returns no longer hash to the vector's name.
+VALUES_PAYLOAD_KEY = 'values_f64'
+
+
+def encode_values(vector) -> str:
+    """A vector's values as little-endian float64, base64: the bytes vector_name hashes."""
+    return base64.b64encode(np.asarray(vector, dtype='<f8').tobytes()).decode('ascii')
+
+
+def decode_values(encoded: str) -> np.ndarray:
+    """The values encode_values wrote."""
+    return np.frombuffer(base64.b64decode(encoded, validate=True), dtype='<f8')
 
 
 def _vctr_name_to_qdrant_id(vctr_name: str) -> str:
@@ -297,6 +313,7 @@ class VectorSearchEngine:
         vector_id = _vctr_name_to_qdrant_id(original_name)
         metadata = dict(metadata) if metadata else {}
         metadata[VCTR_PAYLOAD_KEY] = original_name
+        metadata[VALUES_PAYLOAD_KEY] = encode_values(vector_array)
 
         # Validate and lock dimension (raises VectorDimensionError if mismatch)
         dimension = self._validate_vector_dimension(vector, original_name)
@@ -387,6 +404,9 @@ class VectorSearchEngine:
             else:
                 vector_arrays.append(v)
 
+        metadata = [{**m, VALUES_PAYLOAD_KEY: encode_values(values)}
+                    for m, values in zip(metadata, vector_arrays, strict=True)]
+
         # Ensure collection exists with this dimension
         if dimension and not await self._ensure_collection_with_dimension(dimension):
             logger.error(f"Failed to ensure collection for dimension {dimension}")
@@ -456,7 +476,8 @@ class VectorSearchEngine:
                 query_array,
                 limit=k,
                 filter=filter,
-                include_vectors=include_vectors
+                include_vectors=include_vectors,
+                payload_fields=[VCTR_PAYLOAD_KEY]
             )
 
             # Restore original VCTR|hash names from payload
@@ -707,7 +728,7 @@ class VectorSearchEngine:
             return set()
         id_to_name = {_vctr_name_to_qdrant_id(name): name for name in vector_names}
         results = await self.store.get_vectors(
-            self.collection_name, list(id_to_name), include_vectors=False
+            self.collection_name, list(id_to_name), include_vectors=False, include_payload=False
         )
         return {id_to_name[r.id] for r in results if r.id in id_to_name}
 

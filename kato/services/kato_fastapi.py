@@ -33,6 +33,7 @@ from kato.api.endpoints import (
     kato_ops_router,
     monitoring_router,
     sessions_router,
+    vectors_router,
     websocket_events_router,
 )
 from kato.config.configuration_service import get_configuration_service
@@ -486,6 +487,9 @@ app.include_router(health_router)
 
 # Include primary KATO operation endpoints
 app.include_router(kato_ops_router)
+
+# Include read-only vector endpoints
+app.include_router(vectors_router)
 
 # Include WebSocket events endpoint
 app.include_router(websocket_events_router)

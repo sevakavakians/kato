@@ -32,6 +32,7 @@ try:
         ScalarQuantization,
         ScalarQuantizationConfig,
         ScalarType,
+        SearchParams,
         SearchRequest,
         UpdateStatus,
         VectorParams,
@@ -363,7 +364,8 @@ class QdrantStore(VectorStore):
         self,
         collection_name: str,
         vector_ids: list[str],
-        include_vectors: bool = True
+        include_vectors: bool = True,
+        include_payload: bool = True
     ) -> list[VectorSearchResult]:
         """Retrieve multiple vectors by IDs"""
         try:
@@ -373,7 +375,7 @@ class QdrantStore(VectorStore):
                 collection_name=collection_name,
                 ids=vector_ids,
                 with_vectors=include_vectors,
-                with_payload=True
+                with_payload=include_payload
             )
 
             results = []
@@ -544,7 +546,10 @@ class QdrantStore(VectorStore):
                 limit=limit,
                 query_filter=qdrant_filter,
                 with_vectors=include_vectors,
-                with_payload=True,
+                # Every field, or only the ones named: a point also holds its
+                # vector's exact values, which a caller after names must not
+                # wait for.
+                with_payload=kwargs.get('payload_fields') or True,
                 score_threshold=kwargs.get('score_threshold')
             )
 
@@ -749,6 +754,85 @@ class QdrantStore(VectorStore):
         except Exception as e:
             logger.error(f"Failed to optimize collection: {e}")
             return False
+
+    # Strict reads: what the vector endpoints answer from. A store that cannot
+    # answer raises StorageError (503) here; the reads above log it and return
+    # "nothing", which a client could not tell from an empty node.
+
+    async def _read(self, operation: str, collection_name: str, func_name: str, absent: Any, **kwargs) -> Any:
+        """One Qdrant read of a collection; `absent` when there is no collection
+        (a node that has learned no vector has none)."""
+        try:
+            self._ensure_client()
+            return await self._async_wrapper(
+                getattr(self.client, func_name), collection_name=collection_name, **kwargs)
+        except Exception as e:
+            if getattr(e, 'status_code', None) == 404:
+                return absent
+            from kato.exceptions import StorageError
+
+            logger.error(f"Qdrant could not {operation} in {collection_name}: {type(e).__name__}: {e}")
+            raise StorageError(
+                storage_type="qdrant", operation=operation, resource_id=collection_name,
+                message=f"Qdrant could not {operation} in collection {collection_name}: {e}",
+            ) from e
+
+    @staticmethod
+    def _result(point, score: float = 0.0) -> VectorSearchResult:
+        vector = getattr(point, 'vector', None)
+        return VectorSearchResult(
+            id=str(point.id), score=score,
+            vector=np.array(vector) if vector is not None else None, payload=point.payload)
+
+    async def read_dimension(self, collection_name: str) -> int | None:
+        """The collection's vector dimension; None without a collection."""
+        info = await self._read("read_dimension", collection_name, 'get_collection', None)
+        return None if info is None else int(info.config.params.vectors.size)
+
+    async def read_count(self, collection_name: str) -> int:
+        """The exact number of points in the collection.
+
+        Counted by Qdrant (`exact`): a collection's `points_count` is an
+        estimate, and current servers no longer answer `vectors_count`.
+        """
+        counted = await self._read("count_vectors", collection_name, 'count', None, exact=True)
+        return 0 if counted is None else int(counted.count)
+
+    async def read_points(
+        self, collection_name: str, ids: list[str], *,
+        with_vectors: bool = True, payload_fields: list[str] | None = None,
+    ) -> list[VectorSearchResult]:
+        """The points among `ids` that exist."""
+        points = await self._read(
+            "read_vectors", collection_name, 'retrieve', [], ids=ids,
+            with_vectors=with_vectors, with_payload=payload_fields or True)
+        return [self._result(point) for point in points]
+
+    async def read_page(
+        self, collection_name: str, *, limit: int, offset: str | None = None,
+        with_vectors: bool = False, payload_fields: list[str] | None = None,
+    ) -> tuple[list[VectorSearchResult], str | None]:
+        """One page of points in ascending point-ID order, and the next page's
+        first ID (None on the last page)."""
+        points, following = await self._read(
+            "list_vectors", collection_name, 'scroll', ([], None), limit=limit, offset=offset,
+            with_vectors=with_vectors, with_payload=payload_fields or True)
+        return [self._result(point) for point in points], None if following is None else str(following)
+
+    async def read_nearest(
+        self, collection_name: str, query_vector: np.ndarray, *, limit: int,
+        score_threshold: float | None = None, exact: bool = False,
+        with_vectors: bool = False, payload_fields: list[str] | None = None,
+    ) -> list[VectorSearchResult]:
+        """The nearest points, nearest first. `score_threshold` leaves out
+        scores at or beyond it; `exact` compares with every point instead of
+        letting Qdrant answer from its approximate index."""
+        points = await self._read(
+            "search_vectors", collection_name, 'search', [],
+            query_vector=np.asarray(query_vector).tolist(), limit=limit, score_threshold=score_threshold,
+            search_params=SearchParams(exact=True) if exact else None,
+            with_vectors=with_vectors, with_payload=payload_fields or True)
+        return [self._result(point, score=point.score) for point in points]
 
     # Helper methods
     async def _async_wrapper(self, func, *args, **kwargs):

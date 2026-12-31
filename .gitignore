@@ -80,6 +80,9 @@ Thumbs.db
 .AppleDouble
 .LSOverride
 
+# Files Claude saves for the owner (media etc.), not part of KATO
+/Claude outputs/
+
 # Project specific
 debug_*.py
 update_container.sh

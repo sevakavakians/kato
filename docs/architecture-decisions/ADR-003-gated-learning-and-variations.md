@@ -175,6 +175,11 @@ flowchart TD
 - **A session that does not use the feature is not touched.** Its predictions match a variation as the
   pattern it is. On the nine data sets, 0 of 3,200 top answers differ from a node that stores everything.
 - **The sequence survives a loss of Redis,** as every pattern does: its row is in ClickHouse.
+- **A family's proto stays the member the node learned first.** Replacing it by a more frequent member was
+  measured for differences: taken from the most learned member they were larger in 12 of the 16 arms that
+  have variations, and smaller in none (Real, 3). Here a proto is the pattern a gate chose, and where
+  `open_families` enters a family. Changing it would rewrite link rows and nothing else, so it can be added
+  later, for instance to `finalize_training`, if `open_families` is shown to gain from it.
 - **Why not a table of differences.** It saves less than was expected: a node is 65% to 100% of its bytes
   under LZ4 with differences and 80% to 100% with whole rows in a second table, and under ZSTD(3) the second
   table is sometimes larger. It would also put variations where today's read paths do not look, so every

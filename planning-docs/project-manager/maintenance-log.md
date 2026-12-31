@@ -4842,3 +4842,11 @@ The investigation surfaced five real, unrelated defects, fixed in the same pass:
 - Owner's local kato-tutorials checkout fast-forwarded f12c83f -> d118d29; untracked-status hash identical before and after (notebooks and shorts/ untouched). Local branch feat/kato-9 (44362cb) still exists; its deletion NOT approved.
 - Still open for the owner: kato-dashboard release, lesson 2 text rewrite for 9.0, items 137-143 and 145, item 91 (deferred), item 146.
 - These planning edits ride with the next planning commit. Files changed: planning-docs/SESSION_STATE.md, SPRINT_BACKLOG.md, DECISIONS.md, project-manager/maintenance-log.md. No git write commands run.
+
+## 2026-12-30 14:30 EST
+- Recorded (owner-requested, verified by main session): local kato-tutorials branch feat/kato-9 (44362cb) deleted ~14:06 EST, main (d118d29) contains it; KATO CI runs 52814036382 (46f9a0b) and 52819694578 (6aff58c) still queued as of 14:28 EST, no result.
+- Files: SESSION_STATE.md (Last Updated, new update paragraph, "Still open" line amended), SPRINT_BACKLOG.md (Last Updated, item 146 CI sentence), this log. Nothing staged or committed.
+
+## 2026-12-30 18:25 EST
+- Recorded (checked with gh at 18:25 EST): KATO CI run 52814036382 (46f9a0b, main) and run 52819694578 (6aff58c, main) both succeeded; "Unit tests" and "Lint and security" passed in each. Queued since 13:33 and 14:05 EST; jobs started 18:13 EST, finished 18:19 and 18:21 EST. Wait for a runner was over four hours; cause unknown. origin/main still 6aff58c. Supersedes the "still queued" wording in the 14:30 EST entry (kept as history).
+- Files: SESSION_STATE.md (Last Updated, new update paragraph), SPRINT_BACKLOG.md (Last Updated, item 146 CI sentence), this log. Nothing staged or committed.

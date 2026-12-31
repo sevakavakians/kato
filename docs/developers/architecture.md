@@ -106,6 +106,14 @@ GET    /patterns/count              # Learned patterns of a node
 GET    /symbols/stats               # Symbol statistics of a node
 ```
 
+**Vectors** (`api/endpoints/vectors.py`, read by `searches/vector_reader.py`):
+```
+GET    /vectors/{name}              # A vector's values by name
+GET    /vectors                     # Learned vectors of a node, in pages
+GET    /vectors/count               # How many
+POST   /vectors/search              # The nearest to a vector, observing nothing
+```
+
 #### Request Flow
 
 `observe_in_session()` in `kato/api/endpoints/sessions.py`, shortened (logging,
@@ -394,7 +402,8 @@ Qdrant Server
     "id": "fbff3e7f-4c49-5059-87ce-a3f350041520",
     "vector": [0.1, 0.2, 0.3, 0.4],  # the node's dimension (any, 1 to 65,536)
     "payload": {
-        "vctr_name": "VCTR|86eaca9a763848a9df5c27e289aa1432f9f88863"
+        "vctr_name": "VCTR|86eaca9a763848a9df5c27e289aa1432f9f88863",
+        "values_f64": "mpmZmZmZuT+amZmZmZnJPzMzMzMzM9M/mpmZmZmZ2T8="  # the exact values, base64
     }
 }
 ```

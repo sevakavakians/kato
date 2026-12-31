@@ -51,6 +51,19 @@ node's values are the node's own and need no re-applying.
 symbol rather than collide with earlier vectors — it never returns a neighbour,
 so successive observations of similar vectors stay distinct.
 
+## When the vector store cannot answer
+
+An observation with a vector asks Qdrant for the node's dimension and, in
+`neighbors_plus_self` mode, for the nearest vectors. If Qdrant cannot answer,
+the observe is a `503` (`STORAGE_ERROR`, `storage_type` `qdrant`) and changes
+nothing: the STM is as it was and the vector is not staged, so send the same
+request again. The event is never stored without its neighbors, because the same
+input would then give another pattern during an outage than outside one.
+
+A node that has learned no vector has no neighbors to name. That is an ordinary
+answer: the event holds the vector's own name. Observations without vectors do
+not need Qdrant.
+
 ## Diagnostics
 
 With `return_vector_search_results` enabled, an observation response carries a
@@ -66,6 +79,9 @@ reports null, but keeps `source=vector_index`.
 Diagnostics are returned with the request and are not stored in session state or
 in learned pattern events. They are absent from the response unless the session
 opted in.
+
+To search without observing, or to turn a `vctr_id` back into numbers, use the
+[Vectors API](../reference/api/vectors.md).
 
 ## Process-level controls
 

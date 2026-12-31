@@ -233,7 +233,9 @@ processor, shared by every session on the node.
 Keys are content-addressed, so two sessions observing the same vector share
 one. A learn indexes only the staged vectors that its own STM names.
 Nearest-neighbour `VCTR|` symbols are already in Qdrant and are never staged.
-A learn whose staged vector Qdrant does not store answers 503 before anything
+An observe whose vector Qdrant cannot be asked about (the node's dimension, or
+the nearest vectors) answers 503 before anything is staged. A learn whose staged
+vector Qdrant does not store answers 503 before anything
 else is written; the vector stays staged and the retry stores it. A learn that
 finds a vector neither staged nor indexed (its staging expired before the
 learn) logs an error and still learns the pattern: no retry could recover it. `clear-all` deletes these keys with the rest of the node's
@@ -358,6 +360,7 @@ Each stored vector is a Qdrant `PointStruct`:
 | Field | Type | Description | Example |
 |---|---|---|---|
 | `vctr_name` | string | Original vector identifier (`VCTR\|{SHA1}` format) | `"VCTR\|7729f0ed56a13a9373fc1b1c17e34f61d4512ab4"` |
+| `values_f64` | string | The vector's exact values: base64 of little-endian float64, the bytes that `vctr_name` hashes. Qdrant keeps `vector` as float32, and at unit length under `cosine`, so those numbers no longer hash to the name. About 11 bytes per dimension, on disk. Absent on vectors learned before KATO kept it | `"mpmZmZmZuT8="` (`[0.1]`) |
 | *(custom)* | any | Optional user-provided metadata merged into payload | `{"source": "embedding_model_v2"}` |
 
 **Source**: [`kato/searches/vector_search_engine.py`](../../kato/searches/vector_search_engine.py), [`kato/storage/qdrant_store.py`](../../kato/storage/qdrant_store.py)

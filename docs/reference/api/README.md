@@ -105,6 +105,17 @@ Pattern retrieval, symbol statistics and processor data access.
 - `GET /sessions/{session_id}/percept-data` - Get session percept data
 - `GET /sessions/{session_id}/cognition-data` - Get session cognition data
 
+### Vectors
+Read the vectors a node has learned, without a session.
+
+**See**: [vectors.md](vectors.md)
+
+**Endpoints**:
+- `GET /vectors/{name}` - A vector's values by its `VCTR|` name
+- `GET /vectors` - List a node's vectors, in pages
+- `GET /vectors/count` - Count a node's vectors
+- `POST /vectors/search` - Find the nearest vectors, by number, by distance or both
+
 ## Authentication
 
 KATO currently does not require authentication. All endpoints are publicly accessible.

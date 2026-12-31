@@ -6,6 +6,7 @@ modern vector databases and optimization techniques.
 """
 
 import asyncio
+import base64
 import logging
 import uuid
 from typing import Any
@@ -36,6 +37,21 @@ logger = logging.getLogger('kato.searches.vector_engine')
 
 # Key used to store original VCTR|hash name in Qdrant payload
 VCTR_PAYLOAD_KEY = 'vctr_name'
+
+# Key holding the vector's values exactly as KATO named them (encode_values).
+# Qdrant keeps vectors as float32, and scaled to unit length under cosine, so
+# the numbers it returns no longer hash to the vector's name.
+VALUES_PAYLOAD_KEY = 'values_f64'
+
+
+def encode_values(vector) -> str:
+    """A vector's values as little-endian float64, base64: the bytes vector_name hashes."""
+    return base64.b64encode(np.asarray(vector, dtype='<f8').tobytes()).decode('ascii')
+
+
+def decode_values(encoded: str) -> np.ndarray:
+    """The values encode_values wrote."""
+    return np.frombuffer(base64.b64decode(encoded, validate=True), dtype='<f8')
 
 
 def _vctr_name_to_qdrant_id(vctr_name: str) -> str:
@@ -297,6 +313,7 @@ class VectorSearchEngine:
         vector_id = _vctr_name_to_qdrant_id(original_name)
         metadata = dict(metadata) if metadata else {}
         metadata[VCTR_PAYLOAD_KEY] = original_name
+        metadata[VALUES_PAYLOAD_KEY] = encode_values(vector_array)
 
         # Validate and lock dimension (raises VectorDimensionError if mismatch)
         dimension = self._validate_vector_dimension(vector, original_name)
@@ -387,6 +404,9 @@ class VectorSearchEngine:
             else:
                 vector_arrays.append(v)
 
+        metadata = [{**m, VALUES_PAYLOAD_KEY: encode_values(values)}
+                    for m, values in zip(metadata, vector_arrays, strict=True)]
+
         # Ensure collection exists with this dimension
         if dimension and not await self._ensure_collection_with_dimension(dimension):
             logger.error(f"Failed to ensure collection for dimension {dimension}")
@@ -441,7 +461,10 @@ class VectorSearchEngine:
             include_vectors: Whether to include vector data in results
 
         Returns:
-            List of search results
+            List of search results; empty when the node has no vectors yet
+
+        Raises:
+            StorageError: the vector store could not answer
         """
         start_time = time.time()
 
@@ -453,7 +476,8 @@ class VectorSearchEngine:
                 query_array,
                 limit=k,
                 filter=filter,
-                include_vectors=include_vectors
+                include_vectors=include_vectors,
+                payload_fields=[VCTR_PAYLOAD_KEY]
             )
 
             # Restore original VCTR|hash names from payload
@@ -476,7 +500,7 @@ class VectorSearchEngine:
 
         except Exception as e:
             logger.error(f"Search failed: {e}")
-            return []
+            raise  # an empty result would read as "this node has no neighbours"
 
     def search_sync(
         self,
@@ -704,7 +728,7 @@ class VectorSearchEngine:
             return set()
         id_to_name = {_vctr_name_to_qdrant_id(name): name for name in vector_names}
         results = await self.store.get_vectors(
-            self.collection_name, list(id_to_name), include_vectors=False
+            self.collection_name, list(id_to_name), include_vectors=False, include_payload=False
         )
         return {id_to_name[r.id] for r in results if r.id in id_to_name}
 
@@ -783,18 +807,16 @@ class VectorIndexer:
         another worker may have created the collection since; ask Qdrant once
         and keep the answer. A collection's dimension never changes (clear-all
         deletes its points, not the collection).
+
+        Raises:
+            StorageError: Qdrant could not say. None would read as "no vector
+                yet", and the observation would then set the node's dimension.
         """
         if self.engine.locked_dimension is not None:
             return self.engine.locked_dimension
-        try:
-            if self.engine._run_async_in_sync(self.engine.store.collection_exists(self.engine.collection_name)):
-                info = self.engine._run_async_in_sync(
-                    self.engine.store.get_collection_info(self.engine.collection_name))
-                if info and info.get('vector_dim'):
-                    self.engine.locked_dimension = int(info['vector_dim'])
-        except Exception as e:
-            logger.warning(f"Could not read the dimension of {self.engine.collection_name}: {e}")
-        return self.engine.locked_dimension
+        if self.engine.locked_dimension is not None:
+            return self.engine.locked_dimension
+        return self.engine._run_async_in_sync(self.expected_dimension_async())
 
     def initialize(self):
         """Initialize the search engine"""
@@ -814,13 +836,17 @@ class VectorIndexer:
         """expected_dimension, asking Qdrant without blocking the event loop."""
         if self.engine.locked_dimension is not None:
             return self.engine.locked_dimension
-        try:
-            if await self.engine.store.collection_exists(self.engine.collection_name):
-                info = await self.engine.store.get_collection_info(self.engine.collection_name)
-                if info and info.get('vector_dim'):
-                    self.engine.locked_dimension = int(info['vector_dim'])
-        except Exception as e:
-            logger.warning(f"Could not read the dimension of {self.engine.collection_name}: {e}")
+        name = self.engine.collection_name
+        if not await self.engine.store.collection_exists(name, strict=True):
+            return None
+        info = await self.engine.store.get_collection_info(name)
+        if not (info and info.get('vector_dim')):
+            from ..exceptions import StorageError
+
+            raise StorageError(
+                storage_type="qdrant", operation="read_dimension", resource_id=name,
+                message=f"Qdrant could not give the vector dimension of collection {name}")
+        self.engine.locked_dimension = int(info['vector_dim'])
         return self.engine.locked_dimension
 
     async def find_nearest_results_async(

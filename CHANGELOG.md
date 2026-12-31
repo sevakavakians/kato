@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Read-only vector endpoints.** `GET /vectors/{name}` returns a vector's
+  values by its `VCTR|` name, `GET /vectors` lists a node's learned vectors in
+  pages, `GET /vectors/count` counts them, and `POST /vectors/search` finds the
+  nearest to a given vector. They need no session and change nothing: no STM,
+  no stored vector, no node setting. A search takes `limit`, `max_distance` or
+  both, and is a 422 with neither. `exact: true` compares with every vector;
+  a search by distance alone always does. A store that cannot answer is a 503,
+  never an empty answer. The example client (5.1.0) has `get_vector()`,
+  `list_vectors()`, `get_vector_count()` and `search_vectors()`.
+  Reference: `docs/reference/api/vectors.md`.
+- **KATO keeps a vector's exact values.** Qdrant stores float32, and unit length
+  under `cosine`, so its numbers do not hash to the vector's name. A learn now
+  also stores the float64 values in the point's payload (`values_f64`, about 11
+  bytes per dimension, on disk), and the vector endpoints return them after
+  checking them against the name. Vectors learned earlier answer with Qdrant's
+  numbers and `precision: "float32"` until they are learned again. Pattern
+  names and predictions do not change.
 - **A study harness for gated learning and variation patterns,
   `benchmarks/variation_learning/`.** It asks what would change if a learn
   first looked at what the node already holds: which value, read from a
@@ -25,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it once its patterns come in families.
 
 ### Fixed
+- **A request holding `NaN` or an infinity that fails validation is a 422.** It
+  was a 500: the error body echoes the refused input, and JSON has no such
+  numbers. They are echoed as strings.
 - **The example client never sends a request KATO may have applied.**
   `examples/python-client.py` retried read errors for every method, POST
   included, so an observe or learn whose answer timed out was sent again, up
@@ -35,6 +55,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session expired after KATO stored its pattern (404 `SESSION_NOT_FOUND` with
   `error.context.persisted`) is raised too, instead of being sent again on a
   new session, which learned it twice. The client is version 5.0.1.
+- **An observe whose vector Qdrant cannot be asked about is a 503.** With Qdrant
+  down, an observe with a vector answered 200 and put the vector's own name in
+  the event without its neighbors; the learn that followed stored that event, so
+  the same input gave another pattern because of an outage. The observe now
+  answers `503 STORAGE_ERROR` with `storage_type` `qdrant` and changes nothing:
+  send it again. The dimension check no longer reads an outage as "no vector
+  yet", which could record a wrong dimension for the node. Observes without
+  vectors do not need Qdrant, and a node without vectors still has no neighbors.
+- **A vector holding `NaN` or an infinity is refused at the observe (422).** It
+  was accepted, and its learn then answered a retryable 503 for ever, because
+  Qdrant can never store it.
 
 ### Documentation
 - **The docs describe `potential`'s weights as a session setting everywhere.**

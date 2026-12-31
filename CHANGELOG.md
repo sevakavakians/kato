@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Read-only vector endpoints.** `GET /vectors/{name}` returns a vector's
+  values by its `VCTR|` name, `GET /vectors` lists a node's learned vectors in
+  pages, `GET /vectors/count` counts them, and `POST /vectors/search` finds the
+  nearest to a given vector. They need no session and change nothing: no STM,
+  no stored vector, no node setting. A search takes `limit`, `max_distance` or
+  both, and is a 422 with neither. `exact: true` compares with every vector;
+  a search by distance alone always does. A store that cannot answer is a 503,
+  never an empty answer. The example client (5.1.0) has `get_vector()`,
+  `list_vectors()`, `get_vector_count()` and `search_vectors()`.
+  Reference: `docs/reference/api/vectors.md`.
+- **KATO keeps a vector's exact values.** Qdrant stores float32, and unit length
+  under `cosine`, so its numbers do not hash to the vector's name. A learn now
+  also stores the float64 values in the point's payload (`values_f64`, about 11
+  bytes per dimension, on disk), and the vector endpoints return them after
+  checking them against the name. Vectors learned earlier answer with Qdrant's
+  numbers and `precision: "float32"` until they are learned again. Pattern
+  names and predictions do not change.
+
 ### Fixed
+- **A request holding `NaN` or an infinity that fails validation is a 422.** It
+  was a 500: the error body echoes the refused input, and JSON has no such
+  numbers. They are echoed as strings.
 - **The example client never sends a request KATO may have applied.**
   `examples/python-client.py` retried read errors for every method, POST
   included, so an observe or learn whose answer timed out was sent again, up

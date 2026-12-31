@@ -67,6 +67,9 @@ Diagnostics are returned with the request and are not stored in session state or
 in learned pattern events. They are absent from the response unless the session
 opted in.
 
+To search without observing, or to turn a `vctr_id` back into numbers, use the
+[Vectors API](../reference/api/vectors.md).
+
 ## Process-level controls
 
 `KATO_DISTRIBUTED_STM_ENABLED=false` turns off the distributed STM event log, a

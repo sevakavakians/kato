@@ -497,6 +497,26 @@ emotives, and `metadata` holds each key's values as a sorted set union.
 The 404 is `NOT_FOUND`, message `"Pattern <pattern_id> not found"`. Field by
 field: [Utility Operations API](../reference/api/utility.md#get-pattern-by-id).
 
+### Vectors
+
+```http
+GET /vectors/{name}?node_id={node_id}
+GET /vectors?node_id={node_id}
+GET /vectors/count?node_id={node_id}
+POST /vectors/search?node_id={node_id}
+```
+
+Read the vectors a node has learned, without a session and without changing
+anything: one vector's values by its `VCTR|` name, a page of them, their number,
+and the nearest to a given vector. A search is bounded by `limit`, by
+`max_distance` or by both; at least one is required:
+
+```json
+{"vector": [6.0, 3.0, 5.0, 1.8], "limit": 5, "max_distance": 1.5}
+```
+
+Fields, metrics and errors: [Vectors API](../reference/api/vectors.md).
+
 ### Symbol Statistics and Affinity
 
 ```http

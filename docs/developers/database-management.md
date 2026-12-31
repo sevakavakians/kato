@@ -473,7 +473,7 @@ Qdrant Server (localhost:6333)
 ├── vectors_{kb_id}              # One collection per node, created by its first learned vector
 │   ├── Point 1 (UUID)
 │   │   ├── vector: [the node's dimension]
-│   │   └── payload: {vctr_name}
+│   │   └── payload: {vctr_name, values_f64}
 │   ├── Point 2
 │   └── ...
 └── vectors_{other kb_id}
@@ -481,6 +481,8 @@ Qdrant Server (localhost:6333)
 
 A point's id is `uuid5(NAMESPACE_DNS, vctr_name)`, and its payload's
 `vctr_name` is the `VCTR|<sha1>` symbol (`kato/searches/vector_search_engine.py`).
+`values_f64` holds the vector's exact values; see the
+[database schema](../reference/database-schema.md#payload-fields).
 KATO creates and writes the collections itself.
 
 ### REST API Access

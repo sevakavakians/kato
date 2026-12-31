@@ -6,6 +6,7 @@ consistent response formats and logging.
 """
 
 import logging
+import math
 import time
 from typing import Any
 
@@ -180,6 +181,18 @@ async def kato_v2_exception_handler(request: Request, exc: KatoV2Exception) -> J
     )
 
 
+def _json_safe(value: Any) -> Any:
+    """`value` with NaN and the infinities as strings: JSON has no such numbers,
+    so echoing one back in a 422's `input` failed and became a 500."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """A request that fails validation (422): VALIDATION_ERROR, one entry per problem.
 
@@ -205,7 +218,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         error_code="VALIDATION_ERROR",
         message="Request validation failed",
         status_code=HTTP_422_UNPROCESSABLE,
-        context={"validation_errors": jsonable_encoder(validation_errors)},
+        context={"validation_errors": _json_safe(jsonable_encoder(validation_errors))},
     )
 
 

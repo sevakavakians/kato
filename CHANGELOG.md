@@ -40,6 +40,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   session expired after KATO stored its pattern (404 `SESSION_NOT_FOUND` with
   `error.context.persisted`) is raised too, instead of being sent again on a
   new session, which learned it twice. The client is version 5.0.1.
+- **An observe whose vector Qdrant cannot be asked about is a 503.** With Qdrant
+  down, an observe with a vector answered 200 and put the vector's own name in
+  the event without its neighbors; the learn that followed stored that event, so
+  the same input gave another pattern because of an outage. The observe now
+  answers `503 STORAGE_ERROR` with `storage_type` `qdrant` and changes nothing:
+  send it again. The dimension check no longer reads an outage as "no vector
+  yet", which could record a wrong dimension for the node. Observes without
+  vectors do not need Qdrant, and a node without vectors still has no neighbors.
+- **A vector holding `NaN` or an infinity is refused at the observe (422).** It
+  was accepted, and its learn then answered a retryable 503 for ever, because
+  Qdrant can never store it.
 
 ### Documentation
 - **The docs describe `potential`'s weights as a session setting everywhere.**

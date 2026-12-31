@@ -461,7 +461,10 @@ class VectorSearchEngine:
             include_vectors: Whether to include vector data in results
 
         Returns:
-            List of search results
+            List of search results; empty when the node has no vectors yet
+
+        Raises:
+            StorageError: the vector store could not answer
         """
         start_time = time.time()
 
@@ -497,7 +500,7 @@ class VectorSearchEngine:
 
         except Exception as e:
             logger.error(f"Search failed: {e}")
-            return []
+            raise  # an empty result would read as "this node has no neighbours"
 
     def search_sync(
         self,
@@ -804,18 +807,16 @@ class VectorIndexer:
         another worker may have created the collection since; ask Qdrant once
         and keep the answer. A collection's dimension never changes (clear-all
         deletes its points, not the collection).
+
+        Raises:
+            StorageError: Qdrant could not say. None would read as "no vector
+                yet", and the observation would then set the node's dimension.
         """
         if self.engine.locked_dimension is not None:
             return self.engine.locked_dimension
-        try:
-            if self.engine._run_async_in_sync(self.engine.store.collection_exists(self.engine.collection_name)):
-                info = self.engine._run_async_in_sync(
-                    self.engine.store.get_collection_info(self.engine.collection_name))
-                if info and info.get('vector_dim'):
-                    self.engine.locked_dimension = int(info['vector_dim'])
-        except Exception as e:
-            logger.warning(f"Could not read the dimension of {self.engine.collection_name}: {e}")
-        return self.engine.locked_dimension
+        if self.engine.locked_dimension is not None:
+            return self.engine.locked_dimension
+        return self.engine._run_async_in_sync(self.expected_dimension_async())
 
     def initialize(self):
         """Initialize the search engine"""
@@ -835,13 +836,17 @@ class VectorIndexer:
         """expected_dimension, asking Qdrant without blocking the event loop."""
         if self.engine.locked_dimension is not None:
             return self.engine.locked_dimension
-        try:
-            if await self.engine.store.collection_exists(self.engine.collection_name):
-                info = await self.engine.store.get_collection_info(self.engine.collection_name)
-                if info and info.get('vector_dim'):
-                    self.engine.locked_dimension = int(info['vector_dim'])
-        except Exception as e:
-            logger.warning(f"Could not read the dimension of {self.engine.collection_name}: {e}")
+        name = self.engine.collection_name
+        if not await self.engine.store.collection_exists(name, strict=True):
+            return None
+        info = await self.engine.store.get_collection_info(name)
+        if not (info and info.get('vector_dim')):
+            from ..exceptions import StorageError
+
+            raise StorageError(
+                storage_type="qdrant", operation="read_dimension", resource_id=name,
+                message=f"Qdrant could not give the vector dimension of collection {name}")
+        self.engine.locked_dimension = int(info['vector_dim'])
         return self.engine.locked_dimension
 
     async def find_nearest_results_async(

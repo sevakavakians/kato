@@ -6,6 +6,7 @@ Extracted from KatoProcessor for better modularity.
 
 import functools
 import logging
+from math import isfinite
 from typing import Any
 
 from kato.config.session_config import (
@@ -17,6 +18,7 @@ from kato.exceptions import (
     KatoV2Exception,
     ObservationError,
     RetiredPatternError,
+    StorageError,
     ValidationError,
     VectorDimensionError,
 )
@@ -125,6 +127,14 @@ class ObservationProcessor:
                         field_name=f"vectors[{i}]",
                         validation_rule="Must contain int or float values"
                     )
+                if not all(isfinite(v) for v in vector):
+                    # Qdrant can neither search for nor store one, so its learn
+                    # could never succeed.
+                    raise ValidationError(
+                        message=f"Vector at index {i} holds NaN or an infinity",
+                        field_name=f"vectors[{i}]",
+                        validation_rule="Must contain finite numbers"
+                    )
 
         # Validate emotives if present
         if 'emotives' in data and data['emotives'] is not None:
@@ -197,6 +207,8 @@ class ObservationProcessor:
 
         Raises:
             VectorDimensionError: If vector dimensions are invalid
+            StorageError: If Qdrant cannot give the node's dimension or the
+                nearest vectors; nothing was staged or added to the STM
             ObservationError: If vector processing fails
         """
         try:
@@ -219,8 +231,8 @@ class ObservationProcessor:
             logger.debug(f"Processed {len(vector_data)} vectors into {len(symbols)} symbols")
             return symbols, diagnostics
 
-        except VectorDimensionError:
-            raise  # a client error (400), not a failure to process
+        except (VectorDimensionError, StorageError):
+            raise  # a client error (400), and a store that cannot answer (503)
         except Exception as e:
             raise ObservationError(
                 f"Failed to process vectors: {str(e)}",

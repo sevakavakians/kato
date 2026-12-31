@@ -32,14 +32,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the STM, and what it costs to leave the STM out or to keep it as a
   difference from that pattern. It runs in process on KATO's own matcher and
   scores. KATO has no gate and no variations, and nothing in `kato/` changes.
-  Two runs are kept under `benchmarks/results/variation_learning/`, each with
+  Three runs are kept under `benchmarks/results/variation_learning/`, each with
   a `notes.md` that is built from its result files and that a unit test
   builds again and compares byte for byte. `pilot/` is generated data. `real/`
   is nine public data sets: the ranking benchmark's seven and two tables of
   kato-tutorials. It measures what not storing a near copy does to a node's
   answers and to its dependence on the order of learning, what storing
   differences saves, and what a node could send up to a node that learns from
-  it once its patterns come in families.
+  it once its patterns come in families. `design/` asks, on the same data
+  sets, what a design needs to know: whether a guard or later learning brings
+  back the answers a gate loses, what a learn costs under each name a
+  variation could have, what a prediction matches when it goes through the
+  protos, and what a pattern and a variation take in ClickHouse, measured in
+  an in-process engine (the `chdb` package, needed by that one experiment
+  only), and in Redis.
+- **A design for review: gated learning and variations,
+  `docs/architecture-decisions/ADR-003-gated-learning-and-variations.md`.**
+  Status: proposed. It sets out the session settings, the learn path with a
+  gate, where a variation and a second counter would be stored, what a learn
+  and a prediction would return, retire and purge, and the tests, each with
+  the measurement it rests on. Nothing in `kato/` implements it.
 
 ### Fixed
 - **A request holding `NaN` or an infinity that fails validation is a 422.** It

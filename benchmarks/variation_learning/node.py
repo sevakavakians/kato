@@ -62,12 +62,18 @@ class Node:
         """The name KATO gives these events: the node default sorts the symbols of an event."""
         return Pattern([sorted(event) for event in events]).name
 
-    def learn(self, events, times: int = 1) -> str | None:
-        """Learn `events` `times` times. Returns the pattern's name, or None for fewer than two symbols."""
+    def learn(self, events, times: int = 1, name: str | None = None) -> str | None:
+        """Learn `events` `times` times. Returns the pattern's name, or None for fewer than two symbols.
+
+        `name` stores the events under another name than the one KATO gives
+        them. Only naming.py passes one, to study a name made of a proto's
+        name and a difference: the same events can then be held twice.
+        """
         pattern = Pattern([sorted(event) for event in events])
         if len(pattern) <= 1:
             return None
-        name = pattern.name
+        if name is None:
+            name = pattern.name
         new = name not in self.data
         if new:
             self.data[name] = pattern.pattern_data

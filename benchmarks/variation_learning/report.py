@@ -1,13 +1,15 @@
-"""The pilot's notes, built from its result files.
+"""A run's notes, built from its result files.
 
     python -m benchmarks.variation_learning.report [RUN_DIR]
 
 Reads the result files of RUN_DIR (benchmarks/results/variation_learning/pilot
-unless given) and writes RUN_DIR/notes.md from notes_template.md. Every table
-and every figure in the text is a `{{name}}` in the template, filled from a
-result file: none is typed in. A statement the text makes about the results
-("every arm that does not store is below `all`") is in `claims`, and the notes
-are not built while one of them does not hold.
+unless given) and writes RUN_DIR/notes.md from the template of the run's suite:
+notes_template.md for the pilot, notes_real_template.md for the real suite, and
+for the design suite notes_design_template.md, which report_design.py fills.
+Every table and every figure in the text is a `{{name}}` in the template,
+filled from a result file: none is typed in. A statement the text makes about
+the results ("every arm that does not store is below `all`") is in `claims`,
+and the notes are not built while one of them does not hold.
 """
 
 from __future__ import annotations
@@ -1241,7 +1243,13 @@ def main(argv=None) -> None:
     parser.add_argument('run_dir', nargs='?', type=Path, default=run.PILOT)
     arguments = parser.parse_args(argv)
     suite = json.loads((arguments.run_dir / 'run.json').read_text())['suite']
-    text = build_real(arguments.run_dir) if suite == 'real' else build(arguments.run_dir)
+    if suite == 'design':
+        # Imported here: report_design imports this module.
+        from benchmarks.variation_learning import report_design
+
+        text = report_design.build(arguments.run_dir)
+    else:
+        text = build_real(arguments.run_dir) if suite == 'real' else build(arguments.run_dir)
     (arguments.run_dir / 'notes.md').write_text(text)
     sys.stderr.write(f"{arguments.run_dir / 'notes.md'} written\n")
 

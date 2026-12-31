@@ -1,0 +1,298 @@
+{
+ "experiment": "search",
+ "source": "bach",
+ "learn_cap": 1000,
+ "queries": 12,
+ "gates": [
+  {
+   "gate": "similarity:0.8",
+   "patterns": 48,
+   "protos": 48,
+   "variations": 0,
+   "largest_family": 0,
+   "recalls": [
+    {
+     "recall_threshold": 0.1,
+     "paths": [
+      {
+       "path": "flat",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "bound",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "gated",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "top5",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "top1",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "protos",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "protos+futures",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      }
+     ]
+    },
+    {
+     "recall_threshold": 0.3,
+     "paths": [
+      {
+       "path": "flat",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "bound",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "gated",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "top5",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "top1",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "protos",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "protos+futures",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "gate": "evidence_ratio_whole:0.65",
+   "patterns": 48,
+   "protos": 48,
+   "variations": 0,
+   "largest_family": 0,
+   "recalls": [
+    {
+     "recall_threshold": 0.1,
+     "paths": [
+      {
+       "path": "flat",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "bound",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "gated",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "top5",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "top1",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "protos",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      },
+      {
+       "path": "protos+futures",
+       "right": 3,
+       "differs_from_flat": 0,
+       "read": 372,
+       "rebuilt": 0,
+       "ensemble": 134,
+       "right_each": "010000001100"
+      }
+     ]
+    },
+    {
+     "recall_threshold": 0.3,
+     "paths": [
+      {
+       "path": "flat",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "bound",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "gated",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "top5",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "top1",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "protos",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      },
+      {
+       "path": "protos+futures",
+       "right": 0,
+       "differs_from_flat": 0,
+       "read": 5,
+       "rebuilt": 0,
+       "ensemble": 0,
+       "right_each": "000000000000"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

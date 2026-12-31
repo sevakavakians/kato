@@ -7,6 +7,7 @@ scores: no service is asked, and nothing in kato/ is changed by the study.
 
 import gzip
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -29,11 +30,17 @@ from benchmarks.variation_learning import (  # noqa: E402
     delta,
     feedback,
     gates,
+    guard,
     hierarchy,
+    layout,
+    naming,
+    online,
     order,
     real,
     report,
+    report_design,
     run,
+    search,
     separation,
     stream,
 )
@@ -46,6 +53,8 @@ from kato.storage.identifiers import PATTERN_NAME_RE  # noqa: E402
 SEED = 20261228
 PILOT = run.PILOT
 REAL = run.REAL
+DESIGN = run.DESIGN
+ADR = REPO / 'docs' / 'architecture-decisions' / 'ADR-003-gated-learning-and-variations.md'
 
 
 def events(text: str) -> list:
@@ -664,6 +673,347 @@ def test_real_data_is_learned_through_the_same_arms(tmp_path):
         feedback.learn_stream('oracle', None, [(None, [['a'], ['b']])])
 
 
+# ---------------------------------------------------------------------------------- guards, names and paths
+
+def stored(learned) -> dict:
+    """{a pattern's symbols run together: its frequency} of a node whose events hold one symbol each."""
+    node = learned.node
+    return {''.join(event[0] for event in node.data[name]): node.freq[name] for name in node.data}
+
+
+def test_an_arms_name_says_its_mode_its_guards_and_its_gate():
+    assert feedback.parse_arm('all') == ('all', (), None, None)
+    assert feedback.parse_arm('variation:evidence_ratio_whole:0.65') == ('variation', (), 'evidence_ratio_whole', 0.65)
+    assert feedback.parse_arm('count+end+wrong:similarity:0.8') == ('count', ('end', 'wrong'), 'similarity', 0.8)
+    with pytest.raises(ValueError, match="unknown guard 'close'"):
+        feedback.parse_arm('count+close:similarity:0.8')
+    assert guard.unguarded('count+end:evidence_ratio_whole:0.5') == 'count:evidence_ratio_whole:0.5'
+    assert guard.unguarded('all') == 'all'
+    assert set(guard.ARMS) == {'all'} | {f'{mode}:{gate}' for mode in guard.MODES for gate in guard.GATES}
+
+
+def test_the_gate_can_be_told_which_candidates_it_may_choose(small):
+    _made, occurrences, node = small
+    predictions, scores, stats, state = node.predict(occurrences[3][1])
+    first = gates.choose(predictions, scores, stats, state, 'similarity', 0.0)
+    second = gates.choose(predictions, scores, stats, state, 'similarity', 0.0,
+                          allowed=lambda prediction: prediction['name'] != first)
+    assert first is not None and second not in (None, first)
+    assert gates.choose(predictions, scores, stats, state, 'similarity', 0.0, allowed=lambda prediction: False) is None
+
+
+def test_a_guard_stores_a_near_copy_the_gate_alone_leaves_out():
+    """abcy is a near copy of abcx that ends otherwise; abccx is one that ends as abcx does."""
+    learns = [(None, one_each(text)) for text in ('abcx', 'abcy', 'abccx')]
+    plain = feedback.learn_stream('count:similarity:0.7', None, learns)
+    assert stored(plain) == {'abcx': 3} and (plain.fires, plain.kept_by_end, plain.kept_by_wrong) == (2, 0, 0)
+
+    for arm, by_end, by_wrong in (('count+end:similarity:0.7', 1, 0), ('count+wrong:similarity:0.7', 0, 1),
+                                  ('count+end+wrong:similarity:0.7', 1, 0)):
+        kept = feedback.learn_stream(arm, None, learns)
+        assert stored(kept) == {'abcx': 2, 'abcy': 1}, arm
+        assert (kept.fires, kept.kept_by_end, kept.kept_by_wrong) == (1, by_end, by_wrong), arm
+
+    # `end` chooses among the patterns that end as the sequence does, when there is one.
+    learns = [(None, one_each(text)) for text in ('abcdx', 'abcdy', 'abcey')]
+    chosen = feedback.learn_stream('count+end:similarity:0.7', None, learns)
+    assert stored(chosen) == {'abcdx': 1, 'abcdy': 2} and chosen.kept_by_end == 1
+
+
+def test_a_gate_asked_within_its_reach_decides_as_a_gate_asked_about_every_pattern(small):
+    """gates.reach never fails a pattern that reaches the threshold, so only what a learn costs changes."""
+    made, occurrences, node = small
+    for arm in ('count:similarity:0.8', 'count:evidence_ratio_whole:0.5', 'count+end+wrong:evidence_ratio_whole:0.65',
+                'variation:similarity:0.75', 'variation:evidence_ratio_whole:0.65', 'drop:similarity:0.9'):
+        plain = feedback.learn_stream(arm, made, occurrences)
+        bounded = feedback.learn_stream(arm, made, occurrences, bounded=True)
+        assert plain.node.data == bounded.node.data and plain.node.freq == bounded.node.freq, arm
+        assert plain.node.sym_freq == bounded.node.sym_freq and plain.node.sym_pmf == bounded.node.sym_pmf, arm
+        assert (plain.owner, plain.protos, plain.fires, plain.gate_queries, plain.kept_by_end, plain.kept_by_wrong) == (
+            bounded.owner, bounded.protos, bounded.fires, bounded.gate_queries, bounded.kept_by_end,
+            bounded.kept_by_wrong), arm
+        assert plain.rows_asked == 0 and 0 < bounded.rows_in_reach < bounded.rows_asked, arm
+        assert bounded.rows_under_recall <= bounded.rows_asked
+
+    # A value with no known test is asked about every pattern.
+    other = feedback.learn_stream('count:information_coverage:0.8', made, occurrences, bounded=True)
+    assert other.rows_in_reach == other.rows_asked > 0
+    assert gates.reach('good_odds', 32.0, ['a', 'b'], node.stats()) is None
+
+    # Candidate by candidate: whatever reaches a threshold passes the test for it.
+    checked = 0
+    for _index, stm in occurrences[:30]:
+        predictions, _scores, stats, state = node.predict(stm)
+        held = set(state)
+        for key, threshold in (('similarity', 0.6), ('evidence_ratio_whole', 0.3), ('evidence_ratio_whole', 0.7)):
+            test = gates.reach(key, threshold, state, stats)
+            for values in gates.read_all(predictions, state, stats):
+                if values[key] >= threshold:
+                    flat = node.flat[values['name']]
+                    assert test(len(flat), sum(1 for token in flat if token in held)), (key, threshold)
+                    checked += 1
+    assert checked > 30
+
+
+def test_learning_goes_on_while_the_node_answers(small):
+    made, occurrences, _node = small
+    first = [(None, sequence) for _index, sequence in occurrences[:100]]
+    later = [(sequence, stm, truth) for (_index, sequence), (stm, truth) in zip(
+        occurrences[100:], stream.queries(made, SEED, 60, 5), strict=False)]
+    start = feedback.learn_stream('count:similarity:0.8', None, first, bounded=True)
+    before = (dict(start.node.freq), start.fires)
+
+    frozen = online.follow(start, 'count:similarity:0.8/frozen', later)
+    assert frozen['patterns_before'] == frozen['patterns_after'] == len(start.node.data)
+    assert frozen['fires_in_the_stream'] == frozen['stored_on_a_miss'] == 0
+
+    gated = online.follow(start, 'count:similarity:0.8', later)
+    missed = online.follow(start, 'count:similarity:0.8/miss', later)
+    assert (dict(start.node.freq), start.fires) == before, "every arm follows the stream from its own copy of the node"
+    assert gated['stored_on_a_miss'] == 0 and len(gated['right_each']) == len(later) == 60
+    assert gated['right'] == gated['right_each'].count('1')
+    wrong = missed['right_each'].count('0')
+    assert 0 < missed['stored_on_a_miss'] <= wrong, "a sequence whose query was answered wrongly is stored"
+    assert missed['patterns_after'] >= gated['patterns_after'] > gated['patterns_before']
+    assert missed['patterns_after'] - missed['patterns_before'] >= missed['stored_on_a_miss']
+    assert online.arms_of(('a:1',)) == ['all', 'all/frozen', 'count:a:1', 'count:a:1/miss']
+    with pytest.raises(ValueError, match="unknown rule 'thawed'"):
+        online.follow(start, 'count:similarity:0.8/thawed', later)
+
+
+def test_a_name_made_of_a_difference_costs_a_matching_pass_and_can_store_a_sequence_twice():
+    """abcdefxy is first a variation of abcdefgh. qbcdefxy is then a proto, and nearer to it."""
+    sequences = [one_each(text) for text in ('abcdefgh', 'abcdefxy', 'qbcdefxy', 'abcdefxy', 'abcdefgh')]
+    content = naming.by_content('similarity:0.75', sequences)
+    assert (content['learns'], content['matching_passes'], content['found_by_name']) == (5, 3, 2)
+    assert (content['records'], content['protos'], content['sequences']) == (3, 2, 3)
+    assert (content['repeats_of_a_variation'], content['sequences_held_more_than_once']) == (1, 0)
+
+    other = naming.by_difference('similarity:0.75', sequences)
+    assert (other['matching_passes'], other['found_by_name']) == (4, 1), "only a proto is found by its name"
+    assert (other['records'], other['protos'], other['sequences']) == (4, 2, 3)
+    assert (other['stored_again_under_another_proto'], other['sequences_held_more_than_once']) == (1, 1)
+    assert other['stored_again_whole'] == other['repeats_of_a_variation'] == 0
+    for counts in (content, other):
+        assert counts['rows_in_reach'] <= counts['rows_asked']
+
+    # Sent to the same proto again, the name is found, but only after a matching pass.
+    again = naming.by_difference('similarity:0.75', sequences[:2] + sequences[1:2])
+    assert (again['matching_passes'], again['repeats_of_a_variation'], again['records']) == (3, 1, 2)
+    assert naming.by_content('similarity:0.75', sequences[:2] + sequences[1:2])['matching_passes'] == 2
+
+
+def test_both_namings_keep_every_sequence_of_a_stream(small):
+    _made, occurrences, _node = small
+    sequences = [sequence for _index, sequence in occurrences]
+    distinct = len({Node.name_of(sequence) for sequence in sequences})
+    for gate in ('similarity:0.75', 'evidence_ratio_whole:0.5'):
+        content, other = naming.by_content(gate, sequences), naming.by_difference(gate, sequences)
+        assert content['records'] == content['sequences'] == other['sequences'] == distinct
+        assert content['matching_passes'] == distinct, "one matching pass for each sequence the node did not hold"
+        assert content['found_by_name'] + content['matching_passes'] == other['found_by_name'] + other['matching_passes'] \
+            == len(sequences)
+        assert other['matching_passes'] >= content['matching_passes'] and other['records'] >= content['records']
+        assert other['records'] - other['sequences'] == other['stored_again_under_another_proto'] + other['stored_again_whole']
+
+
+def test_the_event_that_follows_in_a_family_member_is_where_kato_cuts_it():
+    node = Node()
+    proto = [['p'], ['n'], ['z']]
+    members = {'the proto itself': proto, 'an event put in': [['p'], ['y'], ['n'], ['z']],
+               'a symbol added to the present': [['p', 'x'], ['n'], ['z']],
+               'a symbol added to the next event': [['p'], ['n', 'w'], ['z']], 'nothing after': [['p', 'x']]}
+    following = {what: search.next_event(node, node.learn(events), proto[:1]) for what, events in members.items()}
+    assert following == {'the proto itself': ('n',), 'an event put in': ('y',), 'a symbol added to the present': ('n',),
+                         'a symbol added to the next event': ('n', 'w'), 'nothing after': None}
+    assert search.next_event(node, node.learn(proto), proto) is None, "the whole pattern has been seen"
+    assert search.next_event(node, node.learn([['q'], ['n']]), proto[:1]) is None, "a pattern without the symbol seen"
+
+
+def test_every_path_answers_from_one_matching_pass(fed):
+    """search.py on the stream of the `fed` fixture, whose variation arm reports the same node another way."""
+    spec = ('generated', SEED, 30, 5)
+    result = search.run_gate(('evidence_ratio_whole:0.65', spec, 60, (0.1, 0.3)))
+    stored_arm = {arm['arm']: arm for arm in fed['arms']}['variation:evidence_ratio_whole:0.65']
+    assert (result['patterns'], result['protos'], result['variations']) == (
+        stored_arm['patterns'], stored_arm['protos'], stored_arm['variations'])
+    assert result['largest_family'] == stored_arm['largest_family']
+
+    for at in result['recalls']:
+        paths = {path['path']: path for path in at['paths']}
+        seen = stored_arm['selection'][str(at['recall_threshold'])]
+        assert list(paths) == list(search.PATHS)
+        flat = paths['flat']
+        assert (flat['right'], flat['differs_from_flat'], flat['rebuilt']) == (seen['right_full'], 0, 0)
+        assert math.isclose(flat['read'] / 60, seen['rows_today']) and math.isclose(flat['ensemble'] / 60, seen['candidates'])
+
+        # The bound through the protos loses no candidate: flat's ensemble and answers, with fewer patterns matched.
+        bound = paths['bound']
+        assert (bound['right_each'], bound['differs_from_flat'], bound['ensemble']) == (flat['right_each'], 0, flat['ensemble'])
+        assert bound['read'] <= result['protos'] * 60 and bound['rebuilt'] <= result['variations'] * 60
+
+        # Opening every candidate proto's family is what feedback.py calls proto-gated.
+        gated = paths['gated']
+        assert (gated['right'], gated['differs_from_flat']) == (
+            seen['right_proto_gated'], seen['answers_proto_gated_differing_from_full'])
+        assert math.isclose(gated['ensemble'] / 60, seen['proto_gated_candidates'])
+        assert math.isclose(gated['rebuilt'] / 60, seen['proto_gated_variation_rows'])
+
+        protos = paths['protos']
+        assert math.isclose(protos['ensemble'] / 60, seen['candidates_that_are_protos'])
+        assert protos['read'] == gated['read'] == paths['top1']['read'] == paths['top5']['read'] \
+            == paths['protos+futures']['read'] <= flat['read']
+        assert protos['rebuilt'] == paths['protos+futures']['rebuilt'] == 0
+        assert paths['top1']['rebuilt'] <= paths['top5']['rebuilt'] <= gated['rebuilt']
+        assert protos['ensemble'] <= paths['top1']['ensemble'] <= paths['top5']['ensemble'] <= gated['ensemble'] \
+            <= flat['ensemble']
+        for path in paths.values():
+            assert path['right'] == path['right_each'].count('1') and len(path['right_each']) == 60
+    assert 'seconds' not in json.dumps(result), "a result holds counts and no times"
+
+
+def test_the_design_experiments_run_on_a_table(tmp_path):
+    a_table(tmp_path, rows=160)
+    guarded = guard.run('churn', tmp_path, tmp_path, learn_cap=100, queries=12, jobs=1,
+                        arms=['all', 'count:similarity:0.8', 'count+end:similarity:0.8'])
+    by_arm = {arm['arm']: arm for arm in guarded['arms']}
+    assert (guarded['source'], guarded['queries'], list(by_arm)) == (
+        'churn', 12, ['all', 'count:similarity:0.8', 'count+end:similarity:0.8'])
+    assert by_arm['count:similarity:0.8']['patterns'] <= by_arm['count+end:similarity:0.8']['patterns'] \
+        <= by_arm['all']['patterns']
+    assert by_arm['count:similarity:0.8']['fires'] > 0 and by_arm['all']['gate_queries'] == 0
+    assert by_arm['count:similarity:0.8']['kept_by_end'] == by_arm['count+end:similarity:0.8']['kept_by_wrong'] == 0
+    assert all(len(arm['right_each']) == 12 for arm in by_arm.values())
+
+    followed = online.run('churn', tmp_path, tmp_path, learn_cap=100, length=10, gates=('similarity:0.8',), jobs=1)
+    assert [arm['arm'] for arm in followed['arms']] == online.arms_of(('similarity:0.8',))
+    assert (followed['learns'], followed['stream']) == (100, 10)
+    everything, frozen = followed['arms'][0], followed['arms'][1]
+    assert everything['patterns_after'] > everything['patterns_before'] == frozen['patterns_after']
+
+    named = naming.run('churn', tmp_path, tmp_path, learn_cap=100, chunked=False, jobs=1)
+    assert [(level['level'], level['gate']) for level in named['levels']] == [
+        ('sequences', gate) for gate in naming.SEQUENCE_GATES]
+    assert all(set(level) >= set(naming.NAMINGS) for level in named['levels'])
+
+    searched = search.run('churn', tmp_path, tmp_path, learn_cap=100, queries=12, gates=('similarity:0.8',), jobs=1)
+    (families,) = searched['gates']
+    assert families['variations'] > 0 and [at['recall_threshold'] for at in families['recalls']] == list(search.RECALLS)
+    assert 'seconds' not in json.dumps([guarded, followed, named, searched])
+
+
+def test_the_design_experiments_do_not_depend_on_string_hashing(tmp_path):
+    """Two processes with different hash seeds write the same bytes."""
+    data = a_table(tmp_path / 'data', rows=160)
+    common = ['--source', 'churn', '--data', str(data), '--tutorials', str(data), '--learn', '100', '--jobs', '1']
+    commands = {
+        'guard': [*common, '--queries', '12', '--arms', 'all,count+end+wrong:similarity:0.8'],
+        'online': [*common, '--stream', '10', '--gates', 'similarity:0.8'],
+        'naming': [*common, '--no-chunks'],
+        'search': [*common, '--queries', '12', '--gates', 'similarity:0.8'],
+    }
+    for module, arguments in commands.items():
+        written = []
+        for hash_seed in ('1', '2'):
+            out = tmp_path / f"{hash_seed}_{module}.json"
+            subprocess.run([sys.executable, '-m', f'benchmarks.variation_learning.{module}', str(out), *arguments],
+                           cwd=REPO, check=True, capture_output=True, env={**os.environ, 'PYTHONHASHSEED': hash_seed})
+            written.append(out.read_bytes())
+        assert written[0] == written[1], module
+
+
+# ---------------------------------------------------------------------------------- what a pattern takes
+
+def test_the_schema_is_split_as_the_repository_applies_it():
+    statements = layout.schema_statements()
+    assert statements[0] == "CREATE DATABASE IF NOT EXISTS kato"
+    assert statements[1].startswith("CREATE TABLE IF NOT EXISTS kato.patterns_data")
+    assert sum("ALTER TABLE kato.patterns_data" in statement for statement in statements) == 3, "its three indexes"
+    assert not any('--' in statement for statement in statements)
+
+
+def test_a_pattern_row_is_the_row_katos_writer_prepares():
+    row = layout.pattern_row(events('ab c'), layout.FIRST_SECOND + 7)
+    create = layout.schema_statements()[1]
+    assert all(f"\n    {column} " in create for column in row), "every column of the row is one of patterns_data"
+    assert set(row) == {column for columns in layout.GROUPS.values() for column in columns} - {'proto', 'difference'}
+    assert (row['name'], row['pattern_data'], row['length']) == (Pattern(events('ab c')).name, [['a', 'b'], ['c']], 3)
+    assert (row['token_set'], row['token_count'], row['first_token'], row['last_token']) == (['a', 'b', 'c'], 3, 'a', 'c')
+    assert (len(row['minhash_sig']), len(row['lsh_bands'])) == (100, 20)
+    assert all(type(value) is int for value in row['minhash_sig'] + row['lsh_bands'])
+    assert row['created_at'] == row['updated_at'] == layout.FIRST_SECOND + 7, "stand-ins: a result holds no time"
+    assert layout.pattern_row(events('ab c'), 1) == {**row, 'created_at': 1, 'updated_at': 1}, "the same row every time"
+
+
+def test_a_layout_is_its_tables_added_up():
+    def a_table_of(**columns):
+        return {'rows': 2, 'columns': columns, 'part': {}}
+
+    tables = {
+        'every_pattern': a_table_of(name=[96, 80, 44, 80], pattern_data=[400, 60, 30, 40], minhash_sig=[800, 700, 600, 700]),
+        'protos': a_table_of(name=[48, 40, 22, 40], pattern_data=[200, 40, 20, 30], minhash_sig=[400, 390, 380, 390]),
+        'variations_whole': a_table_of(name=[48, 40, 22, 40], proto=[48, 6, 5, 6], pattern_data=[200, 30, 15, 20],
+                                       token_set=[90, 12, 9, 11], token_count=[4, 3, 3, 3]),
+        'variations_as_differences': a_table_of(name=[48, 40, 22, 40], proto=[48, 6, 5, 6], difference=[60, 25, 12, 20]),
+    }
+    assert layout.grouped(tables['variations_whole'])['names'] == [96, 46, 27, 46]
+    assert layout.grouped(tables['variations_whole'], left_out=('token_set',))['token_set'] == [0, 0, 0, 0]
+
+    def stored(name: str) -> list:
+        return [sum(sizes[index] for sizes in layout.layout_bytes(tables, name).values()) for index in range(4)]
+
+    assert stored('today') == [1296, 840, 674, 820]
+    assert stored('whole') == [648 + 296, 470 + 76, 422 + 42, 460 + 66], "the protos, and the variations without a token set"
+    assert stored('whole_with_token_set') == [648 + 390, 470 + 91, 422 + 54, 460 + 80]
+    assert stored('differences') == [648 + 156, 470 + 71, 422 + 39, 460 + 66]
+    assert set(layout.LAYOUT_TABLES) == set(layout.LAYOUTS) and set(sum(layout.LAYOUT_TABLES.values(), ())) == set(layout.TABLES)
+
+
+def test_the_layout_experiment_says_what_it_needs(monkeypatch, tmp_path):
+    monkeypatch.setattr(importlib.util, 'find_spec', lambda name, package=None: None)
+    with pytest.raises(RuntimeError, match="pip install chdb"):
+        layout.run('churn', tmp_path, tmp_path)
+
+
+@pytest.mark.skipif(importlib.util.find_spec('chdb') is None,
+                    reason="sizes tables in an in-process ClickHouse, which is not one of KATO's requirements: pip install chdb")
+def test_the_engine_is_asked_what_katos_rows_take(tmp_path):
+    """jobs=2, so the engine starts in a worker process and never in the one that runs the tests."""
+    data = a_table(tmp_path / 'data', rows=160)
+    result = layout.run('churn', data, data, learn_cap=100, gates=('similarity:0.8',), jobs=2)
+    assert (result['source'], result['codecs'], result['first_second']) == ('churn', list(layout.CODECS), layout.FIRST_SECOND)
+    assert set(result['engine']) == {'chdb', 'clickhouse', 'defaults'} and set(result['engine']['defaults']) == set(
+        layout.ENGINE_DEFAULTS)
+    (families,) = result['gates']
+    tables = families['tables']
+    assert list(tables) == list(layout.TABLES)
+    assert families['variations'] > 0 and families['protos'] + families['variations'] == families['patterns']
+    assert [tables[name]['rows'] for name in layout.TABLES] == [
+        families['patterns'], families['protos'], families['variations'], families['variations']]
+    statement = layout.schema_statements()[1]
+    assert all(f"\n    {column} " in statement for column in tables['every_pattern']['columns'])
+    assert set(tables['every_pattern']['columns']) == set(tables['protos']['columns']) == set(layout.pattern_row(events('ab c'), 1))
+    assert 'difference' in tables['variations_as_differences']['columns']
+    assert 'pattern_data' not in tables['variations_as_differences']['columns']
+    assert {'proto', 'pattern_data', 'token_set'} <= set(tables['variations_whole']['columns'])
+    for table in tables.values():
+        assert list(table['part']) == list(layout.CODECS)
+        for sizes in table['columns'].values():
+            assert len(sizes) == 1 + len(layout.CODECS) and all(type(size) is int and size > 0 for size in sizes)
+        for index, codec in enumerate(layout.CODECS, start=1):
+            data_bytes = sum(sizes[index] for sizes in table['columns'].values())
+            assert data_bytes < table['part'][codec]['bytes_on_disk'], "a part is its column data and more"
+    names = tables['every_pattern']['columns']['name']
+    assert names[0] == families['patterns'] * (40 + 8), "a name: 40 hexadecimal digits and a length of eight bytes"
+    assert names[2] < names[1], "an entropy coder shortens hexadecimal digits, LZ4 does not"
+    assert sum(sizes[1] for sizes in layout.layout_bytes(tables, 'whole').values()) < sum(
+        sizes[1] for sizes in layout.layout_bytes(tables, 'whole_with_token_set').values())
+    assert families['symbol_set_members']['protos'] + families['symbol_set_members']['variations'] == 6 * families['patterns'], \
+        "a row of this table is five fields and an outcome: six distinct symbols"
+    assert 'seconds' not in json.dumps(result)
+    assert layout.run('churn', data, data, learn_cap=100, gates=('similarity:0.8',), jobs=2) == result, "the same bytes again"
+
+
 # ---------------------------------------------------------------------------------- what a node sends up
 
 def test_a_sequence_is_cut_into_chunks_and_a_last_symbol_alone_is_left_out():
@@ -1026,9 +1376,107 @@ def test_real_notes_are_refused_when_they_say_what_the_results_do_not(tmp_path):
         report.build_real(tmp_path)
 
 
+# ---------------------------------------------------------------------------------- the design run
+
+def test_the_design_notes_are_built_from_the_result_files():
+    assert report_design.build(DESIGN) == (DESIGN / 'notes.md').read_text()
+
+
+def test_the_design_run_json_describes_the_result_files_and_the_data():
+    described = json.loads((DESIGN / 'run.json').read_text())
+    assert described['suite'] == 'design'
+    assert len(run.design_files()) == len(run.DESIGN_EXPERIMENTS) * len(real.SOURCES) == 45
+    assert described['results'] == {name: run.digest(DESIGN / name) for name in run.design_files()}
+    assert described['kato']['unchanged'] is True, "the results were made with kato/ as it was committed"
+    assert described['data'] == json.loads((REAL / 'run.json').read_text())['data'], "the files the real suite read"
+    settings = described['settings']
+    assert (settings['learn_cap'], settings['queries'], settings['sources'], settings['recall_threshold']) == (
+        run.REAL_LEARN, run.REAL_QUERIES, list(real.SOURCES), feedback.RECALL)
+    assert settings['guard'] == {'arms': list(guard.ARMS), 'gates': list(guard.GATES), 'modes': list(guard.MODES)}
+    assert settings['online'] == {'stream': online.STREAM, 'gates': list(online.GATES), 'arms': online.arms_of()}
+    assert settings['naming'] == {
+        'sequence_gates': list(naming.SEQUENCE_GATES), 'chunk_gates': list(naming.CHUNK_GATES),
+        'chunk': run.HIERARCHY_CHUNK, 'chunk_sources': list(run.HIERARCHY_SOURCES), 'namings': list(naming.NAMINGS)}
+    assert settings['search'] == {'gates': list(search.GATES), 'recall_thresholds': list(search.RECALLS),
+                                  'paths': list(search.PATHS)}
+    sized = settings['layout']
+    assert (sized['gates'], sized['tables'], sized['layouts'], sized['codecs'], sized['first_second']) == (
+        list(layout.GATES), list(layout.TABLES), list(layout.LAYOUTS), list(layout.CODECS), layout.FIRST_SECOND)
+    # The schema the tables were made from is recorded, not compared: the file may change after a run.
+    assert list(sized['schema']) == ['config/clickhouse/init.sql'] and len(sized['schema']['config/clickhouse/init.sql']) == 64
+
+    engines = []
+    for key in real.SOURCES:
+        guarded = json.loads((DESIGN / f'guard_{key}.json').read_text())
+        assert (guarded['source'], [arm['arm'] for arm in guarded['arms']]) == (key, list(guard.ARMS))
+        assert 0 < guarded['queries'] <= run.REAL_QUERIES
+        assert all(len(arm['right_each']) == guarded['queries'] and arm['right'] == arm['right_each'].count('1')
+                   for arm in guarded['arms'])
+        followed = json.loads((DESIGN / f'online_{key}.json').read_text())
+        assert (followed['source'], [arm['arm'] for arm in followed['arms']]) == (key, online.arms_of())
+        assert all(len(arm['right_each']) == followed['stream'] <= online.STREAM for arm in followed['arms'])
+        named = json.loads((DESIGN / f'naming_{key}.json').read_text())
+        levels = [('sequences', gate) for gate in naming.SEQUENCE_GATES] + [
+            ('chunks', gate) for gate in naming.CHUNK_GATES if key in run.HIERARCHY_SOURCES]
+        assert (named['source'], [(level['level'], level['gate']) for level in named['levels']]) == (key, levels)
+        searched = json.loads((DESIGN / f'search_{key}.json').read_text())
+        assert (searched['source'], [families['gate'] for families in searched['gates']]) == (key, list(search.GATES))
+        for families in searched['gates']:
+            assert [at['recall_threshold'] for at in families['recalls']] == list(search.RECALLS)
+            assert all([path['path'] for path in at['paths']] == list(search.PATHS) for at in families['recalls'])
+        stored = json.loads((DESIGN / f'layout_{key}.json').read_text())
+        assert (stored['source'], stored['codecs'], [families['gate'] for families in stored['gates']]) == (
+            key, list(layout.CODECS), list(layout.GATES))
+        assert all(list(families['tables']) == list(layout.TABLES) for families in stored['gates'])
+        engines.append(stored['engine'])
+    assert all(engine == engines[0] for engine in engines) and engines[0]['clickhouse'] and engines[0]['chdb']
+    assert 'seconds' not in (DESIGN / 'guard_hdfs.json').read_text() + (DESIGN / 'layout_hdfs.json').read_text()
+
+
+def test_every_statement_the_design_notes_make_about_the_results_holds():
+    statements = report_design.claims(report_design.load(DESIGN))
+    assert len(statements) > 250
+    assert [statement for statement, holds in statements if not holds] == []
+    said = [statement for statement, _holds in statements]
+    assert "the design suite read the files the real suite read" in said, "the two suites are compared arm by arm"
+    assert "hdfs, count:similarity:0.8: the node of the real suite, by its patterns and its answers" in said
+
+
+def test_design_notes_are_refused_when_they_say_what_the_results_do_not(tmp_path):
+    for name in [*run.design_files(), 'run.json']:
+        shutil.copy(DESIGN / name, tmp_path / name)
+    assert report_design.build(tmp_path, template="{{design.sources}} data sets") == f"{len(real.SOURCES)} data sets"
+    with pytest.raises(KeyError, match="no result gives"):
+        report_design.build(tmp_path, template="{{design.quarrels}}")
+    with pytest.raises(ValueError, match="would be read as a list item"):
+        report_design.build(tmp_path, template="The data sets are\n{{design.sources}}. More follows.")
+
+    # A content name that holds a sequence twice: the notes say none does.
+    path = tmp_path / 'naming_hdfs.json'
+    result = json.loads(path.read_text())
+    result['levels'][0]['content']['sequences_held_more_than_once'] = 1
+    run.write_json(result, path)
+    with pytest.raises(ValueError, match="run.json does not describe these result files: naming_hdfs.json"):
+        report_design.build(tmp_path)
+    described = json.loads((tmp_path / 'run.json').read_text())
+    described['results'][path.name] = run.digest(path)
+    run.write_json(described, tmp_path / 'run.json')
+    with pytest.raises(ValueError, match="hdfs, sequences, similarity:0.8: a content name holds no sequence twice"):
+        report_design.build(tmp_path)
+
+
+def test_two_arms_are_compared_query_by_query():
+    assert report_design.against('1100', '1010') == (1, 1, 1.0)
+    gained, lost, p = report_design.against('1111110', '0000001')
+    assert (gained, lost) == (6, 1) and p == feedback.sign_test(6, 1)
+    assert (report_design.said(0.6251), report_design.said(0.0001)) == ("p = 0.625", "p < 0.001")
+    with pytest.raises(ValueError):
+        report_design.against('11', '1')
+
+
 def test_every_link_of_the_studys_pages_leads_to_a_file():
-    pages = [PILOT / 'notes.md', REAL / 'notes.md', REPO / 'benchmarks' / 'variation_learning' / 'README.md',
-             REPO / 'benchmarks' / 'README.md']
+    pages = [PILOT / 'notes.md', REAL / 'notes.md', DESIGN / 'notes.md', ADR,
+             REPO / 'benchmarks' / 'variation_learning' / 'README.md', REPO / 'benchmarks' / 'README.md']
     found = 0
     for page in pages:
         for target in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", page.read_text()):
@@ -1042,6 +1490,6 @@ def test_every_link_of_the_studys_pages_leads_to_a_file():
 def test_the_study_names_no_release():
     """Release numbers belong in CHANGELOG.md; run.json records the code the run was made with, as data."""
     package = REPO / 'benchmarks' / 'variation_learning'
-    for path in [PILOT / 'notes.md', REAL / 'notes.md', package / 'README.md', package / 'notes_template.md',
-                 package / 'notes_real_template.md']:
+    for path in [PILOT / 'notes.md', REAL / 'notes.md', DESIGN / 'notes.md', ADR, package / 'README.md',
+                 package / 'notes_template.md', package / 'notes_real_template.md', package / 'notes_design_template.md']:
         assert kato.__version__ not in path.read_text(), path.name

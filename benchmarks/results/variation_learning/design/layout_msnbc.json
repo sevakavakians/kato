@@ -1,0 +1,710 @@
+{
+ "experiment": "layout",
+ "source": "msnbc",
+ "learn_cap": 1000,
+ "engine": {
+  "chdb": "4.6.0",
+  "clickhouse": "26.12.1.1",
+  "defaults": {
+   "string_serialization_version": "with_size_stream",
+   "serialization_info_version": "with_types",
+   "enable_adaptive_codec_selection": "1"
+  }
+ },
+ "codecs": [
+  "LZ4",
+  "ZSTD(3)",
+  "adaptive"
+ ],
+ "first_second": 1600000000,
+ "gates": [
+  {
+   "gate": "similarity:0.8",
+   "patterns": 654,
+   "protos": 422,
+   "variations": 232,
+   "tables": {
+    "every_pattern": {
+     "rows": 654,
+     "columns": {
+      "kb_id": [
+       7848,
+       109,
+       96,
+       91
+      ],
+      "name": [
+       31392,
+       25077,
+       13195,
+       25059
+      ],
+      "pattern_data": [
+       115014,
+       7547,
+       3713,
+       7159
+      ],
+      "length": [
+       2616,
+       220,
+       171,
+       220
+      ],
+      "token_set": [
+       24207,
+       4331,
+       1764,
+       3268
+      ],
+      "token_count": [
+       2616,
+       1319,
+       439,
+       363
+      ],
+      "minhash_sig": [
+       266832,
+       81623,
+       24128,
+       81605
+      ],
+      "lsh_bands": [
+       109872,
+       51288,
+       41377,
+       51270
+      ],
+      "first_token": [
+       7194,
+       1179,
+       616,
+       1161
+      ],
+      "last_token": [
+       7194,
+       1293,
+       676,
+       1275
+      ],
+      "created_at": [
+       2616,
+       2653,
+       1539,
+       900
+      ],
+      "updated_at": [
+       2616,
+       2653,
+       1539,
+       900
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 182078,
+       "marks": 1174,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 92038,
+       "marks": 1173,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "adaptive": {
+       "bytes_on_disk": 176057,
+       "marks": 1174,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      }
+     }
+    },
+    "protos": {
+     "rows": 422,
+     "columns": {
+      "kb_id": [
+       5064,
+       98,
+       96,
+       87
+      ],
+      "name": [
+       20256,
+       16516,
+       8553,
+       16505
+      ],
+      "pattern_data": [
+       85456,
+       5867,
+       2912,
+       5542
+      ],
+      "length": [
+       1688,
+       213,
+       166,
+       213
+      ],
+      "token_set": [
+       17445,
+       3105,
+       1343,
+       2456
+      ],
+      "token_count": [
+       1688,
+       830,
+       314,
+       266
+      ],
+      "minhash_sig": [
+       172176,
+       62590,
+       22430,
+       62579
+      ],
+      "lsh_bands": [
+       70896,
+       43636,
+       36602,
+       43625
+      ],
+      "first_token": [
+       4642,
+       814,
+       449,
+       803
+      ],
+      "last_token": [
+       4642,
+       892,
+       491,
+       881
+      ],
+      "created_at": [
+       1688,
+       1721,
+       1034,
+       602
+      ],
+      "updated_at": [
+       1688,
+       1721,
+       1034,
+       602
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 140786,
+       "marks": 1171,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 78207,
+       "marks": 1171,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "adaptive": {
+       "bytes_on_disk": 136944,
+       "marks": 1171,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      }
+     }
+    },
+    "variations_whole": {
+     "rows": 232,
+     "columns": {
+      "kb_id": [
+       2784,
+       89,
+       96,
+       84
+      ],
+      "proto": [
+       11136,
+       4434,
+       2415,
+       4429
+      ],
+      "name": [
+       11136,
+       9190,
+       4917,
+       9185
+      ],
+      "pattern_data": [
+       29558,
+       2191,
+       1058,
+       1725
+      ],
+      "length": [
+       928,
+       566,
+       289,
+       229
+      ],
+      "token_set": [
+       6762,
+       1318,
+       618,
+       973
+      ],
+      "token_count": [
+       928,
+       446,
+       204,
+       138
+      ],
+      "created_at": [
+       928,
+       958,
+       607,
+       362
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 20855,
+       "marks": 800,
+       "primary_index": 151,
+       "skipping_indexes": 0
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 11867,
+       "marks": 800,
+       "primary_index": 151,
+       "skipping_indexes": 0
+      },
+      "adaptive": {
+       "bytes_on_disk": 18788,
+       "marks": 800,
+       "primary_index": 151,
+       "skipping_indexes": 0
+      }
+     }
+    },
+    "variations_as_differences": {
+     "rows": 232,
+     "columns": {
+      "kb_id": [
+       2784,
+       89,
+       96,
+       84
+      ],
+      "proto": [
+       11136,
+       4434,
+       2415,
+       4429
+      ],
+      "name": [
+       11136,
+       9190,
+       4917,
+       9185
+      ],
+      "difference": [
+       6989,
+       2485,
+       1281,
+       2142
+      ],
+      "length": [
+       928,
+       566,
+       289,
+       229
+      ],
+      "created_at": [
+       928,
+       958,
+       607,
+       362
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 19084,
+       "marks": 500,
+       "primary_index": 151,
+       "skipping_indexes": 0
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 10967,
+       "marks": 500,
+       "primary_index": 151,
+       "skipping_indexes": 0
+      },
+      "adaptive": {
+       "bytes_on_disk": 17793,
+       "marks": 500,
+       "primary_index": 151,
+       "skipping_indexes": 0
+      }
+     }
+    }
+   },
+   "symbol_set_members": {
+    "protos": 1279,
+    "variations": 446
+   },
+   "symbols": {
+    "protos": 4320,
+    "variations": 1458
+   }
+  },
+  {
+   "gate": "evidence_ratio_whole:0.65",
+   "patterns": 654,
+   "protos": 602,
+   "variations": 52,
+   "tables": {
+    "every_pattern": {
+     "rows": 654,
+     "columns": {
+      "kb_id": [
+       7848,
+       109,
+       96,
+       91
+      ],
+      "name": [
+       31392,
+       25077,
+       13195,
+       25059
+      ],
+      "pattern_data": [
+       115014,
+       7547,
+       3713,
+       7159
+      ],
+      "length": [
+       2616,
+       220,
+       171,
+       220
+      ],
+      "token_set": [
+       24207,
+       4331,
+       1764,
+       3268
+      ],
+      "token_count": [
+       2616,
+       1319,
+       439,
+       363
+      ],
+      "minhash_sig": [
+       266832,
+       81623,
+       24128,
+       81605
+      ],
+      "lsh_bands": [
+       109872,
+       51288,
+       41377,
+       51270
+      ],
+      "first_token": [
+       7194,
+       1179,
+       616,
+       1161
+      ],
+      "last_token": [
+       7194,
+       1293,
+       676,
+       1275
+      ],
+      "created_at": [
+       2616,
+       2653,
+       1539,
+       900
+      ],
+      "updated_at": [
+       2616,
+       2653,
+       1539,
+       900
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 182078,
+       "marks": 1174,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 92038,
+       "marks": 1173,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "adaptive": {
+       "bytes_on_disk": 176057,
+       "marks": 1174,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      }
+     }
+    },
+    "protos": {
+     "rows": 602,
+     "columns": {
+      "kb_id": [
+       7224,
+       106,
+       96,
+       90
+      ],
+      "name": [
+       28896,
+       23139,
+       12155,
+       23123
+      ],
+      "pattern_data": [
+       107283,
+       7225,
+       3523,
+       6860
+      ],
+      "length": [
+       2408,
+       215,
+       169,
+       215
+      ],
+      "token_set": [
+       22933,
+       4013,
+       1675,
+       3088
+      ],
+      "token_count": [
+       2408,
+       1155,
+       407,
+       341
+      ],
+      "minhash_sig": [
+       245616,
+       77272,
+       23825,
+       77256
+      ],
+      "lsh_bands": [
+       101136,
+       50681,
+       40938,
+       50665
+      ],
+      "first_token": [
+       6622,
+       1085,
+       568,
+       1069
+      ],
+      "last_token": [
+       6622,
+       1204,
+       636,
+       1188
+      ],
+      "created_at": [
+       2408,
+       2423,
+       1418,
+       834
+      ],
+      "updated_at": [
+       2408,
+       2423,
+       1418,
+       834
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 173727,
+       "marks": 1174,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 89613,
+       "marks": 1173,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      },
+      "adaptive": {
+       "bytes_on_disk": 168349,
+       "marks": 1174,
+       "primary_index": 115,
+       "skipping_indexes": 266
+      }
+     }
+    },
+    "variations_whole": {
+     "rows": 52,
+     "columns": {
+      "kb_id": [
+       624,
+       80,
+       95,
+       80
+      ],
+      "proto": [
+       2496,
+       1804,
+       957,
+       1804
+      ],
+      "name": [
+       2496,
+       2150,
+       1171,
+       2146
+      ],
+      "pattern_data": [
+       7731,
+       622,
+       484,
+       504
+      ],
+      "length": [
+       208,
+       167,
+       138,
+       90
+      ],
+      "token_set": [
+       1274,
+       380,
+       315,
+       295
+      ],
+      "token_count": [
+       208,
+       133,
+       93,
+       58
+      ],
+      "created_at": [
+       208,
+       235,
+       182,
+       122
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 7211,
+       "marks": 785,
+       "primary_index": 150,
+       "skipping_indexes": 0
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 5075,
+       "marks": 785,
+       "primary_index": 150,
+       "skipping_indexes": 0
+      },
+      "adaptive": {
+       "bytes_on_disk": 6739,
+       "marks": 785,
+       "primary_index": 150,
+       "skipping_indexes": 0
+      }
+     }
+    },
+    "variations_as_differences": {
+     "rows": 52,
+     "columns": {
+      "kb_id": [
+       624,
+       80,
+       95,
+       80
+      ],
+      "proto": [
+       2496,
+       1804,
+       957,
+       1804
+      ],
+      "name": [
+       2496,
+       2150,
+       1171,
+       2146
+      ],
+      "difference": [
+       1131,
+       471,
+       362,
+       382
+      ],
+      "length": [
+       208,
+       167,
+       138,
+       90
+      ],
+      "created_at": [
+       208,
+       235,
+       182,
+       122
+      ]
+     },
+     "part": {
+      "LZ4": {
+       "bytes_on_disk": 6252,
+       "marks": 491,
+       "primary_index": 150,
+       "skipping_indexes": 0
+      },
+      "ZSTD(3)": {
+       "bytes_on_disk": 4250,
+       "marks": 491,
+       "primary_index": 150,
+       "skipping_indexes": 0
+      },
+      "adaptive": {
+       "bytes_on_disk": 5969,
+       "marks": 491,
+       "primary_index": 150,
+       "skipping_indexes": 0
+      }
+     }
+    }
+   },
+   "symbol_set_members": {
+    "protos": 1647,
+    "variations": 78
+   },
+   "symbols": {
+    "protos": 5393,
+    "variations": 385
+   }
+  }
+ ]
+}

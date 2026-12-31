@@ -13,15 +13,23 @@ This harness asks what would change if a learn looked first:
    name and with its own frequency.
 
 **KATO has no gate and no variations.** This is a study of a possible feature.
-Nothing in `kato/` is changed by it, and nothing here is part of a release.
+Nothing in `kato/` is changed by it, and nothing here is part of a release. The
+design it was made for is
+[ADR-003](../../docs/architecture-decisions/ADR-003-gated-learning-and-variations.md),
+which is a proposal.
 
-Two runs are kept, each with the notes built from its result files:
+Three runs are kept, each with the notes built from its result files:
 
 - **The pilot**, on generated data, where the generator knows which sequences are copies of one another:
   [results/variation_learning/pilot/notes.md](../results/variation_learning/pilot/notes.md).
 - **The real suite**, on nine public data sets:
   [results/variation_learning/real/notes.md](../results/variation_learning/real/notes.md). It adds a third
   question: what should a node send up to the node that learns from it?
+- **The design suite**, on the same nine data sets:
+  [results/variation_learning/design/notes.md](../results/variation_learning/design/notes.md). It asks what
+  a design of the feature has to know: whether a guard or later learning brings back what a gate loses, what
+  a learn costs under each name a variation could have, what a prediction matches through the protos, and
+  what a pattern takes in ClickHouse and in Redis.
 
 ## Running it
 
@@ -57,6 +65,19 @@ python -m benchmarks.variation_learning.hierarchy OUT.json --source hdfs --data 
     --gate similarity:0.75
 ```
 
+The design suite reads the same data:
+
+```bash
+python -m benchmarks.variation_learning.run --suite design --data DATA --tutorials TUTORIALS   # about one hour
+python -m benchmarks.variation_learning.report benchmarks/results/variation_learning/design
+
+python -m benchmarks.variation_learning.guard OUT.json --source credit --data DATA --tutorials TUTORIALS
+python -m benchmarks.variation_learning.online OUT.json --source hdfs --data DATA
+python -m benchmarks.variation_learning.naming OUT.json --source hdfs --data DATA
+python -m benchmarks.variation_learning.search OUT.json --source hdfs --data DATA
+python -m benchmarks.variation_learning.layout OUT.json --source hdfs --data DATA    # needs chdb, see below
+```
+
 `DATA` is a folder with one folder for each of the ranking benchmark's seven
 data sets. That benchmark's code downloads each file there on first use, about
 195 MB in all, and checks it against its pin
@@ -74,7 +95,8 @@ dicts instead of ClickHouse and Redis, holding the counters a learn keeps.
 
 A study has to build a node thousands of times and take it apart, which a
 service cannot offer at that rate. The price is that nothing here measures a
-request: no ClickHouse query, no Redis read, no serialisation, no bytes on disk.
+request: no ClickHouse query, no Redis read, no serialisation. Bytes on disk
+are measured by one experiment only, `layout.py`, in an engine of its own.
 The unit tests hold this node to the worked examples of
 [docs/research/bayesian-framework-for-kato.md](../../docs/research/bayesian-framework-for-kato.md).
 
@@ -153,6 +175,14 @@ each arm, then the same next-event queries asked of each arm's node.
 | `cleanfirst_count:...` | As `count`, on a stream whose first occurrence of each library pattern is the clean one |
 | `variation:<value>:<threshold>` | The STM is kept as a variation of the chosen pattern |
 
+A `count` arm can carry **guards**, written after the mode: `count+end:...`,
+`count+wrong:...`, `count+end+wrong:...` (`guard.py` says what each protects).
+
+`learn_stream(..., bounded=True)` asks the gate only about the patterns that
+could reach its threshold (`gates.reach`), which changes what a gate pass
+matches and not what it decides. A test learns streams both ways and compares
+the nodes. The design suite learns every arm that way.
+
 In a `variation` arm the gate is asked against **protos** only: the patterns
 that are not themselves variations. A proto and its variations are a **family**.
 A variation keeps its own name, its own frequency and its share of the node's
@@ -191,6 +221,40 @@ patterns and frequencies both times. An arm that does not store a near copy
 keeps whichever member of a family it met first, and the result says how far
 its two nodes and their answers differ.
 
+**`guard.py`: guards on a gate that does not store.** A guard names near copies
+a `count` arm has to store after all. `end` lets only a stored pattern that
+ends in the sequence's last event take the sequence. `wrong` stores the
+sequence when the node, asked with all of it but its last event, does not
+answer that event.
+
+**`online.py`: learning that goes on.** A node learns a data set and then meets
+held-out sequences one at a time: asked that sequence's query first, then
+learning it. `count:<gate>/miss` stores a sequence whose query was answered
+wrongly whatever the gate says, and `all/frozen` learns nothing more.
+
+**`naming.py`: the name of a variation.** The same sequences learned twice, in
+two nodes: one names a variation by its own content, as KATO names every
+pattern, the other by its proto's name and its difference. The counts say how
+many learns had to match the sequence against the protos, how many sequences
+two records hold, and how many protos a gate pass has to read.
+
+**`search.py`: a prediction through the protos.** On a node of families, seven
+ways to reach a variation answer the same queries: every pattern matched, as
+today; a bound through the protos that loses no candidate; the families of
+every candidate proto, of the best five, of the best one; the protos alone; and
+the protos with their share of the next event divided among their members.
+
+**`layout.py`: what a pattern takes.** The rows KATO's own writer prepares are
+written to MergeTree tables of an in-process ClickHouse and the engine is asked
+what each column takes, under three codec settings. `patterns_data` is made by
+the statements of `config/clickhouse/init.sql`. Variations are also written to
+a second table, whole and as differences. The engine is the `chdb` package,
+which is not one of KATO's requirements and which nothing else here needs:
+
+```bash
+pip install chdb
+```
+
 ## Deltas
 
 `delta.py`. A pattern is laid out as a flat list of items: its symbols in order,
@@ -226,16 +290,32 @@ and, for the real suite, into `benchmarks/results/variation_learning/real/`:
 | `run.json` | As above, and the SHA-256 of every data file that was read |
 | `notes.md` | The reading of the run, built by `report.py` from `notes_real_template.md` |
 
+and, for the design suite, into `benchmarks/results/variation_learning/design/`:
+
+| File | Holds |
+|---|---|
+| `guard_<data set>.json` | Each gate alone and under each guard, with every query's answer |
+| `online_<data set>.json` | Each arm over the stream of held-out sequences, query by query |
+| `naming_<data set>.json` | Both namings, on whole sequences and on chunks, with what a gate pass reads |
+| `search_<data set>.json` | Every path at two recall thresholds, with every query's answer |
+| `layout_<data set>.json` | The bytes of each column of each table under each codec setting, and the engine that wrote them |
+| `run.json` | As above, with the SHA-256 of the schema file the tables were made from |
+| `notes.md` | The reading of the run, built by `report_design.py` from `notes_design_template.md` |
+
 A result holds counts and no times. The data is integer arithmetic on a
 SplitMix64 stream and KATO uses no random numbers, so the same arguments give
-the same result. The tests run a small experiment under two values of
+the same result. A layout result holds bytes, which are those of the engine it
+names. The tests run a small experiment under two values of
 `PYTHONHASHSEED` and compare the output.
 
-`notes.md` is `notes_template.md` with every `{{name}}` filled from a result
+`notes.md` is a suite's template with every `{{name}}` filled from a result
 file. No table and no figure of the notes is typed in. A statement the notes
-make in words about the results is in `report.claims`, and the notes are not
-built while one of them does not hold. A unit test builds the notes again and
-compares them with the stored file byte for byte.
+make in words about the results is among the suite's claims (`report.claims`,
+`report.real_claims`, `report_design.claims`), and the notes are not built
+while one of them does not hold. The design suite's claims also hold it to the
+real suite: the arms the two share have to leave the same nodes. A unit test
+builds each suite's notes again and compares them with the stored file byte for
+byte.
 
 ## Tests
 
@@ -244,6 +324,9 @@ compares them with the stored file byte for byte.
 ```bash
 python -m pytest tests/tests/unit/test_variation_learning_study.py -q
 ```
+
+One test asks the in-process ClickHouse and is skipped where `chdb` is not
+installed. The tests of the stored results and of the notes do not need it.
 
 ## What the harness cannot tell
 
@@ -255,5 +338,7 @@ python -m pytest tests/tests/unit/test_variation_learning_study.py -q
   sizes.
 - **Small nodes.** At most a few thousand patterns, because the harness matches
   in process and a gated learn costs a prediction.
-- **Pattern content only.** Sizes are bytes of compact JSON. ClickHouse's
-  compressed bytes and Redis memory are something else.
+- **Sizes.** The pilot and the real suite give bytes of compact JSON.
+  `layout.py` gives what an in-process ClickHouse stores for a thousand rows,
+  which is not a deployed server with a node of millions. Redis memory is
+  counted in set members and not measured.

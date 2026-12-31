@@ -16,7 +16,14 @@ followed in the clean library pattern.
     variation:<value>:<t>      gate fires -> the sequence is kept as a variation of the chosen pattern
 
 `<value>` is a gate value of gates.py and `<t>` its threshold: a number up to 1
-for every value but `good_odds`, which is in bits. In a `variation`
+for every value but `good_odds`, which is in bits. A `count` arm can carry
+guards, written after the mode: `count+end:...`, `count+wrong:...`,
+`count+end+wrong:...` (guard.py says what each protects). `learn_stream` and
+`learn_one` take `bounded`: the gate is then asked only about the patterns that
+could reach its threshold (gates.reach), which changes what a gate pass matches
+and not what it decides.
+
+In a `variation`
 arm the gate is asked against **protos** only: the patterns that are not
 themselves variations. A variation keeps its own name, frequency and share of
 the node's counts, so the node holds exactly what `all` holds and answers as
@@ -101,53 +108,125 @@ class Learned:
         self.gate_queries = 0
         self.fires = 0
         self.fires_to_true_variant = 0
+        self.repeats_of_protos = 0                  # learns of a sequence the node holds, found by its name
+        self.repeats_of_variations = 0
+        self.kept_by_end = 0                        # learns a guard stored, which the gate alone would not have
+        self.kept_by_wrong = 0
+        # Sums over the gate's matching passes, counted when a learn is `bounded`: the patterns asked about,
+        # those KATO's recall bound would return for a prediction, and those within the gate's reach.
+        self.rows_asked = 0
+        self.rows_under_recall = 0
+        self.rows_in_reach = 0
 
 
-def learn_stream(arm: str, made, occurrences) -> Learned:
+# A guard is written after the mode: `count+end:similarity:0.8`. It keeps a gate from firing.
+#   end      only a stored pattern that ends in the sequence's last event can take the sequence
+#   wrong    a sequence is stored when the node, asked with the events before its last one, does not answer
+#            with that last event
+GUARDS = ('end', 'wrong')
+
+
+def parse_arm(arm: str) -> tuple:
+    """(mode, guards, gate value or None, threshold or None) of an arm's name."""
+    parts = arm.split(':')
+    mode, *guards = parts[0].split('+')
+    unknown = [guard for guard in guards if guard not in GUARDS]
+    if unknown:
+        raise ValueError(f"unknown guard {unknown[0]!r}: one of {', '.join(GUARDS)}")
+    return mode, tuple(guards), parts[1] if len(parts) > 1 else None, float(parts[2]) if len(parts) > 2 else None
+
+
+def within_reach(out: Learned, key: str, threshold: float, sequence, names):
+    """The patterns among `names` (every pattern of the node when None) that could reach the gate's threshold.
+
+    gates.reach says why none of the others can. The sums of `out` are added to.
+    """
+    node = out.node
+    state = [symbol for event in sequence for symbol in sorted(event)]
+    names = list(node.data) if names is None else names
+    in_state, length = set(state), len(state)
+    test = gates.reach(key, threshold, state, node.stats())
+    recall = compute_recall_bound(state, RECALL, True)
+    kept = []
+    for name in names:
+        flat = node.flat[name]
+        shared = sum(1 for token in flat if token in in_state)
+        out.rows_under_recall += gates.passes(recall, shared, len(flat), length)
+        if test is None or test(len(flat), shared):
+            kept.append(name)
+    out.rows_asked += len(names)
+    out.rows_in_reach += len(kept)
+    return kept
+
+
+def learn_one(out: Learned, mode: str, guards: tuple, key, threshold, index, sequence, made=None,
+              store: bool = False, bounded: bool = False) -> None:
+    """One learn of `sequence`, as an arm of `mode` does it.
+
+    `store` keeps the sequence whatever the gate says. `bounded` asks the gate only about the patterns within
+    its reach (within_reach), which changes what a learn costs and not what it decides.
+    """
+    node = out.node
+    if mode == 'oracle':
+        node.learn([list(event) for event in made.patterns[index]])
+        return
+    name = node.name_of(sequence)
+    if mode == 'all' or store or name in node.data:
+        if name not in node.data:
+            out.first_source[name] = index
+            out.protos.append(name)
+        elif name in out.owner:
+            out.repeats_of_variations += 1
+        else:
+            out.repeats_of_protos += 1
+        node.learn(sequence)
+        return
+    out.gate_queries += 1
+    asked = out.protos if mode == 'variation' else None
+    if bounded:
+        asked = within_reach(out, key, threshold, sequence, asked)
+    predictions, scores, stats, state = node.predict(sequence, recall=RECALL, names=asked)
+    target = gates.choose(predictions, scores, stats, state, key, threshold)
+    if target is not None and 'end' in guards:
+        last = sorted(sequence[-1])
+        target = gates.choose(predictions, scores, stats, state, key, threshold,
+                              allowed=lambda prediction: prediction['sequence'][-1] == last)
+        out.kept_by_end += target is None
+    if target is not None and 'wrong' in guards and len(sequence) > 1 \
+            and top_answer(node.predict(sequence[:-1], recall=RECALL)[1]) != sorted(sequence[-1]):
+        out.kept_by_wrong += 1
+        target = None
+    if target is None:
+        out.first_source[node.learn(sequence)] = index
+        out.protos.append(name)
+        return
+    out.fires += 1
+    out.fires_to_true_variant += index is not None and out.first_source[target] == index
+    if mode == 'count':
+        node.relearn(target)
+    elif mode == 'variation':
+        out.first_source[node.learn(sequence)] = index
+        out.owner[name] = target
+        out.family.setdefault(target, []).append(name)
+    # mode 'drop': the sequence is gone
+
+
+def learn_stream(arm: str, made, occurrences, bounded: bool = False) -> Learned:
     """Learn the stream as `arm` does.
 
     `occurrences` is [(library index, events)]. Real data has no library: its
     index is None, `made` is None, and the two arms that need the clean library
-    pattern (`oracle`, `cleanfirst_count`) cannot run on it.
+    pattern (`oracle`, `cleanfirst_count`) cannot run on it. `bounded` is
+    learn_one's.
     """
-    parts = arm.split(':')
-    mode = parts[0]
-    key = parts[1] if len(parts) > 1 else None
-    threshold = float(parts[2]) if len(parts) > 2 else None
+    mode, guards, key, threshold = parse_arm(arm)
     if made is None and mode in ('oracle', 'cleanfirst_count'):
         raise ValueError(f"{mode} needs the generator's clean patterns, which real data does not have")
     if mode == 'cleanfirst_count':
         occurrences, mode = stream.clean_first(made, occurrences), 'count'
     out = Learned()
-    node = out.node
     for index, sequence in occurrences:
-        if mode == 'oracle':
-            node.learn([list(event) for event in made.patterns[index]])
-            continue
-        name = node.name_of(sequence)
-        if mode == 'all' or name in node.data:
-            if name not in node.data:
-                out.first_source[name] = index
-                out.protos.append(name)
-            node.learn(sequence)
-            continue
-        out.gate_queries += 1
-        predictions, scores, stats, state = node.predict(
-            sequence, recall=RECALL, names=out.protos if mode == 'variation' else None)
-        target = gates.choose(predictions, scores, stats, state, key, threshold)
-        if target is None:
-            out.first_source[node.learn(sequence)] = index
-            out.protos.append(name)
-            continue
-        out.fires += 1
-        out.fires_to_true_variant += index is not None and out.first_source[target] == index
-        if mode == 'count':
-            node.relearn(target)
-        elif mode == 'variation':
-            out.first_source[node.learn(sequence)] = index
-            out.owner[name] = target
-            out.family.setdefault(target, []).append(name)
-        # mode 'drop': the sequence is gone
+        learn_one(out, mode, guards, key, threshold, index, sequence, made, bounded=bounded)
     return out
 
 

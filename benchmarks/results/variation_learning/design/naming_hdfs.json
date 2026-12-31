@@ -1,0 +1,145 @@
+{
+ "experiment": "naming",
+ "source": "hdfs",
+ "learn_cap": 1000,
+ "chunk": 8,
+ "recall_threshold": 0.1,
+ "levels": [
+  {
+   "level": "sequences",
+   "gate": "similarity:0.8",
+   "content": {
+    "learns": 1000,
+    "found_by_name": 692,
+    "repeats_of_a_variation": 681,
+    "matching_passes": 308,
+    "stored_again_under_another_proto": 0,
+    "stored_again_whole": 0,
+    "records": 308,
+    "protos": 38,
+    "sequences": 308,
+    "sequences_held_more_than_once": 0,
+    "rows_asked": 5912,
+    "rows_under_recall": 5901,
+    "rows_in_reach": 2912
+   },
+   "difference": {
+    "learns": 1000,
+    "found_by_name": 11,
+    "repeats_of_a_variation": 678,
+    "matching_passes": 989,
+    "stored_again_under_another_proto": 3,
+    "stored_again_whole": 0,
+    "records": 311,
+    "protos": 38,
+    "sequences": 308,
+    "sequences_held_more_than_once": 3,
+    "rows_asked": 25776,
+    "rows_under_recall": 25765,
+    "rows_in_reach": 12086
+   }
+  },
+  {
+   "level": "sequences",
+   "gate": "evidence_ratio_whole:0.65",
+   "content": {
+    "learns": 1000,
+    "found_by_name": 692,
+    "repeats_of_a_variation": 368,
+    "matching_passes": 308,
+    "stored_again_under_another_proto": 0,
+    "stored_again_whole": 0,
+    "records": 308,
+    "protos": 111,
+    "sequences": 308,
+    "sequences_held_more_than_once": 0,
+    "rows_asked": 16619,
+    "rows_under_recall": 16608,
+    "rows_in_reach": 5810
+   },
+   "difference": {
+    "learns": 1000,
+    "found_by_name": 324,
+    "repeats_of_a_variation": 356,
+    "matching_passes": 676,
+    "stored_again_under_another_proto": 12,
+    "stored_again_whole": 0,
+    "records": 320,
+    "protos": 111,
+    "sequences": 308,
+    "sequences_held_more_than_once": 12,
+    "rows_asked": 45568,
+    "rows_under_recall": 45557,
+    "rows_in_reach": 14525
+   }
+  },
+  {
+   "level": "chunks",
+   "gate": "similarity:0.75",
+   "content": {
+    "learns": 2892,
+    "found_by_name": 2609,
+    "repeats_of_a_variation": 1574,
+    "matching_passes": 283,
+    "stored_again_under_another_proto": 0,
+    "stored_again_whole": 0,
+    "records": 283,
+    "protos": 55,
+    "sequences": 283,
+    "sequences_held_more_than_once": 0,
+    "rows_asked": 9095,
+    "rows_under_recall": 6537,
+    "rows_in_reach": 1919
+   },
+   "difference": {
+    "learns": 2892,
+    "found_by_name": 1035,
+    "repeats_of_a_variation": 1551,
+    "matching_passes": 1857,
+    "stored_again_under_another_proto": 23,
+    "stored_again_whole": 0,
+    "records": 306,
+    "protos": 55,
+    "sequences": 283,
+    "sequences_held_more_than_once": 22,
+    "rows_asked": 76634,
+    "rows_under_recall": 52196,
+    "rows_in_reach": 12867
+   }
+  },
+  {
+   "level": "chunks",
+   "gate": "evidence_ratio_whole:0.5",
+   "content": {
+    "learns": 2892,
+    "found_by_name": 2609,
+    "repeats_of_a_variation": 1944,
+    "matching_passes": 283,
+    "stored_again_under_another_proto": 0,
+    "stored_again_whole": 0,
+    "records": 283,
+    "protos": 141,
+    "sequences": 283,
+    "sequences_held_more_than_once": 0,
+    "rows_asked": 19700,
+    "rows_under_recall": 14769,
+    "rows_in_reach": 2769
+   },
+   "difference": {
+    "learns": 2892,
+    "found_by_name": 1373,
+    "repeats_of_a_variation": 1205,
+    "matching_passes": 1519,
+    "stored_again_under_another_proto": 24,
+    "stored_again_whole": 7,
+    "records": 314,
+    "protos": 148,
+    "sequences": 283,
+    "sequences_held_more_than_once": 27,
+    "rows_asked": 139741,
+    "rows_under_recall": 92156,
+    "rows_in_reach": 14177
+   }
+  }
+ ]
+}

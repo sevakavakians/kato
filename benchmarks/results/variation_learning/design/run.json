@@ -1,0 +1,223 @@
+{
+ "benchmark": "variation_learning",
+ "suite": "design",
+ "kato": {
+  "version": "9.0.0",
+  "head": "c97307d3ffab35d4cc1b2332a284c76ab24e0cac",
+  "tree": "e9717287bba80c380edf3808f4025287f8ff8538",
+  "unchanged": true
+ },
+ "client": {
+  "python": "3.10.20",
+  "rapidfuzz": "3.14.1",
+  "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39"
+ },
+ "settings": {
+  "learn_cap": 1000,
+  "queries": 200,
+  "sources": [
+   "hdfs",
+   "msnbc",
+   "wikitext",
+   "bpi2012",
+   "sepsis",
+   "bach",
+   "unix",
+   "credit",
+   "churn"
+  ],
+  "recall_threshold": 0.1,
+  "guard": {
+   "arms": [
+    "all",
+    "count:similarity:0.8",
+    "count+end:similarity:0.8",
+    "count+wrong:similarity:0.8",
+    "count+end+wrong:similarity:0.8",
+    "count:evidence_ratio_whole:0.5",
+    "count+end:evidence_ratio_whole:0.5",
+    "count+wrong:evidence_ratio_whole:0.5",
+    "count+end+wrong:evidence_ratio_whole:0.5",
+    "count:evidence_ratio_whole:0.65",
+    "count+end:evidence_ratio_whole:0.65",
+    "count+wrong:evidence_ratio_whole:0.65",
+    "count+end+wrong:evidence_ratio_whole:0.65"
+   ],
+   "gates": [
+    "similarity:0.8",
+    "evidence_ratio_whole:0.5",
+    "evidence_ratio_whole:0.65"
+   ],
+   "modes": [
+    "count",
+    "count+end",
+    "count+wrong",
+    "count+end+wrong"
+   ]
+  },
+  "online": {
+   "stream": 500,
+   "gates": [
+    "similarity:0.8",
+    "evidence_ratio_whole:0.5"
+   ],
+   "arms": [
+    "all",
+    "all/frozen",
+    "count:similarity:0.8",
+    "count:similarity:0.8/miss",
+    "count:evidence_ratio_whole:0.5",
+    "count:evidence_ratio_whole:0.5/miss"
+   ]
+  },
+  "naming": {
+   "sequence_gates": [
+    "similarity:0.8",
+    "evidence_ratio_whole:0.65"
+   ],
+   "chunk_gates": [
+    "similarity:0.75",
+    "evidence_ratio_whole:0.5"
+   ],
+   "chunk": 8,
+   "chunk_sources": [
+    "bpi2012",
+    "hdfs",
+    "unix",
+    "sepsis",
+    "wikitext",
+    "bach"
+   ],
+   "namings": [
+    "content",
+    "difference"
+   ]
+  },
+  "search": {
+   "gates": [
+    "similarity:0.8",
+    "evidence_ratio_whole:0.65"
+   ],
+   "recall_thresholds": [
+    0.1,
+    0.3
+   ],
+   "paths": [
+    "flat",
+    "bound",
+    "gated",
+    "top5",
+    "top1",
+    "protos",
+    "protos+futures"
+   ]
+  },
+  "layout": {
+   "gates": [
+    "similarity:0.8",
+    "evidence_ratio_whole:0.65"
+   ],
+   "tables": [
+    "every_pattern",
+    "protos",
+    "variations_whole",
+    "variations_as_differences"
+   ],
+   "layouts": [
+    "today",
+    "whole",
+    "whole_with_token_set",
+    "differences"
+   ],
+   "codecs": [
+    "LZ4",
+    "ZSTD(3)",
+    "adaptive"
+   ],
+   "first_second": 1600000000,
+   "schema": {
+    "config/clickhouse/init.sql": "2240b3baf8f320cd17b77749de9fd2e001f8b32239014eb52eb97f8130686566"
+   }
+  }
+ },
+ "data": {
+  "files": {
+   "hdfs": {
+    "HDFS_v1.zip": "04f919f2185821f23f045dca611a7586429bdabc601bd7b43f30005f8e289b01"
+   },
+   "msnbc": {
+    "msnbc_com_anonymous_web_data.zip": "c5b8295caef74a6ed592e743c1c92c488e44a1e3c0287ed6940f3778a83df708"
+   },
+   "wikitext": {
+    "wikitext-2.valid.txt": "f0737ed31fc1329026e95cb8b98e19c2a182c39c240ab909dc31abf2f8af58e8",
+    "wikitext-2.test.txt": "d790b833ef8cf03a90db7bf1271b7520b83c45ce07ba3c1a9699df81e239eca0"
+   },
+   "bpi2012": {
+    "BPI_Challenge_2012.xes.gz": "5cd9cc16b9bcb20bd4aae45666a5d87479ddbf47e6371618b6ad217174cecdf3"
+   },
+   "sepsis": {
+    "Sepsis_Cases_Event_Log.xes.gz": "709c52340306415952811b9b9c5dc6bcc8f8d47d583eba39df9a538459dc543a"
+   },
+   "bach": {
+    "bach_choral_harmony.zip": "6b5a0d52262839ead7605b8b95f455d464299a245638f44990fcb443bd0f4aaf"
+   },
+   "unix": {
+    "unix_user_data.zip": "136fc89929dab49b8f376ffb2b49a403bd35f0d03b09ffb232400c0d9c97f7eb"
+   },
+   "credit": {
+    "lessons/03-encoding-is-the-model/data/default_of_credit_card_clients.csv": "4edce6da569b2c30788a85fd98a9bafb1a983e8ca1a7aac875dd7ff853cbd0bb"
+   },
+   "churn": {
+    "data/churn.csv": "43f5302ec5e700b8d9eafab8f0149d211ae7a93fd322963dcdbab529f9790497"
+   }
+  },
+  "kato_tutorials_commit": "d118d296835a3b80878055a61989c5b62884e51a"
+ },
+ "results": {
+  "guard_hdfs.json": "f2a21346909656b74059715daff0b7f556a5548a236c78313f38401ae838eac6",
+  "guard_msnbc.json": "47b7ff40a6010cf4df8d1fcb42864ba3f245cd5b61ddc4e3160eda76108b1b6a",
+  "guard_wikitext.json": "756c1c10d02f04f2b5b8992ad501caf05bbce90d7a13440b54bb756cf9caf634",
+  "guard_bpi2012.json": "0f1d6067b4be11cf7ae44b4b39269a759ea20950f5ea9ac6dc7714bbffd1bd6a",
+  "guard_sepsis.json": "f9c9b46ae5431b042582e7ac31126c6bafb414252f3953446bc24b99dc41d211",
+  "guard_bach.json": "bc856030498a1d14bc537f924183294e9185f6e9a387076da243faaa4f7c6845",
+  "guard_unix.json": "12f8105cc26f091cf909a5d7ba3a915a487532983a6deaf7f71f88627ba761cb",
+  "guard_credit.json": "ebb724210185e6c81e4f20415d0d757907e959bbbfbe56e8b03401b3ed8720fc",
+  "guard_churn.json": "a68e6e3836428f7dd17441bb8d32496814c8fc6d61232d0388905d977cafc12a",
+  "online_hdfs.json": "e5d06f59660a1aec9792fd83ef0817bb48f7a2b436b9e80929d94b6ca1dd1d32",
+  "online_msnbc.json": "237cc515b789f1bd8133bf3ad43ac01fc4687df9025960a36bfa062b8343bfc3",
+  "online_wikitext.json": "59a80d5ac8af6374507f6fdde779bbf34173f0f16fc0433fc10b23d9ca7f7833",
+  "online_bpi2012.json": "03516e74279360bb4e7fee533bce09e61d1ba9e97612577118089617bfc9259c",
+  "online_sepsis.json": "31b868f28cc28d20be5824beca28e960201fa59ded676619458a09b5f5c2a272",
+  "online_bach.json": "ba377d2ea5d270ddc489cb5c8b4591effdbac8a12efb6007929bddbbca1fbb3a",
+  "online_unix.json": "68bc0c8e017fa8730380c7cdf753128e951bac7f760024feb218be7c088bc144",
+  "online_credit.json": "a44bd000be85de722a4e1facae1d3b65dfe883b266347a05d02e94315cf15f35",
+  "online_churn.json": "eb522efb209fe7136f291b2c2ac0e978e182f75f3519a943a28d4f54138ea4bd",
+  "naming_hdfs.json": "00fc1aaf488fb5670a5b1daeaf468b6b2447d951ab1a1a9ffa1338d42e8aab39",
+  "naming_msnbc.json": "8c7a7e7eaca269968ce9cc4722278aaf495d697643dc5ab85ff6af7b48330857",
+  "naming_wikitext.json": "66f103c5f433df5ac2a40a75a9fadcd6266cb657eaf06dd5ac7a55a96ebe2e07",
+  "naming_bpi2012.json": "8a9ce1813b06152d80014cdb830776616b5fa1e949ba5376ccec160ab07c52c9",
+  "naming_sepsis.json": "c5eb7f7ec3d2c9a5d05f9f873bb7b846b3b250c72b50c8ff7cede9bab9f55337",
+  "naming_bach.json": "0c5c609a32f534783f9a309f1bb7bc405dbb50f8ba92d3dda52795fe0b982b3b",
+  "naming_unix.json": "7b075a2ee7ac18c8d1620a16e753056a5b04eafce34a508b04a0c56e16c65d54",
+  "naming_credit.json": "9d0ed11aa0197909af082f5505ac1b795c8103666b4abdb87889b624c9dcd906",
+  "naming_churn.json": "31eb31061879bb4be1b769f5a7418b1f9f5e71c3e55e2641980af83b563814e6",
+  "search_hdfs.json": "389ff58eaf3ec6adb071d037306cdb9c7e3fd173b1053e70cf374bdbe956a54b",
+  "search_msnbc.json": "b985fdd2c7592e33f61127fcd81fde26eedc1a07d70b7df65973de47c35eed50",
+  "search_wikitext.json": "f062f5db292832ca69ac5af788bec08b3a7ccce020c6ff936630feb023b4f7b7",
+  "search_bpi2012.json": "0abcf45d01dcc3a13bdbd93d5584a971bbd6092f05fd8ee3af27bf37617fd37f",
+  "search_sepsis.json": "35f15794f9b48297d63949738ac65dde1699cb79cc5cf090e0ec5c561c4f869d",
+  "search_bach.json": "afd6947b5deb3f2787648c0c2914d250dc30123a4f548ac73e8a32c2c3ce915b",
+  "search_unix.json": "2ea9493650985953ba7de11e6f8500e7e07838407c01554124fe81e5bff13ca9",
+  "search_credit.json": "0ac2a6f348a8ae5e3b36fa4c3fb5271f7a28eb373ae0fd0b06cb8849fc62d1da",
+  "search_churn.json": "a3b002c273c38342edd7d6cb0f4045433b1eb38d5d719554990b4a596f3fafad",
+  "layout_hdfs.json": "bac34f830e9024fa4422847f9e0bd41464ff5a2a112db800c3db51ea619213ac",
+  "layout_msnbc.json": "27506d061ecc2be208b1d682b009650c4ffe5029312b0d8074ad2d320bcbfe27",
+  "layout_wikitext.json": "ec5d8239cd80b5fcad935d54bd6acea82c967b271cc67d505f03b340784b176a",
+  "layout_bpi2012.json": "cf0164b339136e2e7be34d7e3fe0d7b8e6eab43d579020a3b3b78bf9456d6d12",
+  "layout_sepsis.json": "46339031408dc221f63d70743c5cae615b06752e38ad7d750a4182d78616da22",
+  "layout_bach.json": "ce188b9ce0e6233209e8a593c1e90348fe74d5230c02948909fe546e8d3046a3",
+  "layout_unix.json": "a62ea50474bdc1a33a99942b0c8f814070786b611e49a861dec988bdef4b9b6c",
+  "layout_credit.json": "a9766f6384960e445cbffa01a24d41901d9510855041dfd29a828a8d830475c1",
+  "layout_churn.json": "b3e0402e40ebf6e8370c2591d3082575fa872006212cb025542b3a5162211112"
+ }
+}

@@ -1,0 +1,64 @@
+{
+ "experiment": "online",
+ "source": "bach",
+ "learn_cap": 1000,
+ "learns": 48,
+ "stream": 12,
+ "recall_threshold": 0.1,
+ "arms": [
+  {
+   "arm": "all",
+   "patterns_before": 48,
+   "patterns_after": 60,
+   "fires_in_the_stream": 0,
+   "stored_on_a_miss": 0,
+   "right": 3,
+   "right_each": "010000001100"
+  },
+  {
+   "arm": "all/frozen",
+   "patterns_before": 48,
+   "patterns_after": 48,
+   "fires_in_the_stream": 0,
+   "stored_on_a_miss": 0,
+   "right": 3,
+   "right_each": "010000001100"
+  },
+  {
+   "arm": "count:similarity:0.8",
+   "patterns_before": 48,
+   "patterns_after": 60,
+   "fires_in_the_stream": 0,
+   "stored_on_a_miss": 0,
+   "right": 3,
+   "right_each": "010000001100"
+  },
+  {
+   "arm": "count:similarity:0.8/miss",
+   "patterns_before": 48,
+   "patterns_after": 60,
+   "fires_in_the_stream": 0,
+   "stored_on_a_miss": 9,
+   "right": 3,
+   "right_each": "010000001100"
+  },
+  {
+   "arm": "count:evidence_ratio_whole:0.5",
+   "patterns_before": 48,
+   "patterns_after": 60,
+   "fires_in_the_stream": 0,
+   "stored_on_a_miss": 0,
+   "right": 3,
+   "right_each": "010000001100"
+  },
+  {
+   "arm": "count:evidence_ratio_whole:0.5/miss",
+   "patterns_before": 48,
+   "patterns_after": 60,
+   "fires_in_the_stream": 0,
+   "stored_on_a_miss": 9,
+   "right": 3,
+   "right_each": "010000001100"
+  }
+ ]
+}

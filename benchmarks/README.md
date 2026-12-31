@@ -51,11 +51,15 @@ python -m benchmarks.variation_learning.run        # about three quarters of an 
 python -m benchmarks.variation_learning.report     # notes.md, built from the result files
 ```
 
-Two runs are kept: generated data in
+Three runs are kept: generated data in
 [results/variation_learning/pilot/notes.md](results/variation_learning/pilot/notes.md),
-and nine public data sets in
+nine public data sets in
 [results/variation_learning/real/notes.md](results/variation_learning/real/notes.md),
-which also asks what a node could send up to a node that learns from it.
+which also asks what a node could send up to a node that learns from it, and
+on the same data sets what a design of the feature has to know in
+[results/variation_learning/design/notes.md](results/variation_learning/design/notes.md).
+One experiment of the third run sizes KATO's rows in an in-process ClickHouse
+(the `chdb` package, which is not one of KATO's requirements).
 See [variation_learning/README.md](variation_learning/README.md) for what is
 measured and what the harness cannot tell.
 
